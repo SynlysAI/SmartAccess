@@ -53,6 +53,11 @@ def run_desktop(settings: AppSettings | None = None) -> int:
 
     start_remote_task_listener(settings, facade=facade)
     start_heartbeat_reporter(settings, facade=facade)
+    # Unified MCP（SD → SA）：默认关闭且零开销；开启后才导入并在后台线程监听 loopback:7010。
+    if settings.mcp_enabled:
+        from smartaccess.station.mcp_server import start_mcp_server
+
+        start_mcp_server(settings, facade=facade)
 
     from smartaccess.desktop.shell.app import run_app
 

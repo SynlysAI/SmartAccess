@@ -1,4 +1,4 @@
-"""站端能力层：能力描述、证据打包、执行凭据、能力访谈。"""
+"""站端能力层：MCP、能力描述、证据打包、执行凭据、运行锁。"""
 
 from .capability import (
     CapabilityError,
@@ -34,6 +34,8 @@ from .evidence import (
     verify_evidence_bundle,
 )
 from .grant import GrantDecision, issue_grant, verify_grant
+from .mcp_tools import PreparedRun, StationToolError, StationToolset
+from .run_lock import InstrumentRunLock, LockHolder
 from .window_match import match_window
 
 __all__ = [
@@ -47,6 +49,11 @@ __all__ = [
     "EvidenceBundle",
     "GrantDecision",
     "InterviewScan",
+    "InstrumentRunLock",
+    "LockHolder",
+    "PreparedRun",
+    "StationToolError",
+    "StationToolset",
     "UiAControl",
     "UiAHint",
     "activate_capability",

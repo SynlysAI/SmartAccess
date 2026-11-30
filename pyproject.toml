@@ -26,9 +26,18 @@ desktop = [
 serve = [
   "uvicorn[standard]>=0.29,<1",
 ]
+mcp = [
+  # sse-starlette<3 与 fastapi 的 starlette<0.48 约束兼容；3.x 要求 starlette>=0.49
+  "mcp>=1.9,<2",
+  "sse-starlette>=1.6.1,<3",
+  "uvicorn[standard]>=0.31,<1",
+]
 dev = [
   "pytest>=8.2,<9",
   "httpx>=0.27,<1",
+  "mcp>=1.9,<2",
+  "sse-starlette>=1.6.1,<3",
+  "uvicorn[standard]>=0.31,<1",
 ]
 
 [project.scripts]
