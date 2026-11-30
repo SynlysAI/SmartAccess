@@ -36,8 +36,11 @@ def _facade(tmp_path: Path):
         anchors=[
             {
                 "id": "status_button",
-                "roi": {"x": 10, "y": 10, "width": 80, "height": 32},
-                "normalized_roi": {"x": 0.01, "y": 0.01, "width": 0.08, "height": 0.03},
+                "action_region": {
+                    "pixel": {"x": 10, "y": 10, "width": 80, "height": 32},
+                    "normalized": {"x": 0.01, "y": 0.01, "width": 0.08, "height": 0.03},
+                },
+                "supported_actions": ["click"],
                 "action_bindings": [{"action": "click", "requires_confirmation": True}],
             }
         ],
@@ -120,15 +123,15 @@ def test_calibration_device_id_hint_tracks_validation_state(tmp_path: Path) -> N
 
     page = CalibrationPage(_facade(tmp_path))
 
-    assert "体系-实验室-产品型号-设备编号" in page._device_id_hint.text()
+    assert "体系-实验室-产品型号-设备编号" in page._device_id.toolTip()
     assert page._device_id.property("validationState") == "neutral"
 
     page._device_id.setText("d1")
-    assert "格式需调整" in page._device_id_hint.text()
+    assert "格式需调整" in page._device_id.toolTip()
     assert page._device_id.property("validationState") == "invalid"
 
     page._device_id.setText(DEVICE_ID)
-    assert "格式正确" in page._device_id_hint.text()
+    assert "格式正确" in page._device_id.toolTip()
     assert page._device_id.property("validationState") == "valid"
 
 
@@ -174,12 +177,13 @@ def test_calibration_save_preserves_main_capture_when_current_view_is_dialog(
 
     facade = _facade(tmp_path)
     page = CalibrationPage(facade)
-    monkeypatch.setattr(
-        "smartaccess.desktop.pages.calibration_page.QMessageBox.information",
-        lambda *_args: None,
-    )
+    for box in ("information", "warning", "critical"):
+        monkeypatch.setattr(
+            f"smartaccess.desktop.pages.calibration_page.QMessageBox.{box}",
+            lambda *_args: None,
+        )
 
-    page._device_id.setText("multi_device")
+    page._device_id.setText("氟基-2236实验室-元能极片电阻仪-02")
     page._title_contains.setText("Dialog")
     page._view_states = {
         "main": {
@@ -206,16 +210,16 @@ def test_calibration_save_preserves_main_capture_when_current_view_is_dialog(
     page._canvas.clear_all()
     page._table.setRowCount(0)
     page._canvas.add_roi("ok", 1, 2, 30, 20)
-    page._table.add_anchor(AnchorRow(anchor_id="ok", action_roi="ok"))
+    page._table.add_anchor(AnchorRow(anchor_id="ok", target_roi="ok"))
 
     page._save()
 
-    assert facade.load_instrument_capture("multi_device") == b"main-capture"
+    assert facade.load_instrument_capture("氟基-2236实验室-元能极片电阻仪-02") == b"main-capture"
     assert (
-        facade.load_instrument_capture("multi_device", view_id="dialog_confirm")
+        facade.load_instrument_capture("氟基-2236实验室-元能极片电阻仪-02", view_id="dialog_confirm")
         == b"dialog-capture"
     )
-    profile = facade.get_instrument("multi_device")
+    profile = facade.get_instrument("氟基-2236实验室-元能极片电阻仪-02")
     assert profile is not None
     assert profile.window_signature.title_contains == "Main"
     assert profile.window_signature.capture_width == 800
@@ -234,7 +238,7 @@ def test_calibration_delete_current_view_removes_state_and_capture(
     facade = _facade(tmp_path)
     page = CalibrationPage(facade)
     facade.save_instrument_capture(
-        "multi_device",
+        "氟基-2236实验室-元能极片电阻仪-02",
         b"dialog-capture",
         view_id="dialog_confirm",
     )
@@ -242,7 +246,7 @@ def test_calibration_delete_current_view_removes_state_and_capture(
         "smartaccess.desktop.pages.calibration_page.QMessageBox.question",
         lambda *_args: QMessageBox.StandardButton.Yes,
     )
-    page._device_id.setText("multi_device")
+    page._device_id.setText("氟基-2236实验室-元能极片电阻仪-02")
     page._view_states = {
         "main": {
             "title": "Main",
@@ -270,7 +274,7 @@ def test_calibration_delete_current_view_removes_state_and_capture(
     assert page._current_view_id == "main"
     assert "dialog_confirm" not in page._view_states
     assert facade.load_instrument_capture(
-        "multi_device",
+        "氟基-2236实验室-元能极片电阻仪-02",
         view_id="dialog_confirm",
     ) is None
 
@@ -317,7 +321,7 @@ def test_calibration_ai_overwrites_current_view_without_resetting_to_main(
 
     result = AnchorsContract.model_validate(
         {
-            "profile_id": "multi_device",
+            "profile_id": "氟基-2236实验室-元能极片电阻仪-02",
             "window_signature": {
                 "title_contains": "Main",
                 "screenshot_size": {"width": 800, "height": 600},
@@ -349,10 +353,12 @@ def test_calibration_ai_overwrites_current_view_without_resetting_to_main(
     assert [row.anchor_id for row in page._table.row_models()] == ["ai_generated"]
 
 
-def test_calibration_preview_current_view_ocr_reads_observe_anchor(
+def test_calibration_preview_current_view_precheck_reads_precheck_region(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
+    """预览按钮走执行前校验区域，而不是旧的 observe_region。"""
+
     _app()
     from smartaccess.desktop.pages.calibration_page import CalibrationPage
 
@@ -366,7 +372,13 @@ def test_calibration_preview_current_view_ocr_reads_observe_anchor(
 
     capture = b"current-dialog-capture"
     anchor = _anchor_payload("dialog_text")
-    anchor["observe_region"] = anchor["action_region"]
+    anchor["precheck"] = {
+        "mode": "text",
+        "region": {
+            "pixel": {"x": 1, "y": 2, "width": 30, "height": 20},
+            "normalized": {"x": 0.01, "y": 0.02, "width": 0.1, "height": 0.1},
+        },
+    }
     page._view_states = {
         "main": {
             "title": "Main",
@@ -393,10 +405,10 @@ def test_calibration_preview_current_view_ocr_reads_observe_anchor(
         ),
     )
 
-    page._preview_current_view_ocr()
+    page._preview_current_view_precheck()
 
     assert shown
-    assert shown[-1][0] == "OCR预览"
+    assert shown[-1][0] == "校验预览"
     assert "实验结束" in shown[-1][1]
 
 
@@ -431,10 +443,15 @@ def test_monitoring_page_handles_blocked_confirmation_and_window_missing(
     page = MonitoringPage(_facade(tmp_path))
     questions: list[str] = []
     warnings: list[str] = []
+    from PyQt6.QtWidgets import QMessageBox
+
+    # 人工确认改为实例化 QMessageBox + exec()，不再走静态 question()。
     monkeypatch.setattr(
-        "smartaccess.desktop.pages.monitoring_page.QMessageBox.question",
-        lambda _parent, title, text, *_args: (
-            questions.append(f"{title}:{text}") or page._confirm_yes_button()
+        QMessageBox,
+        "exec",
+        lambda self: (
+            questions.append(f"{self.windowTitle()}:{self.text()}")
+            or QMessageBox.StandardButton.Yes
         ),
     )
     monkeypatch.setattr(

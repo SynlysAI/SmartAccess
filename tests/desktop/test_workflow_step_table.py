@@ -74,14 +74,14 @@ def test_anchor_options_follow_selected_view() -> None:
     assert anchor.currentData() == ""
 
 
-def test_wait_step_preserves_anchor_and_condition_when_read_from_table() -> None:
+def test_ocr_step_preserves_view_anchor_and_condition_when_read_from_table() -> None:
     _app()
     table = WorkflowStepTable()
     table.set_steps(
         [
             StepRow(
-                step_id="wait_for_dialog",
-                action="wait",
+                step_id="step_1",
+                action="ocr",
                 view_id="dialog_reset_done",
                 anchor_id="reset_done_text",
                 match_mode="contains",
@@ -99,7 +99,7 @@ def test_wait_step_preserves_anchor_and_condition_when_read_from_table() -> None
 
     row = table.rows()[0]
 
-    assert row.action == "wait"
+    assert row.action == "ocr"
     assert row.view_id == "dialog_reset_done"
     assert row.anchor_id == "reset_done_text"
     assert row.match_mode == "contains"
@@ -107,35 +107,42 @@ def test_wait_step_preserves_anchor_and_condition_when_read_from_table() -> None
     assert row.timeout_seconds == 30
 
 
-def test_insert_wait_ocr_and_manual_confirmation_steps() -> None:
+def test_insert_wait_and_manual_confirmation_round_trip() -> None:
     _app()
     table = WorkflowStepTable()
-    table.set_steps(
-        [],
-        ["main_box", "dialog_text"],
-        ["main", "dialog_done"],
-        anchors_by_view={
-            "main": ["main_box"],
-            "dialog_done": ["dialog_text"],
-        },
-    )
+    table.set_steps([], ["main_box"], ["main"], anchors_by_view={"main": ["main_box"]})
 
-    table.insert_wait_ocr(0)
-    table.insert_manual_confirm(1)
+    table.insert_wait(0)
+    table.add_step(
+        StepRow(
+            step_id="step_2",
+            action="click",
+            anchor_id="main_box",
+            requires_confirmation=True,
+        ),
+        ["main_box"],
+        ["main"],
+    )
     rows = table.rows()
 
     assert rows[0].action == "wait"
-    assert rows[0].anchor_id == "main_box"
-    assert rows[0].match_mode == "not_empty"
-    assert rows[0].timeout_seconds == 30
-    assert rows[1].action == "wait"
-    assert rows[1].anchor_id is None
-    assert rows[1].match_mode == "none"
+    assert rows[0].wait_seconds == table._default_action_wait_seconds
+    assert rows[1].action == "click"
     assert rows[1].requires_confirmation is True
 
 
-def test_type_step_input_mode_round_trips_and_wait_disables_mode() -> None:
+def test_type_step_incrementing_rule_round_trips_through_table() -> None:
     _app()
+    custom_rule = {
+        "pattern": "{workflow_id}-{counter:02d}",
+        "start": 0,
+        "width": 2,
+        "sequence_key": "sample_name",
+        "date_format": "%Y-%m-%d",
+        "min_value": 0,
+        "max_value": 100,
+        "cycle": True,
+    }
     table = WorkflowStepTable()
     table.set_steps(
         [
@@ -144,6 +151,7 @@ def test_type_step_input_mode_round_trips_and_wait_disables_mode() -> None:
                 action="type",
                 anchor_id="input",
                 input_mode="incrementing",
+                increment_rule=custom_rule,
             ),
             StepRow(step_id="wait_1", action="wait", wait_seconds=1.0),
         ],
@@ -151,22 +159,11 @@ def test_type_step_input_mode_round_trips_and_wait_disables_mode() -> None:
     )
 
     type_row, wait_row = table.rows()
-    mode = table.cellWidget(1, 5)
 
     assert type_row.input_mode == "incrementing"
-    assert type_row.increment_rule == {
-        "pattern": "{device_id}-{author}-{date}-{counter:03d}",
-        "start": 1,
-        "width": 3,
-        "sequence_key": "default",
-        "date_format": "%Y%m%d",
-        "min_value": None,
-        "max_value": None,
-        "cycle": False,
-    }
+    assert type_row.increment_rule == custom_rule
     assert wait_row.input_mode == "free"
-    assert mode is not None
-    assert mode.isEnabled() is False
+    assert wait_row.increment_rule is None
 
 
 def test_increment_rule_round_trips_without_resetting_to_default() -> None:
@@ -202,35 +199,21 @@ def test_increment_rule_round_trips_without_resetting_to_default() -> None:
     assert row.increment_rule == custom_rule
 
 
-def test_value_cell_switches_between_free_and_incrementing_modes() -> None:
+def test_double_click_parameter_summary_opens_configure_dialog(monkeypatch) -> None:
     _app()
     table = WorkflowStepTable()
     table.set_steps(
-        [StepRow(step_id="sample_id", action="type", anchor_id="input", value="abc")],
+        [StepRow(step_id="step_1", action="type", anchor_id="input", value="abc")],
         ["input"],
     )
-    mode = table.cellWidget(0, 5)
-    value = table.cellWidget(0, 4)
-    assert isinstance(mode, QComboBox)
-    assert isinstance(value, InputValueEditor)
+    called: list[int] = []
+    monkeypatch.setattr(table, "_configure_parameters", lambda row: called.append(row))
 
-    assert table.rows()[0].value == "abc"
-    mode.setCurrentIndex(mode.findData("incrementing"))
+    table._cell_double_clicked(0, 4)
+    assert called == [0]
 
-    row = table.rows()[0]
-    assert row.value is None
-    assert row.input_mode == "incrementing"
-    assert row.increment_rule == {
-        "pattern": "{device_id}-{author}-{date}-{counter:03d}",
-        "start": 1,
-        "width": 3,
-        "sequence_key": "default",
-        "date_format": "%Y%m%d",
-        "min_value": None,
-        "max_value": None,
-        "cycle": False,
-    }
-
+    table._cell_double_clicked(0, 1)
+    assert called == [0]
 
 def test_increment_rule_dialog_updates_width_and_validates_pattern() -> None:
     app = _app()

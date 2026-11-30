@@ -262,6 +262,11 @@ class CalibrationPage(QWidget):
 
         self._windows.clear()
         self._windows_data.clear()
+        # 列表重建后旧的选中句柄可能已失效，必须清空，避免截图按钮
+        # 指向一个不存在的窗口。
+        self._selected_hwnd = None
+        self._selected_title = ""
+        self._capture_btn.setEnabled(False)
         try:
             windows = self._vm.discover_windows()
         except Exception as exc:  # noqa: BLE001

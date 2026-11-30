@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import Field, model_validator
 
 from .base import ContractModel, FlexibleContractModel, JsonMap, NonEmptyStr
+from .revision import compute_revision
 
 WORKFLOW_ACTIONS: tuple[str, ...] = (
     "click",
@@ -135,12 +136,35 @@ class SafetyLimits(FlexibleContractModel):
     fields: list[SafetyField] = Field(default_factory=list)
 
 
+GroundingMethod = Literal["sdk", "uia", "vision", "ocr_normalized"]
+RiskClass = Literal["R0", "R1", "R2", "R3"]
+
+
+class AnchorGrounding(FlexibleContractModel):
+    """锚点定位方式与置信度。"""
+
+    method: GroundingMethod = "ocr_normalized"
+    confidence: float | None = Field(default=None, ge=0, le=1)
+
+
+class AnchorValidation(FlexibleContractModel):
+    """锚点在真实界面上的验证记录。"""
+
+    count: int = Field(default=0, ge=0)
+    last_at: str | None = None
+    window_sizes: list[str] = Field(default_factory=list)
+
+
 class AnchorDefinition(FlexibleContractModel):
     """目标软件界面上的一个可操作或可观察锚点。"""
 
     id: NonEmptyStr
     action_region: AnchorRegion
     precheck: AnchorPrecheck | None = None
+    # ---- M0-1 站端扩展 ----
+    grounding: AnchorGrounding | None = None
+    validation: AnchorValidation | None = None
+    risk_class: RiskClass = "R1"
     notes: str | None = None
 
 
@@ -242,6 +266,16 @@ class AnchorsContract(ContractModel):
             (anchor for anchor in self.anchors_for_view(view_id) if anchor.id == anchor_id),
             None,
         )
+
+    @property
+    def content_revision(self) -> str:
+        """锚点集内容哈希。
+
+        不含 ``validation`` 证据记录：验证次数与时间会随校准变化，
+        但它们不是锚点配置本身。
+        """
+
+        return compute_revision(self, domain="anchors", exclude_keys={"validation"})
 
     @property
     def device_id(self) -> str:

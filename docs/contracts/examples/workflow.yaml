@@ -37,7 +37,12 @@ steps:
   - id: start_run
     anchor_id: start_run
     action: click
+    match_mode: none
+    wait_seconds: 2.0
+    requires_confirmation: true
+  - id: observe_run_started
+    anchor_id: start_run
+    action: ocr
     expected_text: Running
     match_mode: contains
     timeout_seconds: 10.0
-    requires_confirmation: true

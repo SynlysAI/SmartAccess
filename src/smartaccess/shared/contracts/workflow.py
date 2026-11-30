@@ -7,6 +7,7 @@ from typing import Any, Literal
 from pydantic import Field, model_validator
 
 from .base import ContractModel, FlexibleContractModel, NonEmptyStr
+from .revision import compute_revision
 
 SIMPLIFIED_WORKFLOW_ACTIONS: tuple[str, ...] = (
     "click",
@@ -51,6 +52,10 @@ class WorkflowMetadata(FlexibleContractModel):
     experiment_type: str | None = None
     template_id: str | None = None
     template_version: str | None = None
+    # ---- M0-1 站端扩展 ----
+    revision: str | None = None
+    experiment_id: str | None = None
+    failure_policy: str | None = None
 
     @model_validator(mode="after")
     def _normalize_profile(self) -> "WorkflowMetadata":
@@ -114,7 +119,7 @@ class WorkflowStep(FlexibleContractModel):
     match_mode: Literal["contains", "equals", "regex", "not_empty", "none"] = "none"
     ignore_case: bool = Field(default=True, exclude=True)
     normalize_text: bool = Field(default=True, exclude=True)
-    min_confidence: float | None = Field(default=None, ge=0, le=1, exclude=True)
+    min_confidence: float | None = Field(default=None, ge=0, le=1)
     timeout_seconds: float | None = Field(default=None, ge=0)
     poll_interval_seconds: float | None = Field(default=None, ge=0.1)
     wait_seconds: float | None = Field(default=None, ge=0)
@@ -197,7 +202,6 @@ class WorkflowStep(FlexibleContractModel):
         else:
             self.ignore_case = True
             self.normalize_text = True
-            self.min_confidence = None
         if self.action == "ocr" and self.expected_candidates:
             if self.expected_text is None:
                 self.expected_text = list(self.expected_candidates)
@@ -288,6 +292,15 @@ class WorkflowContract(ContractModel):
         existing_errors = data.get("migration_errors") or []
         data["migration_errors"] = [*existing_errors, *migration_errors]
         return data
+
+    @property
+    def content_revision(self) -> str:
+        """工作流内容哈希。
+
+        不含自引用的 ``metadata.revision``，保证写入 revision 后重算结果不变。
+        """
+
+        return compute_revision(self, domain="workflow", exclude_keys={"revision"})
 
     @model_validator(mode="after")
     def _unique_step_ids(self) -> "WorkflowContract":
@@ -416,20 +429,31 @@ def _merge_legacy_condition(
     errors: list[dict[str, Any]],
     step: dict[str, Any],
 ) -> None:
-    """把旧版 OCR 等待条件合并到前一个动作步骤。"""
+    """把旧版 OCR 等待/检查步骤迁移为独立的 ocr 步骤。
+
+    v2 起 OCR 期望只属于 ``action: ocr`` 步骤，动作步骤不再携带
+    ``expected_text``。旧工作流里的 ``wait_until`` / ``screenshot_check``
+    语义上就是「观察某个锚点直到条件成立」，因此原位迁移为 ``ocr`` 步骤，
+    而不是把条件并入前一个动作步骤（那会在标准化时被丢弃）。
+    """
 
     condition = normalize_condition(step.get("condition"))
     if condition is None:
         condition = _condition_from_flat_step(step)
-    if steps and condition:
-        _merge_condition_into_step(steps[-1], condition)
-    else:
-        errors.append(
-            _migration_error(
-                step,
-                "legacy OCR wait/check must follow an executable action step and rebind",
-            )
+    anchor_id = step.get("anchor_id") or step.get("target")
+    if condition and anchor_id:
+        migrated = dict(step)
+        migrated["anchor_id"] = anchor_id
+        migrated.pop("target", None)
+        migrated.update(condition)
+        steps.append(_ocr_step(migrated, str(step.get("id") or f"ocr_{len(steps) + 1}")))
+        return
+    errors.append(
+        _migration_error(
+            step,
+            "legacy OCR wait/check requires both an anchor and a condition to rebind",
         )
+    )
 
 
 def _action_step(raw: dict[str, Any], *, action: str, step_id: str) -> dict[str, Any]:
@@ -478,10 +502,18 @@ def _ocr_step(raw: dict[str, Any], step_id: str) -> dict[str, Any]:
     clean = dict(raw)
     clean["id"] = step_id
     clean["action"] = "ocr"
+    if not clean.get("anchor_id") and clean.get("target"):
+        clean["anchor_id"] = clean["target"]
     clean.pop("target", None)
     clean["input_mode"] = "free"
     clean.pop("increment_rule", None)
-    if clean.get("match_mode") in (None, "none"):
+    # 只有在没有任何显式期望时才回退到 not_empty；
+    # 否则 condition 里的 match_mode 会在标准化时被这个默认值抢占。
+    has_expectation = bool(clean.get("condition")) or any(
+        clean.get(key) is not None
+        for key in ("expected_text", "expected_candidates")
+    )
+    if clean.get("match_mode") in (None, "none") and not has_expectation:
         clean["match_mode"] = "not_empty"
     if clean.get("timeout_seconds") is None:
         clean["timeout_seconds"] = DEFAULT_OCR_TIMEOUT_SECONDS

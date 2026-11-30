@@ -99,7 +99,7 @@ def test_workflow_step_normalizes_enhanced_ocr_condition() -> None:
     step = WorkflowStep.model_validate(
         {
             "id": "check_status",
-            "action": "click",
+            "action": "ocr",
             "anchor_id": "start",
             "condition": {
                 "operator": "contains",
@@ -138,7 +138,7 @@ def test_workflow_step_normalizes_legacy_exact_match_mode() -> None:
     step = WorkflowStep.model_validate(
         {
             "id": "wait_for_status",
-            "action": "wait",
+            "action": "ocr",
             "anchor_id": "status",
             "match_mode": "exact",
             "expected_text": "Running",
@@ -161,7 +161,7 @@ def test_workflow_contract_normalizes_legacy_exact_condition() -> None:
             "steps": [
                 {
                     "id": "wait_running",
-                    "action": "wait",
+                    "action": "ocr",
                     "anchor_id": "status",
                     "condition": {
                         "operator": "exact",
@@ -213,7 +213,7 @@ def test_wait_step_preserves_view_anchor_and_ocr_condition() -> None:
     step = WorkflowStep.model_validate(
         {
             "id": "wait_for_reset_done",
-            "action": "wait",
+            "action": "ocr",
             "view_id": "dialog_reset_done",
             "anchor_id": "reset_done_text",
             "expected_text": "复位结束",
@@ -257,7 +257,7 @@ def test_wait_ocr_step_validates_anchor_in_selected_view() -> None:
         steps=[
             WorkflowStep(
                 id="wait_for_reset_done",
-                action="wait",
+                action="ocr",
                 view_id="dialog_reset_done",
                 anchor_id="reset_done_text",
                 expected_text="复位结束",
@@ -294,7 +294,7 @@ def test_wait_ocr_validation_rejects_anchor_from_different_view() -> None:
         steps=[
             WorkflowStep(
                 id="wrong_wait_view",
-                action="wait",
+                action="ocr",
                 view_id="main",
                 anchor_id="reset_done_text",
                 expected_text="复位结束",

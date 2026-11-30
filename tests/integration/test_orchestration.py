@@ -50,11 +50,15 @@ def _facade(tmp_path: Path):
         anchors=[
             {
                 "id": "anchor_voltage_input",
-                "roi": {"x": 10, "y": 10, "width": 80, "height": 32},
-                "normalized_roi": {"x": 0.01, "y": 0.01, "width": 0.08, "height": 0.03},
-                "observe_roi": {"x": 120, "y": 10, "width": 120, "height": 32},
-                "observe_normalized_roi": {"x": 0.12, "y": 0.01, "width": 0.12, "height": 0.03},
-                "action_bindings": [{"action": "type"}],
+                "action_region": {
+                    "pixel": {"x": 10, "y": 10, "width": 80, "height": 32},
+                    "normalized": {"x": 0.01, "y": 0.01, "width": 0.08, "height": 0.03},
+                },
+                "observe_region": {
+                    "pixel": {"x": 120, "y": 10, "width": 120, "height": 32},
+                    "normalized": {"x": 0.12, "y": 0.01, "width": 0.12, "height": 0.03},
+                },
+                "supported_actions": ["type"],
                 "vision_mode": "ocr",
             },
         ],
@@ -165,10 +169,16 @@ def test_low_confidence_triggers_recovery(tmp_path: Path) -> None:
         "wf_low_confidence_ocr",
         [
             {
-                "id": "wait_for_voltage",
+                "id": "input_voltage",
                 "action": "type",
                 "target": "anchor_voltage_input",
                 "value": "4.20",
+                "wait_seconds": 0.0,
+            },
+            {
+                "id": "wait_for_voltage",
+                "action": "ocr",
+                "anchor_id": "anchor_voltage_input",
                 "expected_text": "4.20",
                 "match_mode": "contains",
                 "timeout_seconds": 2,
@@ -298,6 +308,12 @@ def test_incrementing_type_step_does_not_advance_after_failed_run(
                     "target": "anchor_voltage_input",
                     "input_mode": "incrementing",
                     "increment_rule": {"pattern": "{counter:03d}"},
+                    "wait_seconds": 0.0,
+                },
+                {
+                    "id": "verify_sample",
+                    "action": "ocr",
+                    "anchor_id": "anchor_voltage_input",
                     "match_mode": "contains",
                     "expected_text": "never-matches",
                     "timeout_seconds": 0.1,
@@ -376,8 +392,8 @@ def test_observation_exception_fails_run_without_thread_crash(tmp_path: Path) ->
         [
             {
                 "id": "wait_for_status",
-                "action": "click",
-                "target": "anchor_voltage_input",
+                "action": "ocr",
+                "anchor_id": "anchor_voltage_input",
                 "match_mode": "not_empty",
                 "timeout_seconds": 1,
             }
@@ -402,13 +418,18 @@ def test_ocr_trace_records_expected_actual_and_match(tmp_path: Path) -> None:
         "wf_ocr_trace",
         [
             {
-                "id": "wait_for_text",
+                "id": "input_voltage",
                 "action": "type",
                 "target": "anchor_voltage_input",
                 "value": "4.20",
+                "wait_seconds": 0.1,
+            },
+            {
+                "id": "wait_for_text",
+                "action": "ocr",
+                "anchor_id": "anchor_voltage_input",
                 "expected_text": "4.20",
                 "match_mode": "contains",
-                "wait_seconds": 0.1,
                 "timeout_seconds": 2,
             }
         ],
@@ -418,15 +439,16 @@ def test_ocr_trace_records_expected_actual_and_match(tmp_path: Path) -> None:
     trace = facade.get_trace(session.session_id)
 
     assert session.status == RunSessionStatus.COMPLETED
-    assert trace[0].expected_text == "4.20"
-    assert trace[0].actual_text
-    assert trace[0].match_mode == "contains"
-    assert trace[0].matched is True
-    assert trace[0].attempts >= 1
-    assert trace[0].wait_strategy.type == "ocr_poll"
-    assert trace[0].wait_strategy.wait_seconds == 0.1
-    assert trace[0].elapsed_seconds >= 0.1
-    assert trace[0].screenshot_path
+    assert len(trace) == 2
+    ocr_record = trace[1]
+    assert ocr_record.expected_text == "4.20"
+    assert ocr_record.actual_text
+    assert ocr_record.match_mode == "contains"
+    assert ocr_record.matched is True
+    assert ocr_record.attempts >= 1
+    assert ocr_record.wait_strategy.type == "ocr_poll"
+    assert ocr_record.elapsed_seconds >= 0
+    assert ocr_record.screenshot_path
 
 
 def test_safety_violation_blocks_run(tmp_path: Path) -> None:
@@ -452,7 +474,7 @@ def test_wait_step_with_anchor_polls_ocr_without_running_action(tmp_path: Path) 
             steps=[
                 WorkflowStep(
                     id="wait_for_reset_done",
-                    action="wait",
+                    action="ocr",
                     view_id="dialog_reset_done",
                     anchor_id="reset_done_text",
                     expected_text="复位结束",
@@ -474,7 +496,7 @@ def test_wait_step_with_anchor_polls_ocr_without_running_action(tmp_path: Path) 
 
     assert session.status == RunSessionStatus.COMPLETED
     assert automation.actions == []
-    assert trace[0].action.type == "wait"
+    assert trace[0].action.type == "ocr"
     assert trace[0].view_id == "dialog_reset_done"
     assert trace[0].anchor_id == "reset_done_text"
     assert trace[0].wait_strategy.type == "ocr_poll"

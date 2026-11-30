@@ -237,7 +237,7 @@ def test_draft_workflow_accepts_legacy_exact_match_mode(monkeypatch) -> None:
           "steps": [
             {
               "id": "click_status",
-              "action": "click",
+              "action": "ocr",
               "anchor_id": "status",
               "match_mode": "exact",
               "expected_text": "Running",

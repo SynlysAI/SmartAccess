@@ -23,15 +23,15 @@ def _facade(tmp_path: Path, *, title: str = "ElectroChem Console"):
         anchors=[
             {
                 "id": "status_button",
-                "roi": {"x": 10, "y": 10, "width": 80, "height": 32},
-                "normalized_roi": {"x": 0.01, "y": 0.01, "width": 0.08, "height": 0.03},
-                "observe_roi": {"x": 120, "y": 10, "width": 120, "height": 32},
-                "observe_normalized_roi": {
-                    "x": 0.12,
-                    "y": 0.01,
-                    "width": 0.12,
-                    "height": 0.03,
+                "action_region": {
+                    "pixel": {"x": 10, "y": 10, "width": 80, "height": 32},
+                    "normalized": {"x": 0.01, "y": 0.01, "width": 0.08, "height": 0.03},
                 },
+                "observe_region": {
+                    "pixel": {"x": 120, "y": 10, "width": 120, "height": 32},
+                    "normalized": {"x": 0.12, "y": 0.01, "width": 0.12, "height": 0.03},
+                },
+                "supported_actions": ["click"],
                 "action_bindings": [{"action": "click", "requires_confirmation": True}],
                 "vision_mode": "ocr",
             }
@@ -162,7 +162,7 @@ def test_runtime_ocr_min_confidence_failure_payload(tmp_path: Path) -> None:
     workflow = _workflow(
         WorkflowStep(
             id="start",
-            action="click",
+            action="ocr",
             anchor_id="status_button",
             expected_text=["Ready", "Running"],
             match_mode="contains",

@@ -24,21 +24,15 @@ def _facade(tmp_path: Path):
         anchors=[
             {
                 "id": "status_button",
-                "roi": {"x": 10, "y": 10, "width": 80, "height": 32},
-                "normalized_roi": {
-                    "x": 0.01,
-                    "y": 0.01,
-                    "width": 0.08,
-                    "height": 0.03,
+                "action_region": {
+                    "pixel": {"x": 10, "y": 10, "width": 80, "height": 32},
+                    "normalized": {"x": 0.01, "y": 0.01, "width": 0.08, "height": 0.03},
                 },
-                "observe_roi": {"x": 120, "y": 10, "width": 120, "height": 32},
-                "observe_normalized_roi": {
-                    "x": 0.12,
-                    "y": 0.01,
-                    "width": 0.12,
-                    "height": 0.03,
+                "observe_region": {
+                    "pixel": {"x": 120, "y": 10, "width": 120, "height": 32},
+                    "normalized": {"x": 0.12, "y": 0.01, "width": 0.12, "height": 0.03},
                 },
-                "action_bindings": [{"action": "click"}],
+                "supported_actions": ["click"],
                 "vision_mode": "ocr",
             }
         ],
@@ -61,7 +55,7 @@ def test_ocr_mismatch_failed_event_includes_debug_payload(tmp_path: Path) -> Non
             steps=[
                 WorkflowStep(
                     id="step_4",
-                    action="click",
+                    action="ocr",
                     anchor_id="status_button",
                     expected_text="肖旭",
                     match_mode="contains",

@@ -39,33 +39,24 @@ def _facade(tmp_path: Path):
         anchors=[
             {
                 "id": "status_button",
-                "roi": {"x": 10, "y": 10, "width": 80, "height": 32},
-                "normalized_roi": {
-                    "x": 0.01,
-                    "y": 0.01,
-                    "width": 0.08,
-                    "height": 0.03,
+                "action_region": {
+                    "pixel": {"x": 10, "y": 10, "width": 80, "height": 32},
+                    "normalized": {"x": 0.01, "y": 0.01, "width": 0.08, "height": 0.03},
                 },
-                "observe_roi": {"x": 120, "y": 10, "width": 120, "height": 32},
-                "observe_normalized_roi": {
-                    "x": 0.12,
-                    "y": 0.01,
-                    "width": 0.12,
-                    "height": 0.03,
+                "observe_region": {
+                    "pixel": {"x": 120, "y": 10, "width": 120, "height": 32},
+                    "normalized": {"x": 0.12, "y": 0.01, "width": 0.12, "height": 0.03},
                 },
-                "action_bindings": [{"action": "click"}],
+                "supported_actions": ["click"],
                 "vision_mode": "ocr",
             },
             {
                 "id": "operator_note",
-                "roi": {"x": 10, "y": 80, "width": 180, "height": 32},
-                "normalized_roi": {
-                    "x": 0.01,
-                    "y": 0.08,
-                    "width": 0.18,
-                    "height": 0.03,
+                "action_region": {
+                    "pixel": {"x": 10, "y": 80, "width": 180, "height": 32},
+                    "normalized": {"x": 0.01, "y": 0.08, "width": 0.18, "height": 0.03},
                 },
-                "action_bindings": [{"action": "type"}],
+                "supported_actions": ["type"],
             },
         ],
     )
@@ -121,7 +112,15 @@ def test_monitoring_vm_describes_selected_workflow_device(tmp_path: Path) -> Non
     assert summary.title_contains == "ElectroChem Console"
     assert summary.anchor_count == 2
     assert summary.ocr_anchor_count == 1
-    assert summary.actions == ["click", "double_click", "type", "hotkey", "press_enter"]
+    assert summary.actions == [
+        "click",
+        "double_click",
+        "type",
+        "hotkey",
+        "press_enter",
+        "ocr",
+        "wait",
+    ]
     assert summary.template_label == "tpl_demo@1.0.0"
 
 

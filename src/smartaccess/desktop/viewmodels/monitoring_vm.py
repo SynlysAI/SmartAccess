@@ -186,11 +186,16 @@ class MonitoringViewModel(ViewModel):
                 status_text="未找到绑定设备配置",
                 actions=[],
             )
+        # 「OCR 观测」包含两类：配置了 observe_region 的锚点，
+        # 以及用 OCR 做执行前校验的锚点。
         ocr_count = sum(
             1
             for anchor in profile.anchors
-            if anchor.precheck is not None
-            and anchor.precheck.mode in {"text", "image_text"}
+            if getattr(anchor, "observe_region", None) is not None
+            or (
+                anchor.precheck is not None
+                and anchor.precheck.mode in {"text", "image_text"}
+            )
         )
         return WorkflowRunSummary(
             workflow_id=str(metadata.workflow_id),

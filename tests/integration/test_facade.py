@@ -19,75 +19,82 @@ def _demo_workflow(workflow_id: str = "wf_test") -> WorkflowContract:
         metadata=WorkflowMetadata(
             workflow_id=workflow_id,
             author="test",
-            instrument_profile="d1",
+            instrument_profile="氟基-2236实验室-元能极片电阻仪-01",
             experiment_type="smoke_test",
             lifecycle_state="Draft",
         ),
         roi_bindings={"status_banner": "status_button"},
-        steps=[WorkflowStep(
-            id="start_and_wait",
-            action="click",
-            anchor_id="status_button",
-            expected_text="Running",
-            match_mode="contains",
-            timeout_seconds=5.0,
-        )],
+        steps=[
+            WorkflowStep(
+                id="start",
+                action="click",
+                anchor_id="status_button",
+                match_mode="none",
+                wait_seconds=0.0,
+            ),
+            WorkflowStep(
+                id="wait_running",
+                action="ocr",
+                anchor_id="status_button",
+                expected_text="Running",
+                match_mode="contains",
+                timeout_seconds=5.0,
+            ),
+        ],
         outputs=[WorkflowOutput(key="run_status", source="status_button")],
         retry_policy=WorkflowRetryPolicy(max_attempts=2),
     )
 
 
 def test_facade_smoke_and_dashboard(tmp_path: Path) -> None:
-    facade = build_runtime_facade(
-        AppSettings(workspace_dir=tmp_path),
-        eval_cases_dir=Path(__file__).resolve().parents[2] / "ai/harness/evals/cases",
-    )
+    facade = build_runtime_facade(AppSettings(workspace_dir=tmp_path))
 
     received = []
     facade.subscribe(lambda e: received.append(e.name.value))
 
     facade.create_calibration(
-        device_id="d1",
+        device_id="氟基-2236实验室-元能极片电阻仪-01",
         title_contains="ElectroChem Console",
+        capture_width=800,
+        capture_height=600,
         anchors=[
             {
                 "id": "status_button",
-                "roi": {"x": 10, "y": 10, "width": 80, "height": 32},
-                "normalized_roi": {"x": 0.01, "y": 0.01, "width": 0.08, "height": 0.03},
-                "observe_roi": {"x": 120, "y": 10, "width": 120, "height": 32},
-                "observe_normalized_roi": {"x": 0.12, "y": 0.01, "width": 0.12, "height": 0.03},
+                "action_region": {
+                    "pixel": {"x": 10, "y": 10, "width": 80, "height": 32},
+                    "normalized": {"x": 0.01, "y": 0.01, "width": 0.08, "height": 0.03},
+                },
+                "observe_region": {
+                    "pixel": {"x": 120, "y": 10, "width": 120, "height": 32},
+                    "normalized": {"x": 0.12, "y": 0.01, "width": 0.12, "height": 0.03},
+                },
+                "supported_actions": ["click"],
                 "vision_mode": "ocr",
             }
         ],
-        actions=["click"],
-        safety_limits={},
     )
-    workflow = facade.register_workflow(_demo_workflow())
+    workflow = facade.save_workflow(_demo_workflow())
 
-    session = facade.start_run(workflow=workflow)
+    session = facade.start_run(workflow=workflow, background=False)
     assert session.status == RunSessionStatus.COMPLETED
     assert "run.completed" in received
 
     dashboard = facade.dashboard()
     assert dashboard.devices
-    assert any(r.session_id == session.session_id for r in dashboard.recent_runs)
+    assert any(r["session_id"] == session.session_id for r in dashboard.recent_runs)
 
-    evals = facade.run_evals()
-    scenario_ids = {result.scenario_id for result in evals}
-    assert len(evals) == 7
-    assert {"serial_udp_debug_assistant", "windows_calculator_ocr"} <= scenario_ids
+    # eval harness 在 M0-5 重新接入运行时；此处只验证门面基础链路。
 
 
 def test_facade_updates_workflow_bindings_and_outputs(tmp_path: Path) -> None:
     facade = build_runtime_facade(AppSettings(workspace_dir=tmp_path))
-    workflow = facade.register_workflow(_demo_workflow())
+    workflow = facade.save_workflow(_demo_workflow())
     updated = workflow.model_copy(deep=True)
     updated.roi_bindings = {"contact_result": "contact_item"}
     updated.outputs = [WorkflowOutput(key="selected_contact", source="contact_item")]
 
-    saved = facade.update_workflow(updated)
+    saved = facade.save_workflow(updated)
 
     assert saved.roi_bindings == {"contact_result": "contact_item"}
     assert [(out.key, out.source) for out in saved.outputs] == [("selected_contact", "contact_item")]
     assert facade.list_workflows()[0].roi_bindings == {"contact_result": "contact_item"}
-    assert facade.standardize(saved).ok

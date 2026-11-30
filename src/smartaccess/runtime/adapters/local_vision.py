@@ -576,6 +576,7 @@ class LocalVisionProvider:
             self._window_signature,
             current_width=width,
             current_height=height,
+            purpose="observe",
         )
 
     def _reference_capture_path(self, profile_id: str, view_id: str) -> Path:

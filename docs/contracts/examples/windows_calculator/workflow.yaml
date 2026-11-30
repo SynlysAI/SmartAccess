@@ -1,0 +1,43 @@
+metadata:
+  workflow_id: wf_calculator_12_plus_34
+  anchor_profile: 通用-演示环境-Windows计算器-01
+  author: smartaccess
+  lifecycle_state: Standardized
+  experiment_type: ui_automation_smoke
+steps:
+  - id: input_12
+    anchor_id: digit_1
+    action: click
+    match_mode: none
+    wait_seconds: 0.3
+  - id: input_12_digit_2
+    anchor_id: digit_2
+    action: click
+    match_mode: none
+    wait_seconds: 0.3
+  - id: press_add
+    anchor_id: operator_add
+    action: click
+    match_mode: none
+    wait_seconds: 0.3
+  - id: input_34
+    anchor_id: digit_3
+    action: click
+    match_mode: none
+    wait_seconds: 0.3
+  - id: input_34_digit_4
+    anchor_id: digit_4
+    action: click
+    match_mode: none
+    wait_seconds: 0.3
+  - id: press_equals
+    anchor_id: operator_equals
+    action: click
+    match_mode: none
+    wait_seconds: 0.5
+  - id: observe_result
+    anchor_id: display
+    action: ocr
+    expected_text: "46"
+    match_mode: contains
+    timeout_seconds: 5.0

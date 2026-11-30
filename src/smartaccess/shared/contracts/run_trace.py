@@ -9,6 +9,18 @@ from pydantic import Field
 
 from .base import ContractModel, FlexibleContractModel, NonEmptyStr
 
+RunMode = Literal["live", "shadow_replay", "shadow_dry_run"]
+FailureClass = Literal[
+    "ui_drift",
+    "anchor_misplacement",
+    "observation_misread",
+    "timing",
+    "instrument_fault",
+    "permission_blocked",
+    "parse_error",
+    "unknown",
+]
+
 
 class ActionPayload(FlexibleContractModel):
     """写入运行轨迹的动作命令。"""
@@ -32,6 +44,14 @@ class ErrorPayload(FlexibleContractModel):
     type: str | None = None
     message: str | None = None
     detail: Any | None = None
+
+
+class TraceRevisions(FlexibleContractModel):
+    """一次运行所依赖的三处产物版本（内容哈希）。"""
+
+    anchors: str | None = None
+    workflow: str | None = None
+    parser: str | None = None
 
 
 class RunTraceRecord(ContractModel):
@@ -59,3 +79,16 @@ class RunTraceRecord(ContractModel):
     provider_mode: str | None = None
     template_id: str | None = None
     template_version: str | None = None
+    # ---- M0-1 站端扩展（全部可选，旧 trace 仍可加载） ----
+    case_id: str | None = None
+    experiment_id: str | None = None
+    revisions: TraceRevisions | None = None
+    failure_class: FailureClass | None = None
+    evidence_bundle: str | None = None
+    mode: RunMode | None = None
+
+    @property
+    def effective_mode(self) -> RunMode:
+        """返回运行模式；旧 trace 未记录时按 live 处理。"""
+
+        return self.mode or "live"

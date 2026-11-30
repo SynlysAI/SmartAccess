@@ -96,6 +96,11 @@ def validate_workflow_against_anchors(
                 f"step {step.id}: OCR match fields are only allowed for action 'ocr'"
             )
         if is_ocr:
+            if getattr(anchor, "observe_region", None) is None:
+                issues.append(
+                    f"step {step.id}: OCR observation requires observe_region "
+                    f"on anchor '{anchor.id}'"
+                )
             _validate_text_expectation(
                 step.id,
                 step.match_mode,

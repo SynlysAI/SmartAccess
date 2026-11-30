@@ -2,6 +2,8 @@
 
 from .anchors import (
     AnchorDefinition,
+    AnchorGrounding,
+    AnchorValidation,
     AnchorRegion,
     AnchorView,
     AnchorsContract,
@@ -33,10 +35,17 @@ from .platform import (
     PlatformEndpointMap,
     PlatformRetryPolicy,
 )
+from .revision import (
+    REVISION_PREFIX,
+    canonical_payload,
+    compute_revision,
+    is_revision,
+)
 from .run_trace import (
     ActionPayload,
     ErrorPayload,
     RunTraceRecord,
+    TraceRevisions,
     WaitStrategyPayload,
 )
 from .validation import validate_workflow_against_anchors
@@ -54,7 +63,9 @@ from .workflow import (
 __all__ = [
     "ActionPayload",
     "AnchorDefinition",
+    "AnchorGrounding",
     "AnchorRegion",
+    "AnchorValidation",
     "AnchorView",
     "AnchorsContract",
     "ApiResponse",
@@ -70,7 +81,12 @@ __all__ = [
     "PlatformAuth",
     "PlatformEndpointMap",
     "PlatformRetryPolicy",
+    "REVISION_PREFIX",
     "RunTraceRecord",
+    "TraceRevisions",
+    "canonical_payload",
+    "compute_revision",
+    "is_revision",
     "SafetyField",
     "SafetyLimits",
     "ScreenshotSize",

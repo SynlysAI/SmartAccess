@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+from pydantic import ValidationError
+
 from smartaccess.shared.contracts import (
     AnchorsContract,
     EvalCaseContract,
@@ -206,36 +209,33 @@ def test_new_anchor_and_workflow_examples_use_simplified_model() -> None:
     assert not any(step["action"] in {"wait", "wait_until", "screenshot_check"} for step in dumped_workflow["steps"])
 
 
-def test_legacy_anchor_types_are_read_compatible() -> None:
-    anchors = AnchorsContract.model_validate(
-        {
-            "profile_id": "legacy_device",
-            "window_signature": {"title_contains": "Legacy"},
-            "anchors": [
-                {
-                    "id": "legacy_button",
-                    "type": "button",
-                    "roi": {"x": 10, "y": 10, "width": 20, "height": 20},
-                    "normalized_roi": {"x": 0.1, "y": 0.1, "width": 0.2, "height": 0.2},
-                    "action_bindings": [{"action": "double_click"}],
-                    "vision_mode": "template",
-                },
-                {
-                    "id": "legacy_status",
-                    "type": "observation",
-                    "roi": {"x": 30, "y": 30, "width": 40, "height": 20},
-                    "normalized_roi": {"x": 0.3, "y": 0.3, "width": 0.4, "height": 0.2},
-                    "action_bindings": [{"action": "wait_until"}],
-                    "vision_mode": "ocr",
-                },
-            ],
-        }
-    )
+def test_legacy_anchor_types_are_rejected_with_clear_error() -> None:
+    """v2 是断代替换：旧 roi/normalized_roi 形状不再接受，且必须给出可读错误。"""
 
-    assert anchors.anchor_map()["legacy_button"].supported_actions == ["double_click"]
-    assert anchors.anchor_map()["legacy_status"].observe_region is not None
-    dumped = anchors.model_dump(mode="json", exclude_none=True)
-    assert all("type" not in anchor for anchor in dumped["anchors"])
+    with pytest.raises(ValidationError) as excinfo:
+        AnchorsContract.model_validate(
+            {
+                "profile_id": "legacy_device",
+                "window_signature": {"title_contains": "Legacy"},
+                "anchors": [
+                    {
+                        "id": "legacy_button",
+                        "type": "button",
+                        "roi": {"x": 10, "y": 10, "width": 20, "height": 20},
+                        "normalized_roi": {
+                            "x": 0.1,
+                            "y": 0.1,
+                            "width": 0.2,
+                            "height": 0.2,
+                        },
+                        "action_bindings": [{"action": "double_click"}],
+                    }
+                ],
+            }
+        )
+
+    message = str(excinfo.value)
+    assert "action_region" in message
 
 
 def test_legacy_workflow_steps_are_normalized() -> None:
@@ -263,10 +263,14 @@ def test_legacy_workflow_steps_are_normalized() -> None:
         }
     )
 
-    assert [step.action for step in workflow.steps] == ["double_click"]
-    assert workflow.steps[-1].expected_text == "Running"
-    assert workflow.steps[-1].match_mode == "contains"
-    assert workflow.steps[-1].timeout_seconds == 5
+    assert [step.action for step in workflow.steps] == ["double_click", "ocr"]
+    migrated = workflow.steps[-1]
+    assert migrated.id == "wait_running"
+    assert migrated.anchor_id == "status"
+    assert migrated.expected_text == "Running"
+    assert migrated.match_mode == "contains"
+    assert migrated.timeout_seconds == 5
+    assert workflow.migration_errors == []
 
 
 def test_unmergeable_legacy_wait_becomes_migration_error() -> None:
@@ -282,7 +286,6 @@ def test_unmergeable_legacy_wait_becomes_migration_error() -> None:
                 {
                     "id": "wait_first",
                     "action": "wait_until",
-                    "target": "status",
                     "condition": {"operator": "not_empty", "timeout_seconds": 2},
                 }
             ],
@@ -332,8 +335,8 @@ def test_ocr_validation_requires_observe_region_and_expected_text() -> None:
                 "lifecycle_state": "Draft",
             },
             "steps": [
-                {"id": "missing_observe", "anchor_id": "input", "action": "click", "match_mode": "not_empty"},
-                {"id": "missing_expected", "anchor_id": "status", "action": "click", "match_mode": "contains"},
+                {"id": "missing_observe", "anchor_id": "input", "action": "ocr", "match_mode": "not_empty"},
+                {"id": "missing_expected", "anchor_id": "status", "action": "ocr", "match_mode": "contains"},
             ],
         }
     )
