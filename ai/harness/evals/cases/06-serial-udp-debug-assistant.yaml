@@ -4,6 +4,10 @@ scenario:
 inputs:
   anchors: docs/contracts/examples/serial_debug_assistant_udp/anchors.yaml
   workflow: docs/contracts/examples/serial_debug_assistant_udp/workflow.yaml
+  # 脚本化 OCR：离线真跑工作流时按锚点返回文本，不依赖真机
+  ocr_script:
+    open_udp_service_button: "UDP 服务已打开"
+    send_button: "已发送: SmartAccess UDP validation"
   required_docs:
     - anchors.yaml
     - workflow.yaml

@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from typing import Callable
 
 from smartaccess.runtime.application.incident_service import IncidentService
+from smartaccess.runtime.application.ports import OcrReading
 from smartaccess.runtime.application.run_session_service import (
     IncrementCounterError,
     IncrementCounterService,
@@ -32,6 +33,7 @@ from smartaccess.shared.contracts.workflow import (
 )
 from smartaccess.shared.events.runtime import RuntimeEventName
 
+from .failure_classifier import classify_failure
 from .executor import (
     AnchorMissingError,
     Executor,
@@ -226,6 +228,7 @@ class Orchestrator:
             return False
         if step.action != "wait" and not self._validate_anchor_precheck(
             session,
+            workflow,
             profile,
             step,
         ):
@@ -421,6 +424,7 @@ class Orchestrator:
                 screenshot_path=detected.screenshot_path,
                 status="failed",
                 error=ErrorPayload(type="device_popup", message=detected.message),
+                incident_type=IncidentType.DEVICE_POPUP.value,
             )
             self._block_on_exception_popup(session, step, detected)
             return False
@@ -465,6 +469,7 @@ class Orchestrator:
                 screenshot_path=screenshot_path,
                 status="timeout" if matched is False else "failed",
                 error=ErrorPayload(type="ocr_mismatch", message=detail),
+                incident_type=IncidentType.EXECUTOR_FAILED.value,
             )
             self._handle_incident(session, step.id, IncidentType.EXECUTOR_FAILED, detail)
             self._set_step_status(session, step, RunStepStatus.FAILED)
@@ -908,6 +913,7 @@ class Orchestrator:
     def _validate_anchor_precheck(
         self,
         session: RunSession,
+        workflow: WorkflowContract,
         profile: AnchorsContract | None,
         step: WorkflowStep,
     ) -> bool:
@@ -915,6 +921,7 @@ class Orchestrator:
 
         Args:
             session: 当前运行会话。
+            workflow: 当前工作流。
             profile: 当前设备锚点配置。
             step: 待执行工作流步骤。
 
@@ -938,6 +945,8 @@ class Orchestrator:
         )
         last_detail = "执行前校验失败"
         last_result = None
+        last_screenshot_path: str | None = None
+        precheck_started = time.monotonic()
         for attempt in range(1, PRECHECK_MAX_ATTEMPTS + 1):
             if self._is_stopped(session, step.id):
                 return False
@@ -946,6 +955,12 @@ class Orchestrator:
                 screenshot = self._executor.screenshot(
                     f"precheck_{step.id}_{attempt}"
                 )
+                if screenshot:
+                    last_screenshot_path = self._run_sessions.save_screenshot(
+                        session.session_id,
+                        f"{step.id}_precheck.png",
+                        screenshot,
+                    )
                 self._observer.configure_screenshot(screenshot)
                 result = self._observer.validate_anchor(
                     profile,
@@ -1001,6 +1016,20 @@ class Orchestrator:
             reference_text=(last_result.reference_text if last_result else None),
             current_text=(last_result.current_text if last_result else None),
             detail=last_detail if last_result is None else None,
+        )
+        # 校验失败必须留下步骤级事实，否则 RSI 与评测都看不到这次失败。
+        self._record_trace(
+            session=session,
+            workflow=workflow,
+            step=step,
+            observation=Observation(),
+            wait_strategy=WaitStrategyPayload(type="none"),
+            attempts=PRECHECK_MAX_ATTEMPTS,
+            elapsed_seconds=time.monotonic() - precheck_started,
+            screenshot_path=last_screenshot_path,
+            status="failed",
+            error=ErrorPayload(type="precheck_failed", message=last_detail),
+            precheck_passed=False,
         )
         self._set_step_status(session, step, RunStepStatus.FAILED)
         self._run_sessions.emit_event(
@@ -1119,6 +1148,8 @@ class Orchestrator:
         screenshot_path: str | None,
         status: str,
         error: ErrorPayload | None,
+        incident_type: str | None = None,
+        precheck_passed: bool | None = None,
     ) -> None:
         """写入步骤运行轨迹。"""
 
@@ -1151,6 +1182,17 @@ class Orchestrator:
             error=error,
             provider_mode="real",
         )
+        if status != "success":
+            record = record.model_copy(
+                update={
+                    "failure_class": classify_failure(
+                        record,
+                        incident_type=incident_type,
+                        precheck_passed=precheck_passed,
+                        timeout_seconds=step.timeout_seconds,
+                    ).failure_class
+                }
+            )
         self._run_sessions.append_trace(record)
 
     def _cancel_run(self, session: RunSession, *, step_id: str | None = None) -> RunSession:

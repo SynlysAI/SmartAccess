@@ -32,3 +32,19 @@
 - 契约测试覆盖 `anchors.yaml`、简化 `workflow.yaml` 和步骤级 `run_trace.jsonl`。
 - 运行测试覆盖 OCR 命中成功、OCR 超时失败、无观测默认等待、缺失锚点失败、停止中断轮询。
 - 任何新增仪器接入都必须补充或复用 eval case。
+
+
+## 可执行化（M0-5）
+
+`cases/*.yaml` 不再只是场景说明，而是可运行的检查：
+
+```bash
+python -m pytest tests/eval -q
+```
+
+- 设计类场景（01-05）：检查契约与结构是否仍然成立。
+- 能力类场景（06-07）：通过 `inputs.ocr_script` 提供脚本化 OCR，**离线真跑一遍编排器**，
+  再检查 trace 事实（期望文本、观测区、匹配结果）。
+
+新增 `pass_criteria` 必须同时在 `src/smartaccess/eval/criteria.py` 注册，
+否则该 case 会以「未注册的通过标准」失败。

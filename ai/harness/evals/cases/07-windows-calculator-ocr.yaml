@@ -4,6 +4,9 @@ scenario:
 inputs:
   anchors: docs/contracts/examples/windows_calculator/anchors.yaml
   workflow: docs/contracts/examples/windows_calculator/workflow.yaml
+  # 脚本化 OCR：计算器结果区固定返回 46
+  ocr_script:
+    display: "46"
   required_docs:
     - anchors.yaml
     - workflow.yaml
