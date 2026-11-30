@@ -85,7 +85,7 @@ SmartAccess 采用“AI 认知 + 工程落地”的双层结构化架构，不�
 ├── src/smartaccess/
 │   ├── bootstrap/           # 依赖注入与桌面启动
 │   ├── desktop/             # PyQt6 工作台
-│   │   ├── pages/           # 锚点/工作流/模板平台/执行
+│   │   ├── pages/           # 锚点/工作流/执行/模板平台/运行概览/数据采集/数据资产
 │   │   ├── shell/           # 主窗口/主题/应用入口
 │   │   ├── viewmodels/      # UI 状态与数据绑定
 │   │   └── widgets/         # 可复用组件（截图画布/步骤表/日志视图等）
@@ -335,7 +335,7 @@ SmartAccess 已内嵌兼容 SmartDataHub 的设备端采集器，可在左侧底
 
 ## v2 简化模型特性
 
-- ✅ 六页主导航：锚点、工作流、执行、模板/平台、运行概览、数据采集
+- ✅ 七页主导航：锚点、工作流、执行、模板/平台、运行概览、数据采集、数据资产
 - ✅ `anchors.yaml` 作为唯一锚点配置
 - ✅ 新建设备 ID 使用 `体系-实验室-产品型号-设备编号` 四段主键规则
 - ✅ 简化 `workflow.yaml`：线性步骤 + anchor_id + action + expected_text/match_mode + type 输入模式
@@ -406,6 +406,9 @@ smartaccess-data reparse --all --verify      # 全量重建并逐条比对（CI 
 
 开启「数据采集」后，监听目录里稳定下来的文件会在进入上传队列的同时自动入账为数据资产（同路径同内容幂等），
 `list_data_assets` 立刻可见，ScienceDiscovery 调 `parse_data_asset` 时再解析。
+
+桌面端「数据资产」页：左侧资产列表（仪器过滤 + 搜索），右侧三标签——`原始`（哈希 / 来源 / 原始库位置，只读）、
+`解析`（parser 版本、光谱图与峰表、重新解析）、`QC`（逐条检查）。
 
 ## 当前默认假设
 

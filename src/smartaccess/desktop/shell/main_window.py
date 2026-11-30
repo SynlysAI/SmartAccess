@@ -27,6 +27,7 @@ from PyQt6.QtWidgets import (
 from smartaccess import APP_NAME, RELEASE_CHANNEL, RELEASE_DATE, VERSION_DISPLAY
 from smartaccess.desktop.pages.calibration_page import CalibrationPage
 from smartaccess.desktop.pages.data_collection_page import DataCollectionPage
+from smartaccess.desktop.pages.data_page import DataPage
 from smartaccess.desktop.pages.dashboard_page import DashboardPage
 from smartaccess.desktop.pages.monitoring_page import MonitoringPage
 from smartaccess.desktop.pages.settings_page import SystemSettingsPage
@@ -56,6 +57,7 @@ _NAV_ITEMS = [
     ("模板/平台", "模板发布、回滚和平台同步"),
     ("运行概览", "设备、模板、运行和异常概览"),
     ("数据采集", "配置本地目录监听并可靠上传至 SmartDataHub"),
+    ("数据资产", "数据资产、解析结果与 QC 查看"),
     ("系统设置", "配置 OCR、AI、平台、默认参数和消息服务"),
 ]
 
@@ -391,6 +393,8 @@ class MainWindow(QMainWindow):
             elif title == "数据采集" and self._facade is not None:
                 self._data_collection_page = DataCollectionPage(self._facade)
                 self._stack.addWidget(self._data_collection_page)
+            elif title == "数据资产" and self._facade is not None:
+                self._stack.addWidget(DataPage(self._facade))
             elif title == "工作流设计" and self._facade is not None:
                 self._stack.addWidget(WorkflowPage(self._facade))
             elif title == "运行监控" and self._facade is not None:
@@ -605,6 +609,7 @@ class MainWindow(QMainWindow):
             QStyle.StandardPixmap.SP_DirIcon,
             QStyle.StandardPixmap.SP_FileDialogInfoView,
             QStyle.StandardPixmap.SP_DriveHDIcon,
+            QStyle.StandardPixmap.SP_FileIcon,
         ]
         for index, (title, hint) in enumerate(_NAV_ITEMS):
             item = QListWidgetItem(title)

@@ -226,7 +226,7 @@ src/smartaccess/
 | M2-3 | parser registry | `parser_registry.py`、`parsers/spectrum_csv.py` | 声明式 `parser.yaml` 按 `id@version` 注册；引擎是代码；版本目录写后只读 | `(raw, ver, config) → output` 哈希稳定；示例文件与内置版本同步 | ✅ v1.4.0 |
 | M2-4 | QC | `qc.py` | 输出模型（pydantic，发布为 JSON Schema）+ 引擎声明的业务规则；失败不阻塞入库 | 3 条负例：缺列 / 类型错 / 越界 | ✅ v1.4.0 |
 | M2-5 | re-parse | `cli/data.py`、`service.reparse_all` | `reparse --all --verify`：每条解析记录从原始字节重算，与 manifest / 落盘输出三处哈希逐条比对；`--repair` 修复 | 全绿；样例光谱 output_hash 金标准测试 | ✅ v1.4.0 |
-| M2-6 | 数据页 UI | `desktop/pages/data_page.py` | 资产列表 + 三标签 + 重新解析 | 3 次点击回到原始文件 | ⏳ 随 UI 里程碑 |
+| M2-6 | 数据页 UI | `desktop/pages/data_page.py`、`viewmodels/data_page_vm.py`、`widgets/spectrum_plot.py` | 导航新增「数据资产」：资产列表（仪器过滤 + 搜索）+ 三标签（原始 / 解析 / QC）+ 解析 / 重新解析 + 入库文件 | 选中资产 → 原始标签 1 次点击「打开来源文件」/「原始库位置」；解析标签 1 次点击「打开解析结果」 | ✅ v1.4.0 |
 | M2-7 | Provenance | 与 SD 约定字段映射 | manifest → Artifact | 报告结论可回溯到 raw hash | ⏳ 字段映射已写入 interfaces.md §17.7，等 SD 排期 |
 
 **M2 实施备注（v1.4.0）**
@@ -244,7 +244,9 @@ src/smartaccess/
 - **M2-5 reparse**：`DataIntelligenceService.reparse_all(verify_objects, repair)` 对每条 `derived[]` 用注册表里的同版本 parser 从原始字节重算，比对 **manifest 记录的 `output_hash`、`output.json` 内容哈希、重算哈希** 三处；不一致 `mismatch`，原始对象 / parser 缺失或版本配置漂移 / 文件解析失败 `error`；默认只读，`--repair` 才按重算结果重新落盘并回写 manifest（`repaired`）。CLI `smartaccess-data reparse --all [--verify] [--repair] [--json]`，任一不一致 / 错误 / 原始对象损坏退出码 1。
 - **可复现金标准**：`docs/contracts/examples/parsers/spectrum.csv/1.0.0/samples/raman_shift_demo.csv` + `golden/raman_shift_demo.json`（raw_sha256 / config_hash / output_hash / peaks）；`tests/data_intelligence/test_reproducibility.py` 断言 output_hash 恒定，并用 CLI 跑一遍 ingest → parse → reparse --all --verify。任何让哈希变化的改动（浮点格式、峰算法、JSON 序列化）都会被拦住——必须升 parser 版本，不能悄悄改 1.0.0 的语义。这就是 CI 步骤：跑测试集即跑 reparse。
 - **采集自动入账**：`CollectorFileWatcher(..., asset_sink=)` 在文件稳定（settle）并入队后同步调用 sink；`CollectionAssetIngester`（`data_intelligence/collector_sink.py`）把 `FileAssetRecord` 入库为数据资产——`asset_id = sha256(collector_id/watcher_name/relative_path@file_hash)[:16]`，**同路径同内容重复扫描幂等，内容变了才是新资产**；`instrument_id` 取采集站点（`record.device_id`，即设备接入页里保存的仪器 ID），平台任务 `device_run_id` 写进 `experiment_id`，采集器 / 监听器 / 数据分类写进 `source`。`DataCollectionViewModel` 默认把门面的 `data_intelligence` 接到控制器；sink 任何异常只记日志、计数，不影响上传队列。
-- 待办：M2-6 数据页、M2-7 与 SD 的 Provenance 联调；采集资产目前只入账不自动解析（SD 调 `parse_data_asset` 时再解析，命中缓存）。
+- 采集资产目前只入账不自动解析（SD 调 `parse_data_asset` 时再解析，命中缓存）。
+- **M2-6 数据页**（`DataPage` + `DataPageViewModel`）：主导航第七页「数据资产」。左侧资产列表（仪器下拉过滤、关键字搜索文件名 / 仪器 / 样品 / 哈希 / 来源；列：文件、仪器、大小、QC、来源、parser），右侧详情三标签——`原始`（只读提示 + 哈希 / 大小 / 采集与入库时间 / 仪器 / 样品 / 实验 / 会话 / 采集器 / 来源路径 / 原始库位置；打开来源文件、原始库位置、复制哈希）、`解析`（parser 版本下拉、`解析` / `重新解析`、config / output 哈希、轻量光谱图 `SpectrumPlot`（QPainter 折线 + 峰标记，无第三方绘图依赖）、点数 / X-Y 范围 / 均值 / 峰数、峰表；非光谱输出退回 JSON 视图；打开解析结果）、`QC`（徽标 + 逐条检查表：检查 / 结果 / 说明）。`重新解析` 走 `parse(force=True)` 跳过缓存，完成后对比前后 `output_hash` 提示「结果可复现」或「结果已更新」。解析在后台线程执行；VM 把服务层异常归一成带错误码的 `ValueError`。`入库文件…` 选择文件并指定仪器后直接入账。
+- 待办：M2-7 与 SD 的 Provenance 联调；`在 SD 中解释` 深链待 SD 地址配置（随 MCP 设置页）；采集资产自动解析。
 
 ### 5.4 接口变更
 
@@ -257,6 +259,7 @@ src/smartaccess/
 - 单元：`tests/data_intelligence/` 覆盖 raw_store、manifest、parser registry、spectrum_csv 引擎、qc、service、reparse、collector sink、CLI 与金标准（76 条）。
 - 端到端：`tests/integration/test_data_pipeline.py`——stub 工作流跑完 → CSV 落在运行目录 → `list_data_assets` → `parse_data_asset` 自动入库 → QC → 缓存复用；覆盖解析错误、无 parser、能力描述选 parser 三条旁路。
 - 采集自动入账：`tests/integration/test_collector_auto_ingest.py`——监听器 `upload_existing` 与事件路径、sink 抛错不影响上传队列、`CollectionController.start` 与视图模型接线。
+- 数据页：`tests/desktop/test_data_page.py`（offscreen）——列表与三标签、过滤与搜索、重新解析（缓存 / 强制重建可复现提示）、VM 错误归一、`SpectrumPlot` 离屏渲染；`test_shell_smoke.py` 导航更新为八页。
 - 可复现：`tests/data_intelligence/test_reparse.py`（match / 篡改输出 / manifest 漂移 / 原始损坏 / parser 缺失或配置漂移 / repair）+ `test_reproducibility.py` 金标准；`reparse --all --verify` 随测试集作为 CI 步骤。
 
 ### 5.6 退出标准

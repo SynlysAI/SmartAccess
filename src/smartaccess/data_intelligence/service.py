@@ -340,11 +340,13 @@ class DataIntelligenceService:
         *,
         parser_id: str | None = None,
         version: str | None = None,
+        force: bool = False,
     ) -> ParseResult:
         """解析一个已入库的资产。
 
         parser 的选择顺序：显式 ``parser_id`` / ``version`` → 按文件扩展名匹配唯一格式。
         同一 ``(raw, parser, config)`` 已有结果且哈希一致时直接复用（``created=False``）。
+        ``force=True`` 跳过缓存从头重算并重新落盘（UI 的「重新解析」）。
 
         Raises:
             DataAssetError: 资产不存在。
@@ -378,7 +380,12 @@ class DataIntelligenceService:
         output_dir = self.derived_dir(asset_id, spec)
         output_path = output_dir / OUTPUT_FILENAME
         existing = manifest.find_derived(spec.key, spec.config_hash)
-        if existing is not None and existing.output_hash == output_hash and output_path.is_file():
+        if (
+            not force
+            and existing is not None
+            and existing.output_hash == output_hash
+            and output_path.is_file()
+        ):
             cached = _read_output(output_path)
             if cached is not None and compute_revision(cached, domain="data_output") == output_hash:
                 return ParseResult(

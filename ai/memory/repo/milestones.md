@@ -73,7 +73,8 @@
 - `output_hash` 由 `(raw, parser, config)` 决定，与时间 / 机器 / 路径无关；同组合重复解析直接复用。
 - M2-5：`reparse_all` 全量重建，比对 manifest / output.json / 重算三处哈希，`--repair` 才落盘；样例光谱 `golden/raman_shift_demo.json` 固定 output_hash，改解析语义必须升 parser 版本。采集监听器 `asset_sink` → `CollectionAssetIngester`：`asset_id` 由 (collector, watcher, relative_path, 内容哈希) 决定，同路径同内容幂等；`instrument_id` = 采集站点，`device_run_id` → `experiment_id`。
 - 跨仓库契约：`interfaces.md` §17（manifest、parser、QC、→ SD Artifact/Provenance 映射）、§18（流水线）；MCP 调用顺序 `mcp-server.zh-CN.md` §6.1。
-- 待办：M2-6 数据页、M2-7 Provenance 联调；采集资产自动解析（当前只入账）。
+- M2-6 数据页：主导航「数据资产」（第七页）。`DataPage` + `DataPageViewModel`（服务异常归一为带错误码的 ValueError）；列表（仪器过滤 + 搜索）+ `原始` / `解析` / `QC` 三标签；`重新解析` = `parse(force=True)` 并对比前后 output_hash；`SpectrumPlot` 用 QPainter 画折线与峰，不引入绘图库。
+- 待办：M2-7 Provenance 联调；`在 SD 中解释` 深链等 SD 地址配置；采集资产自动解析（当前只入账）。
 
 ### MVP 阶段
 

@@ -401,6 +401,27 @@ QSplitter::handle {{
 QSplitter::handle:horizontal {{
     width: 8px;
 }}
+QTabWidget::pane {{
+    border: none;
+    background: transparent;
+    top: 0px;
+}}
+QTabBar::tab {{
+    background: transparent;
+    color: {TEXT_SUBTLE};
+    border: none;
+    border-bottom: 2px solid transparent;
+    padding: 6px 14px;
+    margin-right: 4px;
+    font-weight: 600;
+}}
+QTabBar::tab:hover {{
+    color: {TEXT};
+}}
+QTabBar::tab:selected {{
+    color: {PRIMARY};
+    border-bottom: 2px solid {PRIMARY};
+}}
 QStatusBar {{
     background: {SURFACE};
     color: {TEXT_MUTED};

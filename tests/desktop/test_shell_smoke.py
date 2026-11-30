@@ -108,7 +108,7 @@ def test_main_window_builds_current_navigation_and_status(tmp_path: Path) -> Non
 
     labels = [window._nav.item(index).text() for index in range(window._nav.count())]
 
-    assert window._stack.count() == 7
+    assert window._stack.count() == 8
     assert labels == [
         "设备接入与校准",
         "工作流设计",
@@ -116,6 +116,7 @@ def test_main_window_builds_current_navigation_and_status(tmp_path: Path) -> Non
         "模板/平台",
         "运行概览",
         "数据采集",
+        "数据资产",
         "系统设置",
     ]
     assert "执行端: pc-workstation" in window._context.text()
