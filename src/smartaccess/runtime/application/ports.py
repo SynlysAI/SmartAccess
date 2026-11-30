@@ -268,6 +268,9 @@ class ArtifactStore(Protocol):
     def append_jsonl(self, session_id: str, name: str, line: str) -> str:
         """追加 JSONL 行。"""
 
+    def read_jsonl(self, session_id: str, name: str) -> list[str]:
+        """读取某个会话的全部 JSONL 行；文件不存在时返回空列表。"""
+
 
 class WorkflowDraftGenerator(Protocol):
     """自然语言工作流草稿生成器协议。"""

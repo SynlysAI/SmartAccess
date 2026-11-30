@@ -1,0 +1,54 @@
+schema_version: 1
+instrument_id: 通用-演示环境-Windows计算器-01
+display_name: Windows 计算器（演示环境）
+lifecycle: active
+instrument:
+  vendor: Microsoft
+  model: Calculator
+  software: { name: CalculatorApp, version: "11" }
+  window_signature_ref: anchors.yaml#window_signature
+grounding:
+  preferred: [uia, ocr_normalized]
+  available: [ocr_normalized]
+actions:
+  - id: press_digit_1
+    kind: command
+    summary: 点击数字 1
+    anchor_id: digit_1
+    risk_class: R0
+  - id: press_digit_2
+    kind: command
+    summary: 点击数字 2
+    anchor_id: digit_2
+    risk_class: R0
+  - id: press_digit_3
+    kind: command
+    summary: 点击数字 3
+    anchor_id: digit_3
+    risk_class: R0
+  - id: press_digit_4
+    kind: command
+    summary: 点击数字 4
+    anchor_id: digit_4
+    risk_class: R0
+  - id: press_add
+    kind: command
+    summary: 点击加号
+    anchor_id: operator_add
+    risk_class: R0
+  - id: press_equals
+    kind: command
+    summary: 点击等号
+    anchor_id: operator_equals
+    risk_class: R0
+  - id: read_display
+    kind: query
+    summary: OCR 读取计算结果区
+    anchor_id: display
+    risk_class: R0
+    postconditions:
+      - { anchor_id: display, match_mode: not_empty }
+data_products: []
+constraints: []
+safety:
+  excluded_actions: []

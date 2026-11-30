@@ -1,0 +1,64 @@
+schema_version: 1
+instrument_id: serial_debug_assistant_udp
+display_name: 串口调试助手（UDP 回环演示）
+lifecycle: active
+instrument:
+  vendor: 演示
+  model: Serial Debug Assistant
+  software: { name: 串口调试助手, version: "3.8" }
+  window_signature_ref: anchors.yaml#window_signature
+grounding:
+  preferred: [uia, ocr_normalized]
+  available: [ocr_normalized]
+actions:
+  - id: select_udp_mode
+    kind: command
+    summary: 切换到 UDP/网络调试页签
+    anchor_id: protocol_udp_tab
+    risk_class: R1
+  - id: set_local_port
+    kind: parameter
+    summary: 设置本地监听端口
+    anchor_id: local_port_input
+    risk_class: R1
+    parameters:
+      - { name: value, type: number, unit: 端口, range: [1024, 65535], required: true }
+  - id: open_udp_service
+    kind: command
+    summary: 打开 UDP 服务
+    anchor_id: open_udp_service_button
+    risk_class: R2
+    requires_confirmation: true
+    postconditions:
+      - { anchor_id: open_udp_service_button, match_mode: contains, value: UDP }
+  - id: observe_udp_service_state
+    kind: query
+    summary: 读取 UDP 服务状态文字
+    anchor_id: open_udp_service_button
+    risk_class: R0
+  - id: input_udp_payload
+    kind: parameter
+    summary: 填写待发送文本
+    anchor_id: send_text_input
+    risk_class: R1
+    parameters:
+      - { name: value, type: string, required: true }
+  - id: send_udp_payload
+    kind: command
+    summary: 点击发送
+    anchor_id: send_button
+    risk_class: R1
+  - id: observe_udp_log
+    kind: query
+    summary: 读取收发日志区域
+    anchor_id: send_button
+    risk_class: R0
+data_products:
+  - id: udp_log
+    format: txt
+    produced_by: send_udp_payload
+    parser: null
+    schema_ref: null
+constraints: []
+safety:
+  excluded_actions: []

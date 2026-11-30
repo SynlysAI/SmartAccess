@@ -22,6 +22,7 @@ from smartaccess.shared.contracts.run_trace import (
     ActionPayload,
     ErrorPayload,
     RunTraceRecord,
+    TraceRevisions,
     WaitStrategyPayload,
 )
 from smartaccess.shared.contracts.workflow import (
@@ -138,6 +139,7 @@ class Orchestrator:
 
         try:
             self._executor.configure_profile(profile)
+            self._bind_revisions(session, workflow, profile)
             increment_values: dict[str, IncrementReservation] = {}
             title = profile.window_signature.title_contains if profile else None
             self._run_sessions.emit_event(session, RuntimeEventName.RUN_READY)
@@ -191,6 +193,21 @@ class Orchestrator:
         self._run_sessions.emit_event(session, RuntimeEventName.RUN_COMPLETED)
         return session
 
+    @staticmethod
+    def _bind_revisions(
+        session: RunSession,
+        workflow: WorkflowContract,
+        profile: AnchorsContract | None,
+    ) -> None:
+        """把本次运行依赖的产物版本固定到会话上下文，随每条 trace 写出。"""
+
+        previous = session.context.revisions
+        session.context.revisions = TraceRevisions(
+            anchors=profile.content_revision if profile is not None else None,
+            workflow=workflow.content_revision,
+            parser=previous.parser if previous is not None else None,
+        )
+
     def _run_step(
         self,
         session: RunSession,
@@ -233,6 +250,10 @@ class Orchestrator:
             step,
         ):
             return False
+        if not session.context.executes_actions and step.action not in ("wait", "ocr"):
+            # 影子干跑：不触碰真实输入，也不进人工确认栅栏；
+            # 只做动作前校验与动作后观测。
+            return self._observe_after_action(session, workflow, profile, step)
         if self._executor.requires_confirm(step):
             allowed = self._confirm_gate(
                 session,
@@ -1180,7 +1201,17 @@ class Orchestrator:
             screenshot_path=screenshot_path,
             status=status,
             error=error,
-            provider_mode="real",
+            provider_mode=(
+                "dry_run"
+                if not session.context.executes_actions
+                and step.action not in ("wait", "ocr")
+                else "real"
+            ),
+            case_id=session.context.case_id,
+            experiment_id=session.context.experiment_id,
+            revisions=session.context.revisions,
+            mode=session.context.mode,
+            grant_id=session.context.grant_id,
         )
         if status != "success":
             record = record.model_copy(

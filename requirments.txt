@@ -1,6 +1,7 @@
 pyyaml>=6.0
 pydantic>=2.10
 fastapi>=0.130
+pyjwt>=2.8
 uvicorn>=0.40
 httpx>=0.28
 pytest>=8.0

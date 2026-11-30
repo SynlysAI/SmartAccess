@@ -44,10 +44,12 @@ from smartaccess.runtime.application.workspace_service import (
 from smartaccess.runtime.application.workflow_input_resolver import (
     resolve_runtime_input_placeholders,
 )
-from smartaccess.runtime.domain.run_session import RunSession, RunStep
+from smartaccess.runtime.domain.run_session import RunContext, RunSession, RunStep
 from smartaccess.runtime.orchestration import Orchestrator
 from smartaccess.shared.config.settings import AppSettings
 from smartaccess.shared.contracts.anchors import AnchorDefinition, AnchorsContract
+from smartaccess.shared.contracts.capability import InstrumentCapability
+from smartaccess.shared.contracts.run_trace import RunTraceRecord
 from smartaccess.shared.contracts.workflow import WorkflowContract, WorkflowIncrementRule
 from smartaccess.shared.events.bus import EventBus, Subscriber
 from smartaccess.shared.logging import get_logger
@@ -88,6 +90,7 @@ class RuntimeFacade:
         orchestrator: Orchestrator | None = None,
         migration: MigrationService | None = None,
         ai_generator: InstrumentProfileDraftGenerator | None = None,
+        capabilities: Any | None = None,
     ) -> None:
         """初始化运行时门面。
 
@@ -108,6 +111,7 @@ class RuntimeFacade:
             orchestrator: 可选工作流编排器。
             migration: 可选旧工作区导入服务。
             ai_generator: 可选 AI 草稿生成器。
+            capabilities: 能力描述存储（``CapabilityStore``）；为空时不提供能力访谈与存储。
         """
 
         self._settings = settings
@@ -127,7 +131,14 @@ class RuntimeFacade:
         self._orchestrator = orchestrator
         self._migration = migration
         self._ai_generator = ai_generator
+        self._capabilities = capabilities
         self._logger = get_logger()
+
+    @property
+    def capabilities(self) -> Any | None:
+        """返回能力描述存储；未装配时为 None。"""
+
+        return self._capabilities
 
     def subscribe(self, callback: Subscriber):
         """订阅运行时事件。
@@ -482,6 +493,166 @@ class RuntimeFacade:
 
         self._anchors.delete_profile(device_id)
 
+    # ---------------------------------------------------------------- 能力访谈
+    def scan_instrument_capability(
+        self,
+        device_id: str | None,
+        *,
+        use_uia: bool = True,
+    ) -> Any:
+        """扫描一台已校准仪器，产出能力访谈上下文。
+
+        Args:
+            device_id: 设备 ID。
+            use_uia: 是否尝试读取 UIA 控件树（可选增强，失败自动降级）。
+
+        Returns:
+            ``InterviewScan``。
+
+        Raises:
+            ValueError: 设备不存在。
+        """
+
+        from smartaccess.runtime.application.roi_resolver import resolve_anchor_roi
+        from smartaccess.station.capability_interview import read_uia_controls, scan_instrument
+        from smartaccess.station.window_match import match_window
+
+        profile = self.get_instrument(device_id)
+        if profile is None:
+            raise ValueError(f"设备不存在: {device_id}")
+        window = match_window(profile, self._automation.discover_windows())
+        capture: bytes | None = None
+        if window is not None:
+            capture = (
+                self._automation.capture_window(window.hwnd)
+                if window.hwnd is not None
+                else self._automation.screenshot("capability_interview")
+            )
+        signature = profile.window_signature
+
+        def read_label(image: bytes, anchor: AnchorDefinition) -> OcrReading:
+            roi = resolve_anchor_roi(
+                anchor,
+                signature,
+                current_width=window.width if window is not None else None,
+                current_height=window.height if window is not None else None,
+                purpose="observe",
+            )
+            return self._vision.read_roi_text(screenshot=image, anchor=anchor, roi=roi)
+
+        return scan_instrument(
+            profile,
+            capture=capture,
+            window=window,
+            ocr=read_label,
+            uia=read_uia_controls if use_uia else None,
+        )
+
+    def draft_capability(self, scan: Any, prompt: str) -> Any:
+        """调用 AI 生成器把扫描结果变成能力描述草稿。
+
+        Args:
+            scan: ``scan_instrument_capability`` 的返回值。
+            prompt: 工程师的补充说明。
+
+        Returns:
+            ``CapabilityDraft``。
+
+        Raises:
+            RuntimeError: AI 生成器未配置或不支持能力访谈。
+        """
+
+        from smartaccess.station.capability_interview import normalize_capability_draft
+
+        if self._ai_generator is None:
+            raise RuntimeError("AI 生成功能未配置")
+        method = getattr(self._ai_generator, "draft_capability_profile", None)
+        if not callable(method):
+            raise RuntimeError("当前 AI 生成器不支持能力访谈")
+        self._logger.info("AI 能力访谈: 生成草稿中... instrument=%s", scan.instrument_id)
+        context: dict[str, Any] = {
+            "device_id": scan.instrument_id,
+            "scan": scan.to_prompt_payload(),
+            "screenshot": (
+                {"data": scan.window_image_base64, "mime_type": "image/png"}
+                if scan.window_image_base64
+                else None
+            ),
+        }
+        raw = method(prompt, context)
+        draft = normalize_capability_draft(raw, scan)
+        self._logger.info(
+            "AI 能力访谈: 草稿完成 instrument=%s, 动作=%d, 警告=%d",
+            scan.instrument_id,
+            len(draft.actions),
+            len(draft.warnings),
+        )
+        return draft
+
+    def save_capability_draft(
+        self,
+        draft: Any,
+        decisions: dict[str, Any],
+    ) -> InstrumentCapability:
+        """按逐条确认结果生成并写入 ``draft`` 能力描述。
+
+        Args:
+            draft: ``draft_capability`` 的返回值。
+            decisions: 以 ``anchor_id`` 为键的 ``ActionDecision`` 或等价字典。
+
+        Returns:
+            已写入、带 revision 的能力描述。
+
+        Raises:
+            ValueError: 仍有候选动作未处理。
+            CapabilityError: 校验不通过。
+        """
+
+        from smartaccess.station.capability import capability_path, save_capability
+        from smartaccess.station.capability_interview import apply_decisions
+
+        profile = self.get_instrument(draft.instrument_id)
+        if profile is None:
+            raise ValueError(f"设备不存在: {draft.instrument_id}")
+        capability = apply_decisions(draft, decisions, profile=profile)
+        saved = save_capability(
+            capability,
+            capability_path(self.workspace_dir(), capability.instrument_id),
+            anchors=profile,
+        )
+        self._reload_capabilities()
+        return saved
+
+    def activate_capability(self, device_id: str | None) -> InstrumentCapability:
+        """把 ``draft`` 能力描述激活为 ``active``。
+
+        「跑通 3 次回归才能激活」由调用方把关；这里只做状态流转。
+
+        Args:
+            device_id: 设备 ID。
+
+        Returns:
+            激活后的能力描述。
+        """
+
+        from smartaccess.station.capability import activate_capability as _activate
+        from smartaccess.station.capability import capability_path
+
+        profile = self.get_instrument(device_id)
+        if profile is None:
+            raise ValueError(f"设备不存在: {device_id}")
+        activated = _activate(
+            capability_path(self.workspace_dir(), profile.profile_id), anchors=profile
+        )
+        self._reload_capabilities()
+        return activated
+
+    def _reload_capabilities(self) -> None:
+        """能力描述落盘后刷新共享存储。"""
+
+        if self._capabilities is not None:
+            self._capabilities.load_all()
+
     def list_workflows(self) -> list[WorkflowContract]:
         """列出工作流。"""
 
@@ -688,6 +859,7 @@ class RuntimeFacade:
         background: bool = True,
         runtime_inputs: dict[str, str] | None = None,
         trigger_source: str = "local",
+        context: RunContext | None = None,
     ) -> RunSession:
         """启动工作流运行。
 
@@ -696,6 +868,7 @@ class RuntimeFacade:
             background: 是否在后台线程运行。
             runtime_inputs: 运行前填写的输入步骤值。
             trigger_source: 发起来源，local 为本地界面，remote 为云端远程任务。
+            context: 站端运行上下文（模式 / 实验 ID / grant / revisions）；缺省为 live。
 
         Returns:
             创建的运行会话。
@@ -722,6 +895,7 @@ class RuntimeFacade:
             template_id=runtime_workflow.metadata.template_id,
             template_version=runtime_workflow.metadata.template_version,
             trigger_source=trigger_source,
+            context=context,
         )
 
         def _run() -> None:
@@ -790,6 +964,24 @@ class RuntimeFacade:
         """读取运行轨迹。"""
 
         return self._run_sessions.get_trace(session_id)
+
+    def read_trace_records(self, session_id: str) -> list[RunTraceRecord]:
+        """读取运行轨迹契约记录；内存中没有时回退到磁盘上的 run_trace.jsonl。
+
+        Args:
+            session_id: 运行会话 ID。
+
+        Returns:
+            轨迹记录列表；会话不存在且无文件时为空。
+        """
+
+        records = self._run_sessions.get_trace(session_id)
+        if records:
+            return list(records)
+        return [
+            RunTraceRecord.model_validate_json(line)
+            for line in self._artifacts.read_jsonl(session_id, "run_trace.jsonl")
+        ]
 
     def providers(self) -> dict[str, Any]:
         """返回底层 provider 对象，供后续服务装配过渡使用。"""

@@ -42,6 +42,7 @@ from smartaccess.runtime.orchestration import (
 from smartaccess.shared.config.settings import AppSettings
 from smartaccess.shared.events.bus import EventBus
 from smartaccess.shared.logging import configure_logging, get_logger
+from smartaccess.station.capability import CapabilityStore
 
 
 REMOTE_OCR_MODES = {
@@ -110,6 +111,8 @@ def build_runtime_facade(settings: AppSettings) -> RuntimeFacade:
         incidents=incidents,
         increment_counters=increment_counters,
     )
+    capabilities = CapabilityStore(settings.workspace_dir)
+    capabilities.load_all()
     return RuntimeFacade(
         settings=settings,
         event_bus=event_bus,
@@ -128,6 +131,7 @@ def build_runtime_facade(settings: AppSettings) -> RuntimeFacade:
         orchestrator=orchestrator,
         migration=migration,
         ai_generator=vision_ai_generator,
+        capabilities=capabilities,
     )
 
 

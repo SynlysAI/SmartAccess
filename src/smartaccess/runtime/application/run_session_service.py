@@ -11,7 +11,7 @@ from typing import Any
 import yaml
 
 from smartaccess.runtime.application.ports import ArtifactStore
-from smartaccess.runtime.domain.run_session import RunSession, RunStep
+from smartaccess.runtime.domain.run_session import RunContext, RunSession, RunStep
 from smartaccess.shared.contracts.run_trace import RunTraceRecord
 from smartaccess.shared.contracts.workflow import WorkflowIncrementRule
 from smartaccess.shared.events.bus import EventBus
@@ -185,6 +185,7 @@ class RunSessionService:
         template_id: str | None = None,
         template_version: str | None = None,
         trigger_source: str = "local",
+        context: RunContext | None = None,
     ) -> RunSession:
         """创建运行会话。"""
 
@@ -199,6 +200,7 @@ class RunSessionService:
             template_version=template_version,
             steps=list(steps or []),
             trigger_source=trigger_source,
+            context=context or RunContext(),
         )
         self._sessions[session_id] = session
         self._traces[session_id] = []

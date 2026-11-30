@@ -5,7 +5,25 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+from smartaccess.shared.contracts.run_trace import RunMode, TraceRevisions
 from smartaccess.shared.events.runtime import RuntimeEventName
+
+
+@dataclass(slots=True)
+class RunContext:
+    """一次运行的站端上下文：写进每条 trace 的审计字段。"""
+
+    mode: RunMode = "live"
+    experiment_id: str | None = None
+    case_id: str | None = None
+    grant_id: str | None = None
+    revisions: TraceRevisions | None = None
+
+    @property
+    def executes_actions(self) -> bool:
+        """只有 ``live`` 模式允许产生真实输入；其他模式一律按干跑处理。"""
+
+        return self.mode == "live"
 
 
 class RunSessionStatus(StrEnum):
@@ -74,6 +92,7 @@ class RunSession:
     steps: list[RunStep] = field(default_factory=list)
     emitted_events: list[RuntimeEventName] = field(default_factory=list)
     trigger_source: str = "local"
+    context: RunContext = field(default_factory=RunContext)
 
     def apply(self, event: RuntimeEventName) -> None:
         """根据事件推进会话状态。"""

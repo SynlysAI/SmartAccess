@@ -191,6 +191,52 @@ class SmartAccessAiGenerator:
             self.last_reasoning = f"## Generation failed\n\n{self.last_error}"
             raise RuntimeError(f"{self._provider} 设备接入生成失败: {exc}") from exc
 
+    def draft_capability_profile(
+        self,
+        prompt: str,
+        context: dict[str, Any],
+    ) -> dict[str, Any]:
+        """根据锚点表、UIA 提示和整窗截图生成能力描述草稿的原始 JSON。
+
+        归一化与安全夹紧在 ``smartaccess.station.capability_interview`` 里做；
+        这里只负责把扫描上下文和截图送给模型并取回结构化输出。
+
+        Args:
+            prompt: 工程师的补充说明（仪器用途、哪些控件危险等）。
+            context: 需含 ``scan``（``InterviewScan.to_prompt_payload()``），
+                可含 ``screenshot``（``{"data": base64, "mime_type"}``）。
+
+        Returns:
+            模型输出的 JSON 对象。
+
+        Raises:
+            RuntimeError: 请求失败或输出不是 JSON 对象。
+        """
+
+        payload = self._capability_payload(prompt, context)
+        try:
+            has_image = bool(
+                self.supports_images
+                and isinstance(context.get("screenshot"), dict)
+                and context["screenshot"].get("data")
+            )
+            content = self._send(
+                payload,
+                timeout_seconds=(
+                    max(self._timeout, IMAGE_DRAFT_MIN_TIMEOUT_SECONDS)
+                    if has_image
+                    else self._timeout
+                ),
+            )
+            raw = self._extract_structured(content)
+            self.last_error = ""
+            self.last_reasoning = str(raw.get("notes") or "")
+            return raw
+        except Exception as exc:  # noqa: BLE001
+            self.last_error = str(exc)
+            self.last_reasoning = f"## Generation failed\n\n```\n{exc}\n```"
+            raise RuntimeError(f"{self._provider} 能力访谈生成失败: {exc}") from exc
+
     def _send(
         self,
         payload: dict[str, Any],
@@ -392,6 +438,51 @@ class SmartAccessAiGenerator:
                 "capture_width": context.get("capture_width"),
                 "capture_height": context.get("capture_height"),
                 "image_attached": bool(
+                    self.supports_images
+                    and isinstance(context.get("screenshot"), dict)
+                    and context["screenshot"].get("data")
+                ),
+            },
+        }
+        return self._build_payload(system, json.dumps(user, ensure_ascii=False), context)
+
+    def _capability_payload(self, prompt: str, context: dict[str, Any]) -> dict[str, Any]:
+        """构建能力访谈生成请求。"""
+
+        scan = context.get("scan") if isinstance(context.get("scan"), dict) else {}
+        system = (
+            "你是 SmartAccess 的仪器能力访谈助手。输入是一台已校准仪器的锚点表（含每个锚点的"
+            "支持动作、风险级、观测区 OCR 文本、可选的 UIA 控件提示）和一张整窗截图。"
+            "请为这台仪器生成 instrument_capability.yaml 的草稿：把锚点映射成「科研人员能理解的"
+            "动作」，推断每个动作的类型、参数、风险级，并猜测数据产物。只返回一个 JSON 对象，"
+            "禁止 Markdown、解释文字或代码围栏。\n"
+            "JSON 结构：\n"
+            '{"display_name":"...","actions":[{"anchor_id":"<必须来自锚点表>","id":"snake_case",'
+            '"kind":"parameter|command|query","summary":"中文一句话","risk_class":"R0|R1|R2",'
+            '"reversible":true,"requires_confirmation":false,'
+            '"parameters":[{"name":"value","type":"number|string|boolean|choice","unit":"...",'
+            '"range":[0,1],"allowed_values":[],"required":true}],'
+            '"preconditions":[{"anchor_id":"...","state":"visible"}],'
+            '"postconditions":[{"anchor_id":"...","match_mode":"contains","value":"..."}],'
+            '"confidence":0.0,"rationale":["依据"]}],"data_products":[{"id":"snake_case",'
+            '"format":"csv|txt|...","produced_by":"<action id>"}],"excluded_actions":["<anchor_id>"],'
+            '"notes":"给工程师的说明"}\n'
+            "规则：\n"
+            "1. 每个锚点最多一个动作；只引用锚点表里存在的 anchor_id，不要发明控件。\n"
+            "2. kind：输入框/参数 → parameter；按钮/页签/开关 → command；只读文本/结果区 → query。\n"
+            "3. risk_class：R0 只读；R1 可逆的界面操作；R2 改变设备状态（启动测量、打开服务、切换模式）；"
+            "绝不输出 R3。R2 必须 requires_confirmation=true。\n"
+            "4. 参数范围只能来自 OCR 文本、UIA 名称或用户说明；拿不准就把 range 省略并把 confidence 调低。\n"
+            "5. 看不清或无关的锚点直接跳过，不要凑数；明确危险的控件放进 excluded_actions。\n"
+            "6. confidence 取 0~1，表示你对这条映射的把握；低于 0.6 的条目会被标为需复核。"
+        )
+        user = {
+            "user_goal": prompt,
+            "scan": scan,
+            "required": {
+                "instrument_id": scan.get("instrument_id"),
+                "anchor_ids": [a.get("anchor_id") for a in scan.get("anchors", [])],
+                "screenshot_attached": bool(
                     self.supports_images
                     and isinstance(context.get("screenshot"), dict)
                     and context["screenshot"].get("data")

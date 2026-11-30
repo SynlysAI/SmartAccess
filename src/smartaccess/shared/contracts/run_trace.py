@@ -86,6 +86,7 @@ class RunTraceRecord(ContractModel):
     failure_class: FailureClass | None = None
     evidence_bundle: str | None = None
     mode: RunMode | None = None
+    grant_id: str | None = None
 
     @property
     def effective_mode(self) -> RunMode:

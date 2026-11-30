@@ -69,6 +69,26 @@ class FileArtifactStore:
             handle.write("\n")
         return str(path)
 
+    def read_jsonl(self, session_id: str, name: str) -> list[str]:
+        """读取会话 JSONL 文件的全部非空行。
+
+        Args:
+            session_id: 运行会话 ID。
+            name: JSONL 文件名。
+
+        Returns:
+            行列表；文件不存在时为空。
+        """
+
+        path = self._workspace_dir / "runs" / session_id / name
+        if not path.exists():
+            return []
+        return [
+            line.strip()
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+
     def _session_dir(self, session_id: str) -> Path:
         """返回并创建会话目录。"""
 
@@ -107,3 +127,8 @@ class InMemoryArtifactStore:
         key = f"{session_id}/{name}"
         self.jsonl.setdefault(key, []).append(line)
         return key
+
+    def read_jsonl(self, session_id: str, name: str) -> list[str]:
+        """读取内存中的 JSONL 行；不存在时为空。"""
+
+        return list(self.jsonl.get(f"{session_id}/{name}", []))
