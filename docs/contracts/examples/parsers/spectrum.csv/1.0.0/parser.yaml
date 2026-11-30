@@ -1,0 +1,30 @@
+schema_version: 1
+id: spectrum.csv
+version: 1.0.0
+kind: spectrum_csv
+description: 通用两列光谱 CSV（拉曼 / 荧光 / 紫外可见等）：表头可配置，缺省取前两列
+formats:
+- csv
+- txt
+schema_ref: data://schemas/spectrum.v1.json
+config:
+  delimiter: ','
+  encoding: utf-8
+  comment_prefix: '#'
+  has_header: true
+  header_line: null
+  x_column: null
+  y_column: null
+  x_unit: null
+  y_unit: null
+  decimal: .
+  peaks:
+    enabled: true
+    min_prominence: 0.05
+    min_height: 0.1
+    max_peaks: 20
+  qc:
+    min_points: 2
+    y_range: null
+    x_monotonic: warn
+    require_peaks: warn

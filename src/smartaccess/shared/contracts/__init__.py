@@ -31,6 +31,14 @@ from .capability import (
     SafetyConfig,
     SoftwareInfo,
 )
+from .data_asset import (
+    DATA_ASSET_SCHEMA_VERSION,
+    DataAssetManifest,
+    DataAssetSource,
+    DerivedRef,
+    QcSummary,
+    RawObjectRef,
+)
 from .edge_api import (
     ApiResponse,
     ExecuteRequest,
@@ -92,7 +100,11 @@ __all__ = [
     "CapabilityAction",
     "CapabilityLifecycle",
     "Constraint",
+    "DATA_ASSET_SCHEMA_VERSION",
+    "DataAssetManifest",
+    "DataAssetSource",
     "DataProduct",
+    "DerivedRef",
     "ErrorPayload",
     "EvalCaseContract",
     "EvalScenario",
@@ -113,7 +125,9 @@ __all__ = [
     "InstrumentInfo",
     "ParameterSpec",
     "Postcondition",
+    "QcSummary",
     "REVISION_PREFIX",
+    "RawObjectRef",
     "RunTraceRecord",
     "TraceRevisions",
     "canonical_payload",
