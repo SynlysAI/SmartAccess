@@ -63,6 +63,17 @@
 - M0 底座：trace 7 个可选审计字段、内容哈希 `compute_revision`、Evidence Bundle、7 类失败归因、`smartaccess-eval` CLI 与按设备分组的基线。
 - 待办：M1-8 确认向导 UI、M1-10 与 SD 联调、真机基线。
 
+### VER7：站端智能 M2 数据智能——原始库、manifest、版本化 parser、QC（2026-11-30）
+
+- 数据资产 = 只读原始字节 + manifest 账本 + 解析记录。原始库内容寻址（`data_assets/sha256/<ab>/<digest>`），同内容只存一份，读时重算摘要；manifest 入库必写，缺 `instrument_id` 拒绝，同 ID 不同内容 `asset_conflict`。
+- `asset_id`：运行产物确定性 `sha256("<session>/<relative>")[:16]`，`list_data_assets` 与 `parse_data_asset` 用同一 ID 对话；外部文件用 ULID。`parse_data_asset` 对未入库的运行产物先自动入库（仪器取自会话）。
+- parser 是声明式 `parser.yaml`，按 `id@version` 注册，`id` 是格式键（`spectrum.csv`）不是仪器名；引擎是代码（`spectrum_csv`），工作区不加载可执行内容；版本目录写后只读，同版本不同配置拒绝。首个版本 `spectrum.csv@1.0.0` 通用两列光谱 CSV，不绑定仪器。
+- parser 选择顺序：显式 `parser_id/version` → 能力描述 `data_products[].parser` → 按扩展名匹配唯一格式；多义 → `ambiguous_parser`。
+- QC 两层：结构（pydantic 输出模型，JSON Schema 发布到 `data_assets/schemas/`）+ 引擎声明的业务规则（各有严重级）；QC 失败不阻塞入库。
+- `output_hash` 由 `(raw, parser, config)` 决定，与时间 / 机器 / 路径无关；同组合重复解析直接复用。
+- 跨仓库契约：`interfaces.md` §17（manifest、parser、QC、→ SD Artifact/Provenance 映射）、§18（流水线）；MCP 调用顺序 `mcp-server.zh-CN.md` §6.1。
+- 待办：M2-5 `reparse --all --verify`、M2-6 数据页、M2-7 Provenance 联调、`data_collection` 落盘自动入库。
+
 ### MVP 阶段
 
 - 打通 1 到 3 类 Windows 仪器接入。

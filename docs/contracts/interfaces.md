@@ -500,7 +500,7 @@ SA → SD 的反向通知走 SD 的 REST/webhook，不走 MCP。完整接入说�
 | workflow | `prepare_run` | 写内存（run_id），不碰仪器 |
 | workflow | `execute_approved_workflow` / `cancel_run` | **destructive** |
 | data | `list_data_assets` | read-only |
-| data | `parse_data_asset` | M2 前返回 `UNAVAILABLE` |
+| data | `parse_data_asset` | 写：自动入库未入账的运行产物 → 解析 → QC → 落盘 → 回写 manifest；没有 parser 处理该格式时 `UNAVAILABLE` |
 | evidence | `get_run_trace` / `get_evidence_bundle` | read-only |
 | evidence | `submit_proposal` | 写审批队列，不生效 |
 
@@ -519,3 +519,119 @@ SA → SD 的反向通知走 SD 的 REST/webhook，不走 MCP。完整接入说�
 - SD 负责理解、编排、分析；SA 负责确定性执行、安全校验、事实记录。
 - 任何真实执行都必须有有效 grant；R3 永不进入自主集；R2 由桌面端人工确认把关。
 - 接口：`smartaccess.station.mcp_server.{start_mcp_server, build_mcp_app, register_tools}`、`smartaccess.station.mcp_tools.StationToolset`、`smartaccess.station.run_lock.InstrumentRunLock`。
+
+---
+
+## 17. `data_asset_manifest.yaml`
+
+### 17.1 用途
+
+数据智能层的账本：一份原始文件 + 它从哪来 + 用哪些 parser 版本解析出了什么。
+原始字节靠内容哈希在原始库里寻址，解析结果靠 `(parser, config_hash)` 寻址，
+科学解释再靠 manifest 回到原始字节。ScienceDiscovery 的 Artifact / Provenance 从这里映射字段，
+**不改 SD 的模型**。
+
+### 17.2 存储布局
+
+```text
+<workspace>/data_assets/
+├── sha256/<ab>/<digest>                      # 原始对象，写后只读（M2-1）
+├── manifests/<asset_id>.yaml                 # 本契约（M2-2）
+├── derived/<asset_id>/<parser_id>/<version>/<config_hash>/
+│   ├── output.json                           # 解析输出（M2-3）
+│   └── qc.json                               # QC 报告（M2-4）
+└── schemas/<name>.json                       # parser 输出的 JSON Schema，$id = data://schemas/<name>.json
+<workspace>/parsers/<parser_id>/<version>/parser.yaml   # 安装到工作区的 parser 版本，写后只读
+```
+
+### 17.3 字段
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `schema_version` | int | ✓ | `1` |
+| `asset_id` | string | ✓ | `asset_` + 16 hex：运行产物确定性 ID = `sha256("<session_id>/<relative_path>")[:16]`；或 `asset_` + 26 位 ULID（外部文件） |
+| `instrument_id` | string | ✓ | 产出该文件的仪器；入库时必填，缺了拒绝入库 |
+| `sample_id` / `experiment_id` / `run_session_id` | string | ✗ | 样品 / 实验 / 运行会话 |
+| `data_product` | string | ✗ | 对应 `instrument_capability.yaml` 的 `data_products[].id` |
+| `format` | string | ✓ | 扩展名小写（`csv` / `txt` / `spc` / `png`…），是 parser 选择的键；无扩展名为 `bin` |
+| `raw` | object | ✓ | `path`（`data_assets/sha256/<ab>/<digest>`，契约校验必须以 `sha256` 结尾）、`sha256`、`bytes`、`original_name`、`acquired_at`（带时区，缺省取文件 mtime） |
+| `source` | object | ✗ | 入库前的位置与运行上下文：`path`、`run_session_id`、`relative_path`、`workflow_id`、`experiment_id` |
+| `ingested_at` | datetime | ✓ | 入库时间，带时区 |
+| `derived` | list[object] | ✗ | 解析记录，`(parser, config_hash)` 唯一 |
+| `derived[].parser` | string | ✓ | `<id>@<semver>`，如 `spectrum.csv@1.0.0` |
+| `derived[].config_hash` / `output_hash` | string | ✓ | `sha256:<64 hex>` |
+| `derived[].schema_ref` | string | ✓ | `data://schemas/spectrum.v1.json` |
+| `derived[].qc` | object | ✓ | `{status: pass\|warn\|fail, warnings[], failures[]}` |
+| `derived[].output_path` | string | ✓ | 相对工作区的 `output.json` 路径 |
+| `derived[].parsed_at` | datetime | ✓ | 带时区 |
+
+### 17.4 哈希规则
+
+- `raw.sha256` = 原始字节的 sha256；对象路径由它决定；每次读取都重算比对，改过的文件读不出来。
+- `config_hash` = `compute_revision(config, domain="parser_config")`，与键序、空白无关。
+- `output_hash` = `compute_revision(output, domain="data_output")`；`output` 含 `parser` 与 `config_hash`、不含时间，
+  所以同一 `(raw, parser, config)` 永远得到同一 `output_hash`，与机器、路径、时间无关。
+- 同 `asset_id` 同内容 → 幂等（`created=false`）；同 `asset_id` 不同内容 → `asset_conflict`，拒绝覆盖。
+
+### 17.5 parser 版本（`parser.yaml`）
+
+| 字段 | 说明 |
+| --- | --- |
+| `schema_version` | `1` |
+| `id` | 小写格式键（`spectrum.csv`），**不是仪器名**；仪器只是 manifest 元数据 |
+| `version` | semver |
+| `kind` | 引擎：`spectrum_csv`（通用两列光谱 CSV） |
+| `formats` | 可处理的扩展名列表 |
+| `schema_ref` | `data://schemas/<name>.json`，必须与引擎一致 |
+| `config` | 引擎参数：`delimiter` / `encoding` / `comment_prefix` / `has_header` / `header_line` / `x_column` / `y_column` / `x_unit` / `y_unit` / `decimal` / `peaks{enabled,min_prominence,min_height,max_peaks}` / `qc{min_points,y_range,x_monotonic,require_peaks}` |
+
+校验：`id` / `version` / `formats` 形状；`kind` 必须有引擎；`config` 必须过引擎配置模型；`schema_ref` 必须匹配引擎。
+parser 是**声明式**的——引擎是代码，工作区里不加载可执行内容；这样 parser 版本才能像其他软件产物一样被哈希、离线评测与回滚（M3 Parser RSI）。
+
+安装：`<workspace>/parsers/<id>/<version>/parser.yaml`，写后只读；同版本不同配置 → `version_exists`（升版本，不改旧版本）。
+内置版本（`spectrum.csv@1.0.0`）在代码里，与 `docs/contracts/examples/parsers/spectrum.csv/1.0.0/parser.yaml` 同步。
+
+**选择顺序**：显式 `parser_id` / `version` → 能力描述 `data_products[].parser`（按 `data_product` id 或 `format` 匹配）→ 按扩展名匹配唯一的格式 id；
+多个 id 都支持该扩展名 → `ambiguous_parser`，要求显式指定。
+
+### 17.6 QC 闸门
+
+两层：**结构**（输出必须过引擎输出模型——pydantic 定义、以 JSON Schema 发布；不过直接 `fail`）→ **业务规则**（引擎声明：
+`finite_values` / `min_points` / `y_range` / `x_monotonic` / `peaks`，每条有自己的严重级 `pass|warn|fail`）。
+
+QC **不阻塞入库**：解析失败或 QC `fail` 的资产仍在账本里，结论写在 `derived[].qc`。
+解析硬错误（缺列 / 非数值 / 空数据集 / 编码错）不写 `derived`，MCP 返回 `PRECONDITION_FAILED`，`details.reason` 给出原因。
+
+### 17.7 manifest → ScienceDiscovery Artifact / Provenance
+
+| SA 字段 | SD 侧 |
+| --- | --- |
+| `asset_id` | Artifact 的站端引用（`station_asset_id`） |
+| `raw.sha256` | Provenance 的 `content_hash` |
+| `raw.original_name` + `format` | Artifact 的名称 / 媒体类型 |
+| `instrument_id` / `run_session_id` / `experiment_id` / `sample_id` | Provenance 的上下文 |
+| `derived[].parser` / `config_hash` / `output_hash` | Provenance 的 transformation（parser 版本 + 配置哈希） |
+| `derived[].qc` | Artifact 的质量标记 |
+| `derived[].output_path` | 只作审计；SD 通过 `parse_data_asset` 取内容，不直接读站端文件系统 |
+
+### 17.8 责任边界
+
+- SA 保证原始字节不可变、解析可复现、QC 事实可追溯；**不做科学解释**。
+- SD 基于 `output` + `qc` 做解释，结论必须引用 `output_hash` 与 `raw.sha256`。
+- SpecLabOS 不直接读站端文件；需要资产时由 SA 的数据采集上传，或 SD 通过 MCP 拉取。
+
+## 18. 数据智能流水线
+
+```text
+文件 ──ingest_file──► data_assets/sha256/<ab>/<digest>  +  manifests/<asset_id>.yaml
+                                        │
+                    parse(asset_id)    ▼
+          raw.read(校验摘要) ──► 引擎 ──► run_qc ──► derived/<asset>/<parser>/<ver>/<cfg>/{output,qc}.json
+                                        │                              └─ derived[] 回写 manifest ◄──┘
+```
+
+- **MCP**：`list_data_assets` = 运行目录产物（可能未入库，`ingested=false`）+ 已入库的外部文件，都带稳定 `asset_id`；
+  `parse_data_asset` 对未入库的运行产物先自动入库（仪器取自所属会话），再解析。
+- **CLI**：`smartaccess-data ingest | list | parse | parsers | verify`；`verify` 校验全部 manifest 指向的原始对象未被改动。
+- **接口**：`smartaccess.data_intelligence.service.DataIntelligenceService`、`raw_store.RawStore`、`manifest.ManifestStore`、
+  `parser_registry.ParserRegistry` / `ParserSpec`、`qc.run_qc`、`parsers.spectrum_csv`；门面 `RuntimeFacade.data_intelligence` 共享同一实例。

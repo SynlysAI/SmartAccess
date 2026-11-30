@@ -91,6 +91,7 @@ class RuntimeFacade:
         migration: MigrationService | None = None,
         ai_generator: InstrumentProfileDraftGenerator | None = None,
         capabilities: Any | None = None,
+        data_intelligence: Any | None = None,
     ) -> None:
         """初始化运行时门面。
 
@@ -112,6 +113,8 @@ class RuntimeFacade:
             migration: 可选旧工作区导入服务。
             ai_generator: 可选 AI 草稿生成器。
             capabilities: 能力描述存储（``CapabilityStore``）；为空时不提供能力访谈与存储。
+            data_intelligence: 数据智能服务（``DataIntelligenceService``）；为空时 MCP 工具面
+                会按工作区自建一个。
         """
 
         self._settings = settings
@@ -132,6 +135,7 @@ class RuntimeFacade:
         self._migration = migration
         self._ai_generator = ai_generator
         self._capabilities = capabilities
+        self._data_intelligence = data_intelligence
         self._logger = get_logger()
 
     @property
@@ -139,6 +143,12 @@ class RuntimeFacade:
         """返回能力描述存储；未装配时为 None。"""
 
         return self._capabilities
+
+    @property
+    def data_intelligence(self) -> Any | None:
+        """返回数据智能服务；未装配时为 None。"""
+
+        return self._data_intelligence
 
     def subscribe(self, callback: Subscriber):
         """订阅运行时事件。

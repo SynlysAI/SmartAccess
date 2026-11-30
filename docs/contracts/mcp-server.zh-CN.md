@@ -75,12 +75,12 @@ SD 侧 custom MCP 配置（示意，字段名以 SD 的配置 schema 为准）�
 | 错误码 | 含义 | 典型场景 |
 | --- | --- | --- |
 | `UNAUTHORIZED` | token 缺失/错误（HTTP 401） | 配置错 token |
-| `INVALID_ARGUMENT` | 请求本身不合法 | 工作流契约不过、参数越界（capability 范围）、缺运行时输入、cursor 非法 |
-| `NOT_FOUND` | 对象不存在 | 未知仪器 / 锚点 / run / session；仪器没有能力描述 |
-| `PRECONDITION_FAILED` | 前置条件不满足 | 窗口没开、锚点不可解析、prepare 后 anchors/capability 变了 |
+| `INVALID_ARGUMENT` | 请求本身不合法 | 工作流契约不过、参数越界（capability 范围）、缺运行时输入、cursor 非法、`asset_id` / `parser_id` / `version` 形状不对或 parser 不存在 / 多个 parser 都匹配 |
+| `NOT_FOUND` | 对象不存在 | 未知仪器 / 锚点 / run / session / 数据资产；仪器没有能力描述 |
+| `PRECONDITION_FAILED` | 前置条件不满足 | 窗口没开、锚点不可解析、prepare 后 anchors/capability 变了、原始对象摘要不符、文件不符合 parser 预期（缺列 / 非数值 / 空数据集，`details.reason`） |
 | `PERMISSION_DENIED` | 授权不通过 | grant 签名/过期/设备/revision/参数范围/作用域任一失败；未配置 `GRANT_SECRET` |
 | `CONFLICT` | 状态冲突 | 仪器忙（锁或活跃会话）、run 已执行、提案重复 |
-| `UNAVAILABLE` | 能力尚未提供 | `parse_data_asset`（M2 接入前）、截图失败 |
+| `UNAVAILABLE` | 能力尚未提供 | 没有 parser 处理该文件格式（`no_parser_for_format`，`details.available` 列出已注册版本）、截图失败 |
 | `INTERNAL` | 站端内部错误 | 异常被兜底，details.type 给出异常类名 |
 
 ## 5. 工具全表（14）
@@ -98,8 +98,8 @@ SD 侧 custom MCP 配置（示意，字段名以 SD 的配置 schema 为准）�
 | workflow | `prepare_run` | `grant`, `workflow`, `parameters?`, `mode?` | `run_id`、`precheck`、`expires_at`、`parameters`（类型化后） | ✗ | ✗（只写内存） |
 | workflow | `execute_approved_workflow` | `run_id` | `session_id`、`status` | ✗ | **✓** |
 | workflow | `cancel_run` | `run_id` | `session_id`、`cancel_requested` | ✗ | ✓ |
-| data | `list_data_assets` | `instrument_id?`, `limit?`, `cursor?` | `assets[]`、`next_cursor`、`total` | ✓ | ✗ |
-| data | `parse_data_asset` | `asset_id`, `parser_id?`, `version?` | **M2 前固定返回 `UNAVAILABLE`** | ✗ | ✗ |
+| data | `list_data_assets` | `instrument_id?`, `limit?`, `cursor?` | `assets[]`（稳定 `asset_id`、`ingested`、`sha256`、`bytes`、`qc`、`derived[]`）、`next_cursor`、`total` | ✓ | ✗ |
+| data | `parse_data_asset` | `asset_id`, `parser_id?`, `version?` | `raw{sha256,…}`、`parser{id,version,key,config_hash}`、`schema_ref`、`output_hash`、`qc`、`output`、`provenance{raw_path,output_path,cached}`；未入库的运行产物先自动入库 | ✗ | ✗（只写数据资产，不碰仪器） |
 | evidence | `get_run_trace` | `session_id`, `after_seq?`, `limit?` | `records[]`（含 `seq`）、`next_after_seq`、`has_more`、`session` | ✓ | ✗ |
 | evidence | `get_evidence_bundle` | `session_id` | `bundle_hash`、`path`、`file_count`、`total_bytes`、`manifest` | ✓ | ✗ |
 | evidence | `submit_proposal` | `proposal` | `proposal_id`、`status: pending`、`path` | ✗ | ✗（只入队） |
@@ -127,6 +127,21 @@ grant 过期后再 `execute` → `PERMISSION_DENIED`，run 被丢弃，需重新
 prepare 之后 anchors 或 capability 的 revision 变化 → `PRECONDITION_FAILED`，需重新 prepare。
 
 `mode`：`live`（默认，真实执行）| `shadow_dry_run`（走完整编排：动作前校验 + 动作后观测，但**不产生任何真实输入**，trace 里 `mode=shadow_dry_run`、`provider_mode=dry_run`）。`shadow_replay` 在 M3-7 前拒绝。
+
+### 6.1 数据资产：list → parse
+
+```text
+list_data_assets(instrument_id)            ← 运行目录里的产物 + 已入库文件，都带稳定 asset_id（ingested 标记是否已入账）
+      ↓ asset_id
+parse_data_asset(asset_id, parser_id?, version?)
+      ← 未入库的运行产物先自动入库（仪器取自所属会话）
+      ← parser 选择：显式 parser_id/version → 能力描述 data_products[].parser → 按扩展名匹配唯一格式
+      ← 返回 raw{sha256, bytes, original_name}、parser{key, config_hash}、output_hash、qc、output、provenance
+```
+
+同一 `(raw, parser, config)` 重复解析直接复用（`provenance.cached=true`，`output_hash` 不变）。
+没有 parser 处理该格式 → `UNAVAILABLE`（`details.available` 列出已注册版本）；文件不符合 parser 预期 → `PRECONDITION_FAILED`（`details.reason`）。
+资产、原始库、parser 版本与 QC 的完整契约见 [interfaces.md §17–§18](interfaces.md)。
 
 ## 7. 授权模型：`execution_grant`
 

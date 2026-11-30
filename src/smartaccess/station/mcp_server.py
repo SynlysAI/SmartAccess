@@ -293,7 +293,7 @@ def register_tools(server: Any, toolset: StationToolset) -> list[str]:
         limit: int = 50,
         cursor: str | None = None,
     ) -> ToolResponse:
-        """List raw run artifacts (screenshots, OCR, collected files) as data assets; cursor-paginated. Raw files are read-only."""
+        """List data assets (run artifacts plus ingested files) with stable asset_id, sha256, QC status and derived parsers; cursor-paginated. Read-only."""
 
         return _envelope(
             "list_data_assets",
@@ -303,7 +303,7 @@ def register_tools(server: Any, toolset: StationToolset) -> list[str]:
     def parse_data_asset(
         asset_id: str, parser_id: str | None = None, version: str | None = None
     ) -> ToolResponse:
-        """Parse a data asset with a versioned parser. Returns UNAVAILABLE until the parser registry (M2) is installed."""
+        """Parse a data asset with a versioned parser (chosen by parser_id, capability data_products or file format); auto-ingests run artifacts; returns output, QC and provenance. UNAVAILABLE when no parser handles the format."""
 
         return _envelope(
             "parse_data_asset",

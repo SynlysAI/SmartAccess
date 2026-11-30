@@ -6,6 +6,7 @@ import json
 
 import pika
 
+from smartaccess.data_intelligence.service import DataIntelligenceService
 from smartaccess.runtime.adapters import (
     ApiVisionProvider,
     EchoInstructionGenerator,
@@ -113,6 +114,8 @@ def build_runtime_facade(settings: AppSettings) -> RuntimeFacade:
     )
     capabilities = CapabilityStore(settings.workspace_dir)
     capabilities.load_all()
+    data_intelligence = DataIntelligenceService(settings.workspace_dir)
+    data_intelligence.publish_schemas()
     return RuntimeFacade(
         settings=settings,
         event_bus=event_bus,
@@ -132,6 +135,7 @@ def build_runtime_facade(settings: AppSettings) -> RuntimeFacade:
         migration=migration,
         ai_generator=vision_ai_generator,
         capabilities=capabilities,
+        data_intelligence=data_intelligence,
     )
 
 

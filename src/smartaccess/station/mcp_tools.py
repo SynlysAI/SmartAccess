@@ -16,7 +16,6 @@ SmartAccess 是唯一的 MCP Server；这个模块是工具面的全部业务逻
 from __future__ import annotations
 
 import base64
-import hashlib
 import json
 import re
 import uuid
@@ -28,6 +27,10 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from smartaccess.data_intelligence.manifest import DataAssetError, run_artifact_asset_id
+from smartaccess.data_intelligence.parser_registry import ParserError, parse_hint
+from smartaccess.data_intelligence.raw_store import RawStoreError
+from smartaccess.data_intelligence.service import DataIntelligenceService
 from smartaccess.runtime.application.facade import RuntimeFacade
 from smartaccess.runtime.application.ports import WindowInfo
 from smartaccess.runtime.application.roi_resolver import resolve_anchor_roi
@@ -57,6 +60,9 @@ DEFAULT_TRACE_PAGE = 200
 DEFAULT_ASSET_PAGE = 50
 PROPOSAL_ARTIFACTS: tuple[str, ...] = ("anchor", "workflow", "parser")
 _PROPOSAL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+_ASSET_ID = re.compile(r"^asset_[A-Za-z0-9_-]{8,64}$")
+_PARSER_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+_PARSER_VERSION = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 _TERMINAL_SESSION_STATUSES = frozenset(
     {
         RunSessionStatus.COMPLETED,
@@ -132,6 +138,10 @@ class StationToolset:
         self._capabilities.load_all()
         self._lock = InstrumentRunLock(session_status=self._session_status)
         self._prepared: dict[str, PreparedRun] = {}
+        shared_data = getattr(facade, "data_intelligence", None)
+        self._data: DataIntelligenceService = (
+            shared_data if shared_data is not None else DataIntelligenceService(self._workspace)
+        )
 
     # ------------------------------------------------------------------ helpers
     @property
@@ -799,21 +809,9 @@ class StationToolset:
                 del self._prepared[run_id]
 
     # -------------------------------------------------------------------- data
-    def list_data_assets(
-        self,
-        instrument_id: str | None = None,
-        limit: int = DEFAULT_ASSET_PAGE,
-        cursor: str | None = None,
-    ) -> dict[str, Any]:
-        """列出运行产物中的数据文件（原始数据只读；解析在 M2 接入）。"""
+    def _iter_run_assets(self, instrument_id: str | None) -> list[dict[str, Any]]:
+        """扫描运行目录里的产物文件，按修改时间倒序返回条目（asset_id 确定性）。"""
 
-        if instrument_id is not None:
-            self._instrument(instrument_id)
-        if limit < 1 or limit > 500:
-            raise StationToolError(
-                "INVALID_ARGUMENT", "limit must be between 1 and 500", {"limit": limit}
-            )
-        offset = _decode_cursor(cursor)
         runs_dir = self._workspace / "runs"
         entries: list[tuple[float, dict[str, Any]]] = []
         for run_dir in sorted(runs_dir.glob("*")) if runs_dir.exists() else []:
@@ -826,25 +824,104 @@ class StationToolset:
                 if not path.is_file() or path.name == "run_trace.jsonl":
                     continue
                 relative = path.relative_to(run_dir).as_posix()
+                stat = path.stat()
                 entries.append(
                     (
-                        path.stat().st_mtime,
+                        stat.st_mtime,
                         {
-                            "asset_id": _asset_id(run_dir.name, relative),
+                            "asset_id": run_artifact_asset_id(run_dir.name, relative),
                             "session_id": run_dir.name,
                             "instrument_id": owner,
                             "kind": _asset_kind(relative),
                             "path": str(path),
                             "relative_path": relative,
-                            "bytes": path.stat().st_size,
+                            "bytes": stat.st_size,
                             "modified_at": datetime.fromtimestamp(
-                                path.stat().st_mtime, tz=timezone.utc
+                                stat.st_mtime, tz=timezone.utc
                             ).isoformat(),
                         },
                     )
                 )
-        entries.sort(key=lambda item: item[0], reverse=True)
-        page = [entry for _, entry in entries[offset : offset + limit]]
+        entries.sort(key=lambda item: (-item[0], item[1]["asset_id"]))
+        return [entry for _, entry in entries]
+
+    @staticmethod
+    def _manifest_view(manifest: Any, entry: dict[str, Any]) -> dict[str, Any]:
+        """把 manifest 事实合并到资产条目上。"""
+
+        entry.update(
+            {
+                "ingested": True,
+                "sha256": manifest.raw.sha256,
+                "bytes": manifest.raw.bytes,
+                "original_name": manifest.raw.original_name,
+                "acquired_at": manifest.raw.acquired_at.isoformat(),
+                "sample_id": manifest.sample_id,
+                "experiment_id": manifest.experiment_id,
+                "data_product": manifest.data_product,
+                "format": manifest.format,
+                "qc": manifest.worst_qc(),
+                "derived": [
+                    {
+                        "parser": item.parser,
+                        "config_hash": item.config_hash,
+                        "output_hash": item.output_hash,
+                        "qc": item.qc.status,
+                    }
+                    for item in manifest.derived
+                ],
+            }
+        )
+        return entry
+
+    def list_data_assets(
+        self,
+        instrument_id: str | None = None,
+        limit: int = DEFAULT_ASSET_PAGE,
+        cursor: str | None = None,
+    ) -> dict[str, Any]:
+        """列出数据资产：运行目录里的产物（可能尚未入库）+ 已入库的外部文件。
+
+        每个条目都带稳定的 ``asset_id``；已入库的条目附带 manifest 事实
+        （sha256、样品、QC 结论、已解析的 parser 版本），未入库的 ``ingested=false``。
+        """
+
+        if instrument_id is not None:
+            self._instrument(instrument_id)
+        if limit < 1 or limit > 500:
+            raise StationToolError(
+                "INVALID_ARGUMENT", "limit must be between 1 and 500", {"limit": limit}
+            )
+        offset = _decode_cursor(cursor)
+        manifests = {item.asset_id: item for item in self._data.list_manifests(instrument_id)}
+        entries: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for entry in self._iter_run_assets(instrument_id):
+            manifest = manifests.get(entry["asset_id"])
+            if manifest is not None:
+                self._manifest_view(manifest, entry)
+                seen.add(entry["asset_id"])
+            else:
+                entry["ingested"] = False
+            entries.append(entry)
+        for asset_id, manifest in manifests.items():
+            if asset_id in seen:
+                continue
+            entries.append(
+                self._manifest_view(
+                    manifest,
+                    {
+                        "asset_id": asset_id,
+                        "session_id": manifest.run_session_id,
+                        "instrument_id": manifest.instrument_id,
+                        "kind": "file",
+                        "path": manifest.source.path if manifest.source else None,
+                        "relative_path": manifest.source.relative_path if manifest.source else None,
+                        "modified_at": manifest.ingested_at.isoformat(),
+                    },
+                )
+            )
+        page = entries[offset : offset + limit]
         next_offset = offset + len(page)
         return {
             "schema_version": SCHEMA_VERSION,
@@ -855,25 +932,159 @@ class StationToolset:
             ),
         }
 
+    def _locate_run_asset(self, asset_id: str) -> dict[str, Any] | None:
+        """按确定性 asset_id 反查运行目录里的产物文件。"""
+
+        for entry in self._iter_run_assets(None):
+            if entry["asset_id"] == asset_id:
+                return entry
+        return None
+
+    def _parser_hint(
+        self, manifest: Any, parser_id: str | None, version: str | None
+    ) -> tuple[str | None, str | None]:
+        """确定用哪个 parser：显式参数 → 能力描述里的 data_products → 按扩展名。"""
+
+        if parser_id is not None or version is not None:
+            if parser_id is None or not _PARSER_ID.match(parser_id):
+                raise StationToolError(
+                    "INVALID_ARGUMENT",
+                    "parser_id must be a lowercase format key like 'spectrum.csv'",
+                    {"parser_id": parser_id},
+                )
+            if version is not None and not _PARSER_VERSION.match(version):
+                raise StationToolError(
+                    "INVALID_ARGUMENT",
+                    "version must be semver like '1.0.0'",
+                    {"version": version},
+                )
+            return parser_id, version
+        capability = self._capabilities.get(manifest.instrument_id)
+        if capability is not None:
+            for product in capability.data_products:
+                if not product.parser:
+                    continue
+                matches = manifest.data_product is not None and product.id == manifest.data_product
+                by_format = product.format.lower() == manifest.format
+                if matches or by_format:
+                    try:
+                        return parse_hint(product.parser)
+                    except ParserError as exc:
+                        raise StationToolError(
+                            "INTERNAL",
+                            "capability declares an invalid parser reference",
+                            {"instrument_id": manifest.instrument_id, "data_product": product.id, **exc.details},
+                        ) from exc
+        return None, None
+
     def parse_data_asset(
         self,
         asset_id: str,
         parser_id: str | None = None,
         version: str | None = None,
     ) -> dict[str, Any]:
-        """解析数据资产；parser 注册表在 M2 接入前明确返回 UNAVAILABLE。"""
+        """用版本化 parser 解析一个数据资产，返回输出、QC 与来源。
 
-        if not isinstance(asset_id, str) or not asset_id:
-            raise StationToolError("INVALID_ARGUMENT", "asset_id is required")
-        raise StationToolError(
-            "UNAVAILABLE",
-            "data parsing is not available on this station yet",
-            {
-                "reason": "parser_registry_not_installed",
-                "asset_id": asset_id,
-                "milestone": "M2",
+        运行目录里尚未入库的产物会先自动入库（仪器取自所属会话）；
+        原始对象摘要不符、parser 不匹配、文件本身不符合 parser 预期都走结构化错误。
+        """
+
+        if not isinstance(asset_id, str) or not _ASSET_ID.match(asset_id):
+            raise StationToolError(
+                "INVALID_ARGUMENT", "asset_id is required and must look like asset_…", {"asset_id": asset_id}
+            )
+        try:
+            manifest = self._data.get_manifest(asset_id)
+            if manifest is None:
+                located = self._locate_run_asset(asset_id)
+                if located is None:
+                    raise StationToolError(
+                        "NOT_FOUND",
+                        f"no data asset {asset_id!r} on this station",
+                        {"asset_id": asset_id},
+                    )
+                if not located["instrument_id"]:
+                    raise StationToolError(
+                        "PRECONDITION_FAILED",
+                        "cannot determine the instrument that produced this file; "
+                        "ingest it explicitly with an instrument_id",
+                        {"asset_id": asset_id, "path": located["path"]},
+                    )
+                session = self._facade.get_session(str(located["session_id"]))
+                workflow = (
+                    self._facade.get_workflow(session.workflow_id)
+                    if session is not None
+                    else None
+                )
+                ingested = self._data.ingest_file(
+                    Path(located["path"]),
+                    instrument_id=str(located["instrument_id"]),
+                    run_session_id=str(located["session_id"]),
+                    relative_path=str(located["relative_path"]),
+                    experiment_id=session.context.experiment_id if session is not None else None,
+                    workflow_id=workflow.workflow_id if workflow is not None else None,
+                )
+                manifest = ingested.manifest
+            hint_id, hint_version = self._parser_hint(manifest, parser_id, version)
+            try:
+                result = self._data.parse(
+                    asset_id, parser_id=hint_id, version=hint_version
+                )
+            except ParserError as exc:
+                if exc.code == "no_parser_for_format":
+                    raise StationToolError(
+                        "UNAVAILABLE",
+                        f"no parser registered for format {manifest.format!r}",
+                        {"reason": "no_parser_for_format", "format": manifest.format, **exc.details},
+                    ) from exc
+                if exc.code in {"unknown_parser", "invalid_parser_hint", "ambiguous_parser"}:
+                    raise StationToolError("INVALID_ARGUMENT", str(exc), dict(exc.details)) from exc
+                raise StationToolError("INTERNAL", str(exc), dict(exc.details)) from exc
+        except DataAssetError as exc:
+            if exc.code == "asset_not_found":
+                raise StationToolError("NOT_FOUND", str(exc), dict(exc.details)) from exc
+            raise StationToolError("PRECONDITION_FAILED", str(exc), dict(exc.details)) from exc
+        except RawStoreError as exc:
+            raise StationToolError("PRECONDITION_FAILED", str(exc), dict(exc.details)) from exc
+
+        if not result.ok:
+            error = result.error or {}
+            raise StationToolError(
+                "PRECONDITION_FAILED",
+                f"parser {result.parser} could not parse this asset: {error.get('message', '')}",
+                {"reason": error.get("code"), "parser": result.parser, **(error.get("details") or {})},
+            )
+        assert result.qc is not None
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "asset_id": asset_id,
+            "instrument_id": manifest.instrument_id,
+            "sample_id": manifest.sample_id,
+            "experiment_id": manifest.experiment_id,
+            "run_session_id": manifest.run_session_id,
+            "raw": {
+                "sha256": manifest.raw.sha256,
+                "bytes": manifest.raw.bytes,
+                "original_name": manifest.raw.original_name,
+                "acquired_at": manifest.raw.acquired_at.isoformat(),
             },
-        )
+            "parser": {
+                "id": result.parser_id,
+                "version": result.version,
+                "key": result.parser,
+                "config_hash": result.config_hash,
+            },
+            "schema_ref": result.schema_ref,
+            "output_hash": result.output_hash,
+            "qc": result.qc.to_dict(),
+            "output": result.output,
+            "provenance": {
+                "raw_path": manifest.raw.path,
+                "source_path": manifest.source.path if manifest.source else None,
+                "output_path": str(result.output_path) if result.output_path else None,
+                "cached": not result.created,
+            },
+        }
 
     def _session_instrument(self, session_id: str) -> str | None:
         """返回某会话所属的仪器 ID。"""
@@ -1123,11 +1334,6 @@ def _crop_png(
     if not ok:
         return data, width, height, False
     return encoded.tobytes(), cropped.shape[1], cropped.shape[0], True
-
-
-def _asset_id(session_id: str, relative: str) -> str:
-    digest = hashlib.sha256(f"{session_id}/{relative}".encode("utf-8")).hexdigest()
-    return f"asset_{digest[:16]}"
 
 
 def _asset_kind(relative: str) -> str:

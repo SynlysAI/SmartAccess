@@ -50,7 +50,9 @@ src/smartaccess/
 │   ├── manifest.py                   # data_asset_manifest
 │   ├── raw_store.py                  # 内容寻址只读原始库
 │   ├── parser_registry.py            # 版本化 parser 注册表
-│   └── qc.py                         # schema 校验 + QC 闸门
+│   ├── qc.py                         # schema 校验 + QC 闸门
+│   ├── service.py                    # 入库 → 解析 → QC → 回写 manifest
+│   └── parsers/                      # 声明式 parser 的引擎（spectrum_csv）
 ├── eval/                             # 可执行评测
 │   ├── runner.py                    # 加载 case、真跑工作流、汇总结果
 │   ├── criteria.py                  # pass_criteria -> 检查函数
@@ -216,26 +218,41 @@ src/smartaccess/
 
 ### 5.3 任务分解
 
-| 编号 | 任务 | 文件 | 做法 | 验收 |
-| --- | --- | --- | --- | --- |
-| M2-1 | 原始库 | `data_intelligence/raw_store.py` | `sha256/ab/cd...`，写后只读 | 重复入库不产生新文件；改文件后校验失败 |
-| M2-2 | manifest | `shared/contracts/data_asset.py`、`manifest.py` | 入库必写 | 缺字段拒绝入库 |
-| M2-3 | parser registry | `parser_registry.py` | 按 `id@version` 注册，版本目录只读 | `(raw, ver, config) → output` 哈希稳定 |
-| M2-4 | QC | `qc.py` | JSON Schema + 业务规则；失败不阻塞入库 | 3 条负例：缺列 / 类型错 / 越界 |
-| M2-5 | re-parse | `cli/data.py` | 全量重建并逐条比对 | 全绿 |
-| M2-6 | 数据页 UI | `desktop/pages/data_page.py` | 资产列表 + 三标签 + 重新解析 | 3 次点击回到原始文件 |
-| M2-7 | Provenance | 与 SD 约定字段映射 | manifest → Artifact | 报告结论可回溯到 raw hash |
+| 编号 | 任务 | 文件 | 做法 | 验收 | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| M2-1 | 原始库 | `data_intelligence/raw_store.py` | `data_assets/sha256/<ab>/<digest>`，写后只读，读时重算摘要 | 重复入库不产生新文件；改文件后校验失败 | ✅ v1.4.0 |
+| M2-2 | manifest | `shared/contracts/data_asset.py`、`manifest.py` | 入库必写；缺 `instrument_id` 拒绝 | 缺字段拒绝入库；同 ID 不同内容 `asset_conflict` | ✅ v1.4.0 |
+| M2-3 | parser registry | `parser_registry.py`、`parsers/spectrum_csv.py` | 声明式 `parser.yaml` 按 `id@version` 注册；引擎是代码；版本目录写后只读 | `(raw, ver, config) → output` 哈希稳定；示例文件与内置版本同步 | ✅ v1.4.0 |
+| M2-4 | QC | `qc.py` | 输出模型（pydantic，发布为 JSON Schema）+ 引擎声明的业务规则；失败不阻塞入库 | 3 条负例：缺列 / 类型错 / 越界 | ✅ v1.4.0 |
+| M2-5 | re-parse | `cli/data.py` | `reparse --all --verify` 全量重建并逐条比对 | 全绿 | ⏳ 下一步（`parse` 已可复用缓存，缺全量遍历与比对） |
+| M2-6 | 数据页 UI | `desktop/pages/data_page.py` | 资产列表 + 三标签 + 重新解析 | 3 次点击回到原始文件 | ⏳ 随 UI 里程碑 |
+| M2-7 | Provenance | 与 SD 约定字段映射 | manifest → Artifact | 报告结论可回溯到 raw hash | ⏳ 字段映射已写入 interfaces.md §17.7，等 SD 排期 |
+
+**M2 实施备注（v1.4.0）**
+
+- 流水线：`DataIntelligenceService.ingest_file → raw.put → manifest.save`；`parse(asset_id) → raw.read(校验摘要) → 引擎 → run_qc → output.json / qc.json → derived[] 回写 manifest`。接口与布局见 [interfaces.md §17–§18](contracts/interfaces.md)。
+- `asset_id`：运行产物用确定性 ID `sha256("<session_id>/<relative_path>")[:16]`，`list_data_assets` 与 `parse_data_asset` 用同一个 ID 对话；外部文件用 `asset_` + 26 位 ULID。
+- 原始对象布局 `data_assets/sha256/<ab>/<digest>`（文件名就是完整摘要，自校验）；原计划的 `ab/cd…` 两级扇出在站端规模下没有收益，改为一级。
+- 首个 parser 是 `spectrum.csv@1.0.0`（`kind: spectrum_csv`）：通用两列光谱 CSV，`#` 元数据行、表头可配置、列按名或位置、十进制逗号、确定性峰检测（严格局部极大 + 相对突出度）、QC 规则随配置走。**不绑定仪器**，仪器只是 manifest 元数据。
+- parser 选择顺序：显式 `parser_id` / `version` → 能力描述 `data_products[].parser`（按 `data_product` id 或 `format`）→ 按扩展名匹配唯一格式；多个 id 都支持 → `ambiguous_parser`，MCP 层转 `INVALID_ARGUMENT`。
+- 错误映射：无 parser 处理该格式 → `UNAVAILABLE`（`details.available`）；parser 不存在 / 多义 / 形状错 → `INVALID_ARGUMENT`；原始对象摘要不符、文件不符合 parser 预期 → `PRECONDITION_FAILED`（`details.reason`）。
+- `parse_data_asset` 对未入库的运行产物先自动入库（仪器取自所属会话，`experiment_id` 取自 `RunContext`），SD 不需要先调 ingest。
+- QC 用 pydantic 输出模型做结构校验（避免引入 `jsonschema` 依赖），并把 JSON Schema 发布到 `data_assets/schemas/spectrum.v1.json`（`$id = data://schemas/…`）供 SD 消费。
+- `RuntimeFacade.data_intelligence` 持有服务实例，桌面 UI（M2-6）与 MCP 工具面共享；`bootstrap` 启动时发布 schema 文档（幂等）。
+- CLI `smartaccess-data ingest | list | parse | parsers | verify`，`--workspace` 可覆盖工作区。
+- 待办：M2-5 `reparse --all --verify`、M2-6 数据页、M2-7 与 SD 的 Provenance 联调；`data_collection` 监听器落盘后自动入库（接 M2-5 一起做）。
 
 ### 5.4 接口变更
 
-- `parse_data_asset`、`list_data_assets` 两个 MCP 工具上线（M1 已占位，此处填充实现）。
-- 与 SD 约定 manifest 字段映射，不改 SD 的 Artifact 模型。
+- `parse_data_asset`、`list_data_assets` 两个 MCP 工具上线（M1 占位，v1.4.0 填充实现）：`list` 带稳定 `asset_id`、`ingested`、`sha256`、`qc`、`derived[]`；`parse` 自动入库、返回 `output_hash` / `qc` / `provenance`。错误码映射见 §5.3 实施备注。
+- 新增跨仓库契约 `data_asset_manifest.yaml`（interfaces.md §17）；与 SD 的字段映射（§17.7）只做投影，不改 SD 的 Artifact 模型。
+- 新增 CLI `smartaccess-data`；门面 `RuntimeFacade.data_intelligence`。
 
 ### 5.5 测试
 
-- 单元：`tests/data_intelligence/` 覆盖 raw_store、manifest、parser、qc。
-- 端到端：`tests/integration/test_data_pipeline.py`，一份真实文件走完全链路。
-- 可复现：`reparse --all --verify` 作为 CI 步骤。
+- 单元：`tests/data_intelligence/` 覆盖 raw_store、manifest、parser registry、spectrum_csv 引擎、qc、service、CLI（68 条）。
+- 端到端：`tests/integration/test_data_pipeline.py`——stub 工作流跑完 → CSV 落在运行目录 → `list_data_assets` → `parse_data_asset` 自动入库 → QC → 缓存复用；覆盖解析错误、无 parser、能力描述选 parser 三条旁路。
+- 可复现：`reparse --all --verify` 作为 CI 步骤（M2-5）。
 
 ### 5.6 退出标准
 
@@ -398,18 +415,30 @@ asset_id: asset_01J...
 instrument_id: 氟基-2236实验室-元能极片电阻仪-01
 sample_id: S-20261130-03
 run_session_id: run_20261130_0007
+data_product: spectrum            # 对应 capability data_products[].id（可选）
+format: csv                        # 扩展名小写，parser 选择的键
 raw:
-  path: data_assets/sha256/9f/2c...bin
+  path: data_assets/sha256/9f/9f2c...        # <ab>/<完整摘要>，文件名即摘要
   sha256: 9f2c...
   bytes: 204800
+  original_name: spectrum.csv
   acquired_at: "2026-11-30T09:14:02+08:00"
+source:                           # 入库前的位置（可选）
+  path: /…/workspace/runs/run_20261130_0007/data/spectrum.csv
+  run_session_id: run_20261130_0007
+  relative_path: data/spectrum.csv
+ingested_at: "2026-11-30T09:14:03+08:00"
 derived:
   - parser: eis.csv@1.2.0
     config_hash: sha256:...
     output_hash: sha256:...
-    schema: data://schemas/eis_spectrum.v1.json
-    qc: { status: pass, warnings: [] }
+    schema_ref: data://schemas/eis_spectrum.v1.json
+    qc: { status: pass, warnings: [], failures: [] }
+    output_path: data_assets/derived/<asset_id>/eis.csv/1.2.0/<config_hash>/output.json
+    parsed_at: "2026-11-30T09:15:00+08:00"
 ```
+
+字段全表见 `docs/contracts/interfaces.md` §17；首个 parser 版本样例见 `docs/contracts/examples/parsers/spectrum.csv/1.0.0/parser.yaml`。
 
 ### A.5 `rsi_case.yaml`
 

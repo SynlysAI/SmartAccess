@@ -94,10 +94,11 @@ SmartAccess 采用“AI 认知 + 工程落地”的双层结构化架构，不�
 │   │   ├── application/     # 服务层（锚点/工作流/模板平台/运行/AI知识库）
 │   │   └── orchestration/   # 编排器/执行器/观测器/恢复引擎
 │   ├── station/             # 站端能力层：能力描述/grant 验签/MCP Server/工具面/证据包/运行锁
+│   ├── data_intelligence/   # 数据智能层：内容寻址原始库/资产清单/版本化 parser/QC（smartaccess-data）
 │   ├── eval/                # 可执行评测与基线采集（smartaccess-eval）
 │   └── shared/
 │       ├── config/          # 应用配置
-│       ├── contracts/       # YAML契约模型（anchors/capability/workflow/run_trace/grant）
+│       ├── contracts/       # YAML契约模型（anchors/capability/workflow/run_trace/grant/data_asset）
 │       └── events/          # 事件总线与运行时事件
 ├── tests/
 │   ├── contract/            # 契约样例验证
@@ -394,6 +395,12 @@ SMARTACCESS_MCP_ENABLED=true SMARTACCESS_GRANT_SECRET=<shared-secret> python run
 
 # MCP 全链路脚本化联调：内嵌 stub 站点录制 fixture；或加 --url 打真实桌面端
 smartaccess-mcp-rehearsal
+
+# 数据资产：入库 → 列出 → 解析（版本化 parser + QC）→ 校验原始对象未被改动
+smartaccess-data ingest <file.csv> --instrument <instrument_id> --sample <sample_id>
+smartaccess-data list --instrument <instrument_id>
+smartaccess-data parse <asset_id>            # parser 按能力描述 / 扩展名自动选择，也可 --parser/--version
+smartaccess-data verify
 ```
 
 ## 当前默认假设

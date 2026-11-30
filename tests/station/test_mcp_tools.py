@@ -442,11 +442,13 @@ def test_list_data_assets_pages_through_run_artifacts(calc: Station) -> None:
     assert excinfo.value.code == "INVALID_ARGUMENT"
 
 
-def test_parse_data_asset_is_explicitly_unavailable(calc: Station) -> None:
+def test_parse_data_asset_unknown_or_malformed_asset(calc: Station) -> None:
     with pytest.raises(StationToolError) as excinfo:
-        calc.tools.parse_data_asset("asset_abc")
-    assert excinfo.value.code == "UNAVAILABLE"
-    assert excinfo.value.details["reason"] == "parser_registry_not_installed"
+        calc.tools.parse_data_asset("not-an-asset-id")
+    assert excinfo.value.code == "INVALID_ARGUMENT"
+    with pytest.raises(StationToolError) as excinfo:
+        calc.tools.parse_data_asset("asset_0000000000000099")
+    assert excinfo.value.code == "NOT_FOUND"
 
 
 # ------------------------------------------------------------------ evidence
