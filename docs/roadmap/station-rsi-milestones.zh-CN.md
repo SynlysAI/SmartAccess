@@ -75,13 +75,13 @@ M0 契约薄切片（1 周）
 - ✅ M2-3 parser registry + 首个 parser（声明式 `parser.yaml` 按 `id@version`；`spectrum.csv@1.0.0` 通用两列光谱 CSV，不绑定仪器）
 - ✅ M2-4 QC 闸门（结构校验 + 引擎声明的业务规则；失败不阻塞入库）
 - ✅ MCP `list_data_assets` / `parse_data_asset` 落地（自动入库、parser 选择、错误码映射）+ CLI `smartaccess-data`
-- ⏳ M2-5 re-parse 全量重建（`reparse --all --verify`）
+- ✅ M2-5 re-parse 全量重建（`reparse --all --verify`：三处哈希逐条比对、`--repair`；样例光谱 output_hash 金标准）+ 采集监听器落盘自动入账
 - ⏳ M2-6 数据页 UI
 - ⏳ M2-7 Provenance 对接（字段映射已写入 `interfaces.md` §17.7，等 SD 排期）
 
 退出：`reparse --all --verify` 全绿；3 次点击回到原始文件。
 
-**当前状态（2026-11-30）**：M2-1 ~ M2-4 落地（v1.4.0）；下一步 M2-5。
+**当前状态（2026-11-30）**：M2-1 ~ M2-5 落地（v1.4.0），采集文件落盘即入账；下一步 M2-6 数据页 / M2-7 Provenance 联调。
 
 ### M3 站端进化（6–8 周）
 

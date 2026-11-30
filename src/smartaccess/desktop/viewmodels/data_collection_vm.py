@@ -6,6 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Iterable
 
+from smartaccess.data_intelligence.collector_sink import CollectionAssetIngester
 from smartaccess.data_collection.config import (
     CollectionConfig,
     CollectorIdentity,
@@ -37,7 +38,13 @@ class DataCollectionViewModel(ViewModel):
         """
 
         super().__init__(facade, parent)
-        self._controller = CollectionController()
+        data_intelligence = getattr(self._facade, "data_intelligence", None)
+        # 监听器落盘的文件除了进上传队列，还自动入账为数据资产（同路径同内容幂等）。
+        self._controller = CollectionController(
+            asset_sink=(
+                CollectionAssetIngester(data_intelligence) if data_intelligence is not None else None
+            )
+        )
         self._config_path = self._facade.workspace_dir() / "data_collection" / "collector.yaml"
 
     def load_configuration(self) -> CollectionConfig:

@@ -7,6 +7,7 @@ import logging
 import mimetypes
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from watchdog.events import FileSystemEvent, FileSystemEventHandler
@@ -27,6 +28,7 @@ class CollectorFileWatcher:
         config: WatcherConfig,
         queue: SQLiteUploadQueue,
         operator: str = "",
+        asset_sink: Callable[[FileAssetRecord], None] | None = None,
     ) -> None:
         """初始化一个数据监听器。
 
@@ -35,12 +37,15 @@ class CollectorFileWatcher:
             config: 监听器配置。
             queue: 本地可靠上传队列。
             operator: 启动采集时 SmartAccess 的登录用户名，随数据上报平台。
+            asset_sink: 可选的数据资产入口；文件稳定并入队后同步调用，
+                任何异常只记日志，不影响上传队列。
         """
 
         self._identity = identity
         self._config = config
         self._queue = queue
         self._operator = operator.strip()
+        self._asset_sink = asset_sink
         self._observer = Observer()
         self._stop_event = threading.Event()
         self._processing_paths: set[Path] = set()
@@ -236,6 +241,7 @@ class CollectorFileWatcher:
             active_run_id=active_run_id,
         )
         self._queue.enqueue_file(record, force_pending=force_upload)
+        self._offer_asset(record)
         return True
 
     def _enqueue_directory(
@@ -271,8 +277,24 @@ class CollectorFileWatcher:
                 active_run_id=active_run_id,
             )
             self._queue.enqueue_file(record, force_pending=force_upload)
+            self._offer_asset(record)
             total += 1
         return total
+
+    def _offer_asset(self, record: FileAssetRecord) -> None:
+        """把已入队的采集记录交给数据资产入口；失败不影响上传。"""
+
+        if self._asset_sink is None:
+            return
+        try:
+            self._asset_sink(record)
+        except Exception as exc:  # noqa: BLE001
+            self._logger.warning(
+                "采集文件入账失败 watcher=%s path=%s error=%s",
+                self._config.name,
+                record.file_path,
+                exc,
+            )
 
     def _build_record(
         self,

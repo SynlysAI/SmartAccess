@@ -555,7 +555,7 @@ SA → SD 的反向通知走 SD 的 REST/webhook，不走 MCP。完整接入说�
 | `data_product` | string | ✗ | 对应 `instrument_capability.yaml` 的 `data_products[].id` |
 | `format` | string | ✓ | 扩展名小写（`csv` / `txt` / `spc` / `png`…），是 parser 选择的键；无扩展名为 `bin` |
 | `raw` | object | ✓ | `path`（`data_assets/sha256/<ab>/<digest>`，契约校验必须以 `sha256` 结尾）、`sha256`、`bytes`、`original_name`、`acquired_at`（带时区，缺省取文件 mtime） |
-| `source` | object | ✗ | 入库前的位置与运行上下文：`path`、`run_session_id`、`relative_path`、`workflow_id`、`experiment_id` |
+| `source` | object | ✗ | 入库前的位置与上下文：`path`、`run_session_id`、`relative_path`、`workflow_id`、`experiment_id`；采集监听器自动入库的资产另有 `collector_id`、`watcher_name`、`data_type`（SmartDataHub 分类） |
 | `ingested_at` | datetime | ✓ | 入库时间，带时区 |
 | `derived` | list[object] | ✗ | 解析记录，`(parser, config_hash)` 唯一 |
 | `derived[].parser` | string | ✓ | `<id>@<semver>`，如 `spectrum.csv@1.0.0` |
@@ -572,6 +572,8 @@ SA → SD 的反向通知走 SD 的 REST/webhook，不走 MCP。完整接入说�
 - `output_hash` = `compute_revision(output, domain="data_output")`；`output` 含 `parser` 与 `config_hash`、不含时间，
   所以同一 `(raw, parser, config)` 永远得到同一 `output_hash`，与机器、路径、时间无关。
 - 同 `asset_id` 同内容 → 幂等（`created=false`）；同 `asset_id` 不同内容 → `asset_conflict`，拒绝覆盖。
+- 采集监听器自动入库的资产：`asset_id = sha256("collected:<collector_id>/<watcher_name>/<relative_path>@<file_hash>")[:16]`——
+  同路径同内容重复扫描幂等，内容变了才是新资产、旧资产原样保留。
 
 ### 17.5 parser 版本（`parser.yaml`）
 
@@ -632,6 +634,13 @@ QC **不阻塞入库**：解析失败或 QC `fail` 的资产仍在账本里，�
 
 - **MCP**：`list_data_assets` = 运行目录产物（可能未入库，`ingested=false`）+ 已入库的外部文件，都带稳定 `asset_id`；
   `parse_data_asset` 对未入库的运行产物先自动入库（仪器取自所属会话），再解析。
-- **CLI**：`smartaccess-data ingest | list | parse | parsers | verify`；`verify` 校验全部 manifest 指向的原始对象未被改动。
-- **接口**：`smartaccess.data_intelligence.service.DataIntelligenceService`、`raw_store.RawStore`、`manifest.ManifestStore`、
-  `parser_registry.ParserRegistry` / `ParserSpec`、`qc.run_qc`、`parsers.spectrum_csv`；门面 `RuntimeFacade.data_intelligence` 共享同一实例。
+- **采集自动入账**：`CollectorFileWatcher(asset_sink=…)` 在文件稳定（settle）并入上传队列后同步调用 sink；
+  `CollectionAssetIngester` 把采集记录入库（`instrument_id` = 采集站点 = 设备接入页的仪器 ID，`experiment_id` = 平台任务 `device_run_id`）。
+  sink 任何异常只记日志，不影响上传队列。桌面端 `DataCollectionViewModel` 默认接线。
+- **全量重建**：`reparse_all(verify_objects, repair)` 对每条 `derived[]` 用同版本 parser 从原始字节重算，比对 manifest 记录 / `output.json` 内容 / 重算三处哈希；
+  不一致 `mismatch`，原始对象损坏 / parser 缺失 / 版本配置漂移 / 文件解析失败 `error`；默认只读，`repair=True` 才重新落盘并回写 manifest。
+- **CLI**：`smartaccess-data ingest | list | parse | parsers | verify | reparse --all [--verify] [--repair]`；`reparse` 任一不一致 / 错误退出码 1，作为 CI 步骤。
+- **金标准**：`docs/contracts/examples/parsers/spectrum.csv/1.0.0/golden/raman_shift_demo.json` 固定样例的 `output_hash`；
+  改动解析语义必须升 parser 版本并更新金标准，不能悄悄改旧版本。
+- **接口**：`smartaccess.data_intelligence.service.DataIntelligenceService`（`ingest_file` / `parse` / `reparse_all` / `verify_raw`）、`raw_store.RawStore`、`manifest.ManifestStore`、
+  `parser_registry.ParserRegistry` / `ParserSpec`、`qc.run_qc`、`parsers.spectrum_csv`、`collector_sink.CollectionAssetIngester`；门面 `RuntimeFacade.data_intelligence` 共享同一实例。

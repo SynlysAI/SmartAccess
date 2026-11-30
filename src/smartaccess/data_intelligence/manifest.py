@@ -63,7 +63,19 @@ def validate_asset_id(asset_id: Any) -> str:
 def run_artifact_asset_id(session_id: str, relative_path: str) -> str:
     """返回运行产物的确定性资产 ID。"""
 
-    digest = hashlib.sha256(f"{session_id}/{relative_path}".encode("utf-8")).hexdigest()
+    return _deterministic(f"run:{session_id}/{relative_path}")
+
+
+def collected_asset_id(
+    collector_id: str, watcher_name: str, relative_path: str, file_hash: str
+) -> str:
+    """返回采集监听器资产的确定性 ID：同路径同内容永远是同一资产，内容变了就是新资产。"""
+
+    return _deterministic(f"collected:{collector_id}/{watcher_name}/{relative_path}@{file_hash}")
+
+
+def _deterministic(seed: str) -> str:
+    digest = hashlib.sha256(seed.encode("utf-8")).hexdigest()
     return f"asset_{digest[:16]}"
 
 

@@ -32,7 +32,6 @@ from smartaccess.data_intelligence.manifest import (
 )
 from smartaccess.data_intelligence.parser_registry import (
     PARSERS_DIR,
-    ParserError,
     ParserRegistry,
     ParserSpec,
     schema_document,
@@ -53,6 +52,83 @@ SCHEMAS_DIR = "data_assets/schemas"
 DERIVED_DIR = "data_assets/derived"
 OUTPUT_FILENAME = "output.json"
 QC_FILENAME = "qc.json"
+
+
+@dataclass(frozen=True, slots=True)
+class ReparseItem:
+    """一条解析记录的全量重建比对结果。"""
+
+    asset_id: str
+    parser: str
+    expected_output_hash: str | None
+    actual_output_hash: str | None
+    stored_output_hash: str | None
+    qc_status: str | None
+    # match：三处哈希一致；mismatch：不一致；error：原始对象 / parser / 文件本身出错
+    status: str
+    detail: str = ""
+    repaired: bool = False
+
+    @property
+    def ok(self) -> bool:
+        return self.status in {"match", "repaired"}
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "asset_id": self.asset_id,
+            "parser": self.parser,
+            "expected_output_hash": self.expected_output_hash,
+            "actual_output_hash": self.actual_output_hash,
+            "stored_output_hash": self.stored_output_hash,
+            "qc_status": self.qc_status,
+            "status": self.status,
+            "detail": self.detail,
+            "repaired": self.repaired,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class ReparseReport:
+    """``reparse --all`` 的汇总。"""
+
+    items: tuple[ReparseItem, ...]
+    skipped_assets: int
+    raw_verification: tuple[RawVerification, ...] = ()
+
+    @property
+    def mismatches(self) -> list[ReparseItem]:
+        return [item for item in self.items if item.status == "mismatch"]
+
+    @property
+    def errors(self) -> list[ReparseItem]:
+        return [item for item in self.items if item.status == "error"]
+
+    @property
+    def broken_raw(self) -> list[RawVerification]:
+        return [item for item in self.raw_verification if not item.ok]
+
+    @property
+    def ok(self) -> bool:
+        """全部记录可重建且哈希一致、原始对象完好。"""
+
+        return not self.mismatches and not self.errors and not self.broken_raw
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "ok": self.ok,
+            "checked": len(self.items),
+            "matched": sum(1 for item in self.items if item.status == "match"),
+            "repaired": sum(1 for item in self.items if item.repaired),
+            "mismatched": len(self.mismatches),
+            "errors": len(self.errors),
+            "skipped_assets": self.skipped_assets,
+            "raw_checked": len(self.raw_verification),
+            "raw_broken": [
+                {"sha256": item.sha256, "path": str(item.path), "errors": list(item.errors)}
+                for item in self.broken_raw
+            ],
+            "items": [item.to_dict() for item in self.items],
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,6 +220,9 @@ class DataIntelligenceService:
         data_product: str | None = None,
         acquired_at: datetime | None = None,
         asset_id: str | None = None,
+        collector_id: str | None = None,
+        watcher_name: str | None = None,
+        data_type: str | None = None,
     ) -> IngestResult:
         """把一个文件入库并写 manifest。
 
@@ -158,6 +237,9 @@ class DataIntelligenceService:
             data_product: 对应能力描述里的 ``data_products[].id``。
             acquired_at: 文件采集时间；缺省取文件 mtime。
             asset_id: 显式资产 ID。
+            collector_id: 数据采集监听器身份（自动入库的资产才有）。
+            watcher_name: 产生它的监听器名。
+            data_type: SmartDataHub 数据分类。
 
         Returns:
             入库结果；同 ID 同内容重复入库返回 ``created=False``。
@@ -216,6 +298,9 @@ class DataIntelligenceService:
                 relative_path=relative_path,
                 workflow_id=workflow_id,
                 experiment_id=experiment_id,
+                collector_id=collector_id,
+                watcher_name=watcher_name,
+                data_type=data_type,
             ),
             ingested_at=self._now(),
         )
@@ -285,26 +370,15 @@ class DataIntelligenceService:
             data = self.raw.read(manifest.raw.sha256)
         except RawStoreError as exc:
             return replace(failed, error=_error(exc.code, str(exc), exc.details))
-
-        engine = engine_for(spec.kind)
-        config = engine.config_model.model_validate(spec.config)
         try:
-            output: dict[str, Any] = engine.parse(data, config)
+            output, qc, output_hash = self._compute(data, spec)
         except ParseError as exc:
             return replace(failed, error=_error(exc.code, str(exc), exc.details))
-        output = {**output, "parser": spec.key, "config_hash": spec.config_hash}
-        qc = run_qc(output, spec=spec)
-        output_hash = compute_revision(output, domain="data_output")
 
         output_dir = self.derived_dir(asset_id, spec)
         output_path = output_dir / OUTPUT_FILENAME
-        relative_dir = self._derived_relative_dir(asset_id, spec)
         existing = manifest.find_derived(spec.key, spec.config_hash)
-        if (
-            existing is not None
-            and existing.output_hash == output_hash
-            and output_path.is_file()
-        ):
+        if existing is not None and existing.output_hash == output_hash and output_path.is_file():
             cached = _read_output(output_path)
             if cached is not None and compute_revision(cached, domain="data_output") == output_hash:
                 return ParseResult(
@@ -322,25 +396,7 @@ class DataIntelligenceService:
                     created=False,
                 )
 
-        _atomic_write_json(output_path, output)
-        _atomic_write_json(output_dir / QC_FILENAME, qc.to_dict())
-
-        derived = DerivedRef(
-            parser=spec.key,
-            config_hash=spec.config_hash,
-            output_hash=output_hash,
-            schema_ref=spec.schema_ref,
-            qc=QcSummary(status=qc.status, warnings=qc.warnings, failures=qc.failures),
-            output_path=f"{relative_dir}/{OUTPUT_FILENAME}",
-            parsed_at=self._now(),
-        )
-        kept = [
-            item
-            for item in manifest.derived
-            if not (item.parser == spec.key and item.config_hash == spec.config_hash)
-        ]
-        updated = manifest.model_copy(update={"derived": [*kept, derived]})
-        self.manifests.save(updated)
+        self._write_derived(manifest, spec, output=output, qc=qc, output_hash=output_hash)
         return ParseResult(
             ok=True,
             asset_id=asset_id,
@@ -355,6 +411,132 @@ class DataIntelligenceService:
             output_path=output_path,
             created=True,
         )
+
+    def _compute(self, data: bytes, spec: ParserSpec) -> tuple[dict[str, Any], QcReport, str]:
+        """从原始字节重算输出、QC 与 output_hash；不读写任何缓存。"""
+
+        engine = engine_for(spec.kind)
+        config = engine.config_model.model_validate(spec.config)
+        output: dict[str, Any] = engine.parse(data, config)
+        output = {**output, "parser": spec.key, "config_hash": spec.config_hash}
+        qc = run_qc(output, spec=spec)
+        return output, qc, compute_revision(output, domain="data_output")
+
+    def _write_derived(
+        self,
+        manifest: DataAssetManifest,
+        spec: ParserSpec,
+        *,
+        output: Mapping[str, Any],
+        qc: QcReport,
+        output_hash: str,
+    ) -> DerivedRef:
+        """落盘 output.json / qc.json 并把解析记录回写到 manifest。"""
+
+        output_dir = self.derived_dir(manifest.asset_id, spec)
+        _atomic_write_json(output_dir / OUTPUT_FILENAME, output)
+        _atomic_write_json(output_dir / QC_FILENAME, qc.to_dict())
+        derived = DerivedRef(
+            parser=spec.key,
+            config_hash=spec.config_hash,
+            output_hash=output_hash,
+            schema_ref=spec.schema_ref,
+            qc=QcSummary(status=qc.status, warnings=qc.warnings, failures=qc.failures),
+            output_path=f"{self._derived_relative_dir(manifest.asset_id, spec)}/{OUTPUT_FILENAME}",
+            parsed_at=self._now(),
+        )
+        kept = [
+            item
+            for item in manifest.derived
+            if not (item.parser == spec.key and item.config_hash == spec.config_hash)
+        ]
+        self.manifests.save(manifest.model_copy(update={"derived": [*kept, derived]}))
+        return derived
+
+    # ------------------------------------------------------------ reparse
+    def reparse_all(
+        self,
+        *,
+        verify_objects: bool = True,
+        repair: bool = False,
+    ) -> ReparseReport:
+        """全量重建：对每条解析记录从原始字节重算，并与 manifest / 落盘输出逐条比对。
+
+        三处哈希必须一致：manifest 记录的 ``output_hash``、``output.json`` 内容哈希、
+        现在重算出的哈希。任何一处不同都是 ``mismatch``；原始对象、parser 或文件本身出错是 ``error``。
+
+        Args:
+            verify_objects: 同时校验全部原始对象。
+            repair: 把不一致的记录按重算结果重新落盘并回写 manifest（``repaired``）。
+
+        Returns:
+            汇总报告；``ok`` 为 True 时整个工作区的解析结果都可复现。
+        """
+
+        items: list[ReparseItem] = []
+        skipped = 0
+        for manifest in self.manifests.list_all():
+            if not manifest.derived:
+                skipped += 1
+                continue
+            for derived in manifest.derived:
+                items.append(self._reparse_item(manifest, derived, repair=repair))
+        raw_verification = tuple(self.verify_raw()) if verify_objects else ()
+        return ReparseReport(tuple(items), skipped, raw_verification)
+
+    def _reparse_item(
+        self, manifest: DataAssetManifest, derived: DerivedRef, *, repair: bool
+    ) -> ReparseItem:
+        def item(status: str, detail: str = "", **overrides: Any) -> ReparseItem:
+            kwargs: dict[str, Any] = {
+                "asset_id": manifest.asset_id,
+                "parser": derived.parser,
+                "expected_output_hash": derived.output_hash,
+                "actual_output_hash": None,
+                "stored_output_hash": None,
+                "qc_status": None,
+                "status": status,
+                "detail": detail,
+            }
+            kwargs.update(overrides)
+            return ReparseItem(**kwargs)
+
+        parser_id, _, version = derived.parser.partition("@")
+        spec = self.registry.get(parser_id, version)
+        if spec is None:
+            return item("error", f"parser {derived.parser} is not registered")
+        if spec.config_hash != derived.config_hash:
+            return item(
+                "error",
+                f"parser {derived.parser} config changed: manifest {derived.config_hash[:19]}, "
+                f"registry {spec.config_hash[:19]}",
+            )
+        try:
+            data = self.raw.read(manifest.raw.sha256)
+        except RawStoreError as exc:
+            return item("error", f"raw object unreadable: {exc.code}")
+        try:
+            output, qc, actual = self._compute(data, spec)
+        except ParseError as exc:
+            return item("error", f"parser failed: {exc.code}: {exc}")
+
+        stored_path = self._workspace.joinpath(*derived.output_path.split("/"))
+        stored = _read_output(stored_path) if stored_path.is_file() else None
+        stored_hash = (
+            compute_revision(stored, domain="data_output") if stored is not None else None
+        )
+        consistent = actual == derived.output_hash == stored_hash
+        base = {
+            "actual_output_hash": actual,
+            "stored_output_hash": stored_hash,
+            "qc_status": qc.status,
+        }
+        if consistent:
+            return item("match", **base)
+        if not repair:
+            return item("mismatch", "rebuilt output differs from the recorded one", **base)
+        self._write_derived(manifest, spec, output=output, qc=qc, output_hash=actual)
+        return item("repaired", "rebuilt and overwrote the divergent output", repaired=True, **base)
 
     # ------------------------------------------------------------ verify
     def verify_raw(self) -> list[RawVerification]:

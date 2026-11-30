@@ -6,8 +6,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 import threading
+from collections.abc import Callable
 
 from .config import CollectionConfig, validate_config
+from .models import FileAssetRecord
 from .models import TerminalFailureItem
 from .queue import SQLiteUploadQueue
 
@@ -27,10 +29,16 @@ class CollectionRuntimeStatus:
 class CollectionController:
     """在 SmartAccess 进程内启动、停止和监控数据采集器。"""
 
-    def __init__(self) -> None:
-        """初始化空闲的数据采集器控制器。"""
+    def __init__(self, asset_sink: Callable[[FileAssetRecord], None] | None = None) -> None:
+        """初始化空闲的数据采集器控制器。
+
+        Args:
+            asset_sink: 可选的数据资产入口；每个监听器在文件稳定并入队后调用它，
+                SmartAccess 用它把采集文件自动入账为数据资产。
+        """
 
         self._lock = threading.RLock()
+        self._asset_sink = asset_sink
         self._config: CollectionConfig | None = None
         self._queue: SQLiteUploadQueue | None = None
         self._uploader = None
@@ -104,6 +112,7 @@ class CollectionController:
                     watcher_config,
                     queue,
                     operator=operator,
+                    asset_sink=self._asset_sink,
                 )
                 for watcher_config in config.watchers
             ]

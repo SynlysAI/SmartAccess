@@ -51,7 +51,8 @@ src/smartaccess/
 │   ├── raw_store.py                  # 内容寻址只读原始库
 │   ├── parser_registry.py            # 版本化 parser 注册表
 │   ├── qc.py                         # schema 校验 + QC 闸门
-│   ├── service.py                    # 入库 → 解析 → QC → 回写 manifest
+│   ├── service.py                    # 入库 → 解析 → QC → 回写 manifest；reparse_all 全量重建
+│   ├── collector_sink.py             # 数据采集监听器 → 自动入账（asset_sink）
 │   └── parsers/                      # 声明式 parser 的引擎（spectrum_csv）
 ├── eval/                             # 可执行评测
 │   ├── runner.py                    # 加载 case、真跑工作流、汇总结果
@@ -224,7 +225,7 @@ src/smartaccess/
 | M2-2 | manifest | `shared/contracts/data_asset.py`、`manifest.py` | 入库必写；缺 `instrument_id` 拒绝 | 缺字段拒绝入库；同 ID 不同内容 `asset_conflict` | ✅ v1.4.0 |
 | M2-3 | parser registry | `parser_registry.py`、`parsers/spectrum_csv.py` | 声明式 `parser.yaml` 按 `id@version` 注册；引擎是代码；版本目录写后只读 | `(raw, ver, config) → output` 哈希稳定；示例文件与内置版本同步 | ✅ v1.4.0 |
 | M2-4 | QC | `qc.py` | 输出模型（pydantic，发布为 JSON Schema）+ 引擎声明的业务规则；失败不阻塞入库 | 3 条负例：缺列 / 类型错 / 越界 | ✅ v1.4.0 |
-| M2-5 | re-parse | `cli/data.py` | `reparse --all --verify` 全量重建并逐条比对 | 全绿 | ⏳ 下一步（`parse` 已可复用缓存，缺全量遍历与比对） |
+| M2-5 | re-parse | `cli/data.py`、`service.reparse_all` | `reparse --all --verify`：每条解析记录从原始字节重算，与 manifest / 落盘输出三处哈希逐条比对；`--repair` 修复 | 全绿；样例光谱 output_hash 金标准测试 | ✅ v1.4.0 |
 | M2-6 | 数据页 UI | `desktop/pages/data_page.py` | 资产列表 + 三标签 + 重新解析 | 3 次点击回到原始文件 | ⏳ 随 UI 里程碑 |
 | M2-7 | Provenance | 与 SD 约定字段映射 | manifest → Artifact | 报告结论可回溯到 raw hash | ⏳ 字段映射已写入 interfaces.md §17.7，等 SD 排期 |
 
@@ -240,7 +241,10 @@ src/smartaccess/
 - QC 用 pydantic 输出模型做结构校验（避免引入 `jsonschema` 依赖），并把 JSON Schema 发布到 `data_assets/schemas/spectrum.v1.json`（`$id = data://schemas/…`）供 SD 消费。
 - `RuntimeFacade.data_intelligence` 持有服务实例，桌面 UI（M2-6）与 MCP 工具面共享；`bootstrap` 启动时发布 schema 文档（幂等）。
 - CLI `smartaccess-data ingest | list | parse | parsers | verify`，`--workspace` 可覆盖工作区。
-- 待办：M2-5 `reparse --all --verify`、M2-6 数据页、M2-7 与 SD 的 Provenance 联调；`data_collection` 监听器落盘后自动入库（接 M2-5 一起做）。
+- **M2-5 reparse**：`DataIntelligenceService.reparse_all(verify_objects, repair)` 对每条 `derived[]` 用注册表里的同版本 parser 从原始字节重算，比对 **manifest 记录的 `output_hash`、`output.json` 内容哈希、重算哈希** 三处；不一致 `mismatch`，原始对象 / parser 缺失或版本配置漂移 / 文件解析失败 `error`；默认只读，`--repair` 才按重算结果重新落盘并回写 manifest（`repaired`）。CLI `smartaccess-data reparse --all [--verify] [--repair] [--json]`，任一不一致 / 错误 / 原始对象损坏退出码 1。
+- **可复现金标准**：`docs/contracts/examples/parsers/spectrum.csv/1.0.0/samples/raman_shift_demo.csv` + `golden/raman_shift_demo.json`（raw_sha256 / config_hash / output_hash / peaks）；`tests/data_intelligence/test_reproducibility.py` 断言 output_hash 恒定，并用 CLI 跑一遍 ingest → parse → reparse --all --verify。任何让哈希变化的改动（浮点格式、峰算法、JSON 序列化）都会被拦住——必须升 parser 版本，不能悄悄改 1.0.0 的语义。这就是 CI 步骤：跑测试集即跑 reparse。
+- **采集自动入账**：`CollectorFileWatcher(..., asset_sink=)` 在文件稳定（settle）并入队后同步调用 sink；`CollectionAssetIngester`（`data_intelligence/collector_sink.py`）把 `FileAssetRecord` 入库为数据资产——`asset_id = sha256(collector_id/watcher_name/relative_path@file_hash)[:16]`，**同路径同内容重复扫描幂等，内容变了才是新资产**；`instrument_id` 取采集站点（`record.device_id`，即设备接入页里保存的仪器 ID），平台任务 `device_run_id` 写进 `experiment_id`，采集器 / 监听器 / 数据分类写进 `source`。`DataCollectionViewModel` 默认把门面的 `data_intelligence` 接到控制器；sink 任何异常只记日志、计数，不影响上传队列。
+- 待办：M2-6 数据页、M2-7 与 SD 的 Provenance 联调；采集资产目前只入账不自动解析（SD 调 `parse_data_asset` 时再解析，命中缓存）。
 
 ### 5.4 接口变更
 
@@ -250,9 +254,10 @@ src/smartaccess/
 
 ### 5.5 测试
 
-- 单元：`tests/data_intelligence/` 覆盖 raw_store、manifest、parser registry、spectrum_csv 引擎、qc、service、CLI（68 条）。
+- 单元：`tests/data_intelligence/` 覆盖 raw_store、manifest、parser registry、spectrum_csv 引擎、qc、service、reparse、collector sink、CLI 与金标准（76 条）。
 - 端到端：`tests/integration/test_data_pipeline.py`——stub 工作流跑完 → CSV 落在运行目录 → `list_data_assets` → `parse_data_asset` 自动入库 → QC → 缓存复用；覆盖解析错误、无 parser、能力描述选 parser 三条旁路。
-- 可复现：`reparse --all --verify` 作为 CI 步骤（M2-5）。
+- 采集自动入账：`tests/integration/test_collector_auto_ingest.py`——监听器 `upload_existing` 与事件路径、sink 抛错不影响上传队列、`CollectionController.start` 与视图模型接线。
+- 可复现：`tests/data_intelligence/test_reparse.py`（match / 篡改输出 / manifest 漂移 / 原始损坏 / parser 缺失或配置漂移 / repair）+ `test_reproducibility.py` 金标准；`reparse --all --verify` 随测试集作为 CI 步骤。
 
 ### 5.6 退出标准
 

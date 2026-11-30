@@ -401,7 +401,11 @@ smartaccess-data ingest <file.csv> --instrument <instrument_id> --sample <sample
 smartaccess-data list --instrument <instrument_id>
 smartaccess-data parse <asset_id>            # parser 按能力描述 / 扩展名自动选择，也可 --parser/--version
 smartaccess-data verify
+smartaccess-data reparse --all --verify      # 全量重建并逐条比对（CI 步骤）；不一致时 --repair 修复
 ```
+
+开启「数据采集」后，监听目录里稳定下来的文件会在进入上传队列的同时自动入账为数据资产（同路径同内容幂等），
+`list_data_assets` 立刻可见，ScienceDiscovery 调 `parse_data_asset` 时再解析。
 
 ## 当前默认假设
 

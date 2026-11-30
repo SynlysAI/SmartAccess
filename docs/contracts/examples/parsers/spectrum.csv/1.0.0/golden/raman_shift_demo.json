@@ -1,0 +1,22 @@
+{
+  "sample": "samples/raman_shift_demo.csv",
+  "raw_sha256": "90463725da5fcadd22645edd02e93b6d8993a843066d23bf2f5cbd16e53c881a",
+  "parser": "spectrum.csv@1.0.0",
+  "config_hash": "sha256:0aadbb695f00e8cfb43c33f2fd2212832c99b30079a9df94f9c6b56a2ef1f47c",
+  "schema_ref": "data://schemas/spectrum.v1.json",
+  "output_hash": "sha256:4e32ea76d492d4f181d230e32b863b6fda052f4d45766c09f4539a049806fb51",
+  "qc_status": "pass",
+  "n_points": 61,
+  "peaks": [
+    {
+      "index": 16,
+      "x": 520.0,
+      "y": 4327.0
+    },
+    {
+      "index": 39,
+      "x": 980.0,
+      "y": 759.148
+    }
+  ]
+}

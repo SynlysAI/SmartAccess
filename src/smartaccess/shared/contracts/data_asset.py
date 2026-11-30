@@ -78,6 +78,11 @@ class DataAssetSource(ContractModel):
     relative_path: str | None = None
     workflow_id: str | None = None
     experiment_id: str | None = None
+    # 以下三项只对数据采集监听器自动入库的资产有值
+    collector_id: str | None = None
+    watcher_name: str | None = None
+    # SmartDataHub 数据分类（result_data / sample_record / report / device_log / other）
+    data_type: str | None = None
 
 
 class QcSummary(ContractModel):

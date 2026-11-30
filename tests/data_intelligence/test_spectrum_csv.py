@@ -109,7 +109,7 @@ def test_output_is_deterministic_and_config_hash_stable() -> None:
 
 
 def test_peak_detection_on_synthetic_gaussian() -> None:
-    xs = [float(i) for i in range(0, 1001)]
+    xs = [float(i) for i in range(1001)]
     ys = [100.0 * math.exp(-((x - 520.0) ** 2) / (2 * 15.0**2)) + 10.0 for x in xs]
     peaks = find_peaks(xs, ys, PeakConfig(min_prominence=0.05, min_height=0.1))
     assert len(peaks) == 1

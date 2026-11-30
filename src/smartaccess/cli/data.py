@@ -7,6 +7,8 @@
 - ``parse <asset_id>``：用版本化 parser 解析，输出 QC 结论；
 - ``parsers``：列出已注册的 parser 版本；
 - ``verify``：校验全部 manifest 指向的原始对象未被改动。
+- ``reparse --all``：对每条解析记录从原始字节全量重建，与 manifest / 落盘输出逐条比对；
+  ``--verify`` 同时校验原始对象，``--repair`` 把不一致的记录按重算结果重新落盘。
 
 退出码：``0`` 成功，``1`` 业务失败（解析错误、校验不过、资产不存在），``2`` 用法错误。
 """
@@ -76,6 +78,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     verify = sub.add_parser("verify", help="校验原始对象完整性")
     verify.add_argument("--json", action="store_true", help="输出 JSON")
+
+    reparse = sub.add_parser("reparse", help="全量重建解析结果并逐条比对")
+    reparse.add_argument("--all", action="store_true", required=True, help="遍历全部数据资产")
+    reparse.add_argument("--verify", action="store_true", help="同时校验原始对象")
+    reparse.add_argument("--repair", action="store_true", help="把不一致的记录按重算结果重新落盘")
+    reparse.add_argument("--json", action="store_true", help="输出 JSON")
 
     return parser
 
@@ -278,6 +286,47 @@ def _cmd_verify(args: argparse.Namespace) -> int:
     return EXIT_OK if not broken else EXIT_FAIL
 
 
+def _cmd_reparse(args: argparse.Namespace) -> int:
+    as_json = bool(args.json)
+    try:
+        service = _service(args.workspace)
+        report = service.reparse_all(
+            verify_objects=bool(args.verify), repair=bool(args.repair)
+        )
+    except (DataAssetError, ParserError, RawStoreError) as exc:
+        return _fail(exc.code, str(exc), exc.details, as_json)
+    payload = {
+        "schema_version": SCHEMA_VERSION,
+        "kind": "data_reparse",
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "repair": bool(args.repair),
+        **report.to_dict(),
+    }
+    if as_json:
+        _print_json(payload)
+    else:
+        print(
+            f"reparse  checked={len(report.items)}  matched="
+            f"{sum(1 for item in report.items if item.status == 'match')}  "
+            f"repaired={sum(1 for item in report.items if item.repaired)}  "
+            f"mismatched={len(report.mismatches)}  errors={len(report.errors)}  "
+            f"skipped_assets={report.skipped_assets}  raw_broken={len(report.broken_raw)}"
+        )
+        for item in report.items:
+            if item.status in {"match"}:
+                continue
+            print(f"  [{item.status}] {item.asset_id}  {item.parser}  {item.detail}")
+            if item.status == "mismatch":
+                print(f"      manifest {item.expected_output_hash}")
+                print(f"      rebuilt  {item.actual_output_hash}")
+                print(f"      stored   {item.stored_output_hash}")
+        for broken in report.broken_raw:
+            print(f"  [raw_broken] {broken.sha256[:12]}  {'; '.join(broken.errors)}")
+        if report.ok:
+            print("all derived outputs are reproducible")
+    return EXIT_OK if report.ok else EXIT_FAIL
+
+
 def main(argv: list[str] | None = None) -> int:
     """命令行入口。
 
@@ -295,6 +344,7 @@ def main(argv: list[str] | None = None) -> int:
         "parse": _cmd_parse,
         "parsers": _cmd_parsers,
         "verify": _cmd_verify,
+        "reparse": _cmd_reparse,
     }
     return handlers[args.command](args)
 

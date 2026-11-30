@@ -25,7 +25,7 @@
 - **MCP 全链路脚本化联调（M1-10 前置）**：`smartaccess-mcp-rehearsal` 用真实 Streamable-HTTP transport 按 SD 调用顺序跑 31 步（正常链路、断连重连 `after_seq` 补齐、`cancel_run` 两种语义、重复 execute `CONFLICT`、`NOT_FOUND`、MCP 层 `isError`、草稿能力 `PRECONDITION_FAILED`、401 信封），录制 fixture `docs/contracts/fixtures/mcp_rehearsal.json` 供 SD 侧 client 测试回放；同一脚本可用 `--url` 对真实桌面端跑联调。
 - 文档：`docs/contracts/mcp-server.zh-CN.md`（SD 接入说明）、`interfaces.md` §14–§16、开发 PRD / 里程碑状态更新。
 
-### M2 数据智能（M2-1 ~ M2-4）
+### M2 数据智能（M2-1 ~ M2-5）
 
 - **内容寻址只读原始库**（`data_intelligence/raw_store.py`）：`data_assets/sha256/<ab>/<digest>`，同内容只存一份，写后只读，每次读取重算摘要——改过的文件读不出来（`digest_mismatch` / `object_corrupted`）。
 - **`data_asset_manifest.yaml`**（`shared/contracts/data_asset.py`、`manifest.py`）：一份原始文件 + 来源（会话 / 样品 / 实验 / 工作流）+ 解析记录；入库必写，缺 `instrument_id` 拒绝；同 ID 不同内容 `asset_conflict`。运行产物用确定性 `asset_id`（`sha256(session/relative)[:16]`），外部文件用 ULID。
@@ -34,17 +34,20 @@
 - **解析服务**（`service.py`）：`ingest_file → parse(asset_id) → raw.read(校验) → 引擎 → run_qc → output.json / qc.json → derived[] 回写 manifest`；`output_hash` 由 `(raw, parser, config)` 决定，与时间 / 机器 / 路径无关；同组合重复解析直接复用。
 - **MCP 数据工具落地**：`list_data_assets` 返回运行产物 + 已入库文件（稳定 `asset_id`、`ingested`、`sha256`、`qc`、`derived[]`）；`parse_data_asset` 对未入库的运行产物先自动入库（仪器取自会话），parser 选择顺序「显式 → 能力描述 `data_products[].parser` → 按扩展名」；错误映射：无 parser → `UNAVAILABLE`，parser 不存在 / 多义 → `INVALID_ARGUMENT`，原始对象摘要不符 / 文件不符合 parser 预期 → `PRECONDITION_FAILED`。
 - **CLI `smartaccess-data`**：`ingest | list | parse | parsers | verify`；门面 `RuntimeFacade.data_intelligence` 与 MCP 共享同一服务，启动时发布 schema 文档（幂等）。
+- **M2-5 全量重建 `reparse --all --verify`**（`service.reparse_all`）：对每条解析记录用同版本 parser 从原始字节重算，比对 manifest 记录 / `output.json` 内容 / 重算三处哈希；不一致 `mismatch`，原始对象损坏 / parser 缺失 / 版本配置漂移 `error`；默认只读，`--repair` 才重新落盘。任一问题退出码 1，随测试集作为 CI 步骤。
+- **可复现金标准**：`docs/contracts/examples/parsers/spectrum.csv/1.0.0/samples/raman_shift_demo.csv` + `golden/raman_shift_demo.json`，`test_reproducibility.py` 断言 output_hash 恒定；改解析语义必须升 parser 版本。
+- **采集自动入账**：`CollectorFileWatcher(asset_sink=)` 在文件 settle 并入队后调用 `CollectionAssetIngester`，把采集文件入库为数据资产——`asset_id` 由 (collector, watcher, relative_path, 内容哈希) 决定，同路径同内容幂等、内容变了才是新资产；`instrument_id` 取采集站点，平台任务 `device_run_id` 写进 `experiment_id`，采集器 / 监听器 / 数据分类写进 `source`（契约新增可选字段）。`DataCollectionViewModel` 默认接线；sink 异常只记日志，不影响上传队列。
 - 契约文档：`interfaces.md` §17（manifest、parser 版本、QC、→ SD Artifact/Provenance 映射）与 §18（流水线）；`mcp-server.zh-CN.md` §6.1 数据资产调用顺序；示例 `docs/contracts/examples/parsers/spectrum.csv/1.0.0/parser.yaml`。
 
 ### 验证
 
-- 全仓库 `pytest`：413 passed / 0 failed（含契约、编排、桌面 offscreen、MCP 协议真连、能力访谈引擎与 lifecycle 门禁、MCP 全链路联调、数据智能 68 条单元 + 3 条端到端）。
+- 全仓库 `pytest`：424 passed / 0 failed（含契约、编排、桌面 offscreen、MCP 协议真连、能力访谈引擎与 lifecycle 门禁、MCP 全链路联调、数据智能 76 条单元含 reparse / 金标准 + 6 条端到端含采集自动入账）。
 - `smartaccess-eval run --all`：7/7 通过；离线基线 2 台设备各 5 次稳定。
 
 ### 已知限制
 
 - M1-8 的确认向导 UI 未做（引擎已就绪）；M1-10 与 ScienceDiscovery 联调待排期。
-- M2-5 `reparse --all --verify`、M2-6 数据页 UI、M2-7 与 SD 的 Provenance 联调未做；`data_collection` 监听器落盘后自动入库随 M2-5 接入。运行锁为进程内锁，不跨进程；`shadow_replay` 待 M3-7 影子执行器。
+- M2-6 数据页 UI、M2-7 与 SD 的 Provenance 联调未做；采集资产只入账不自动解析。运行锁为进程内锁，不跨进程；`shadow_replay` 待 M3-7 影子执行器。
 - 真机基线（20–30 case、3 种样品）待设备到位后补采。
 - MCP 设置项目前只走环境变量 / `.env`，设置页开关随 UI 里程碑补。
 
