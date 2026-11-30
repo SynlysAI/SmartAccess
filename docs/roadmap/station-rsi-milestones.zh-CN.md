@@ -62,7 +62,7 @@ M0 契约薄切片（1 周）
 - ✅ M1-7 运行时改造（`RunContext` 写 trace；非 live 模式零真实输入）
 - ✅ M1-8 AI 访谈引擎（扫描 / 归一化 / 逐条确认 / 落盘 / 激活；`lifecycle` 门禁）；⏳ 确认向导 UI 随 UI 里程碑
 - ✅ M1-9 MCP 协议测试（直打 toolset + 真连 Streamable-HTTP）
-- ⏳ M1-10 与 SD 联调（接入文档：`docs/contracts/mcp-server.zh-CN.md`）
+- ⏳ M1-10 与 SD 联调（接入文档 + 脚本化全链路 `smartaccess-mcp-rehearsal` + 录制 fixture 已就绪，等 SD 排期）
 
 退出：SD 完成「发现 → 校验 → 准备 → 执行 → 取证」；关闭开关时行为与 v1.3.1 一致。
 

@@ -169,7 +169,39 @@ prepare 之后 anchors 或 capability 的 revision 变化 → `PRECONDITION_FAIL
 - 工具的 `inputSchema` 由显式函数签名生成；新增可选参数不破坏旧调用。
 - `instrument_capability.yaml` 的 `schema_version` 同理。
 
-## 12. 本地联调片段
+## 12. 联调脚本与录制 fixture（M1-10 前置）
+
+`smartaccess-mcp-rehearsal` 用**真实 MCP transport** 按 SD 的调用顺序把整条链路打一遍，并把每一步的请求 / 响应录成 fixture：
+
+```bash
+# 内嵌 stub 站点（计算器示例 + 脚本化 OCR），重新录制 fixture
+smartaccess-mcp-rehearsal                        # -> docs/contracts/fixtures/mcp_rehearsal.json
+
+# 联调当天：对着一台真实的、已开启 MCP 的桌面端跑同一套脚本
+smartaccess-mcp-rehearsal --url http://127.0.0.1:7010/mcp \
+    --token-file workspace/station/mcp_token \
+    --workflow docs/contracts/examples/windows_calculator/workflow.yaml
+# grant 密钥从 SMARTACCESS_GRANT_SECRET 读取；instrument_id 缺省取示例计算器，用 --instrument-id 指定
+```
+
+覆盖 31 步：正常链路 9 步（发现 → 能力 → 状态 → 校验 → prepare → execute → 第一页轨迹 → **断连重连后按 `after_seq` 补齐** → 证据包），异常链路（重复 execute → `CONFLICT` 带出已有 session、未知 run/session → `NOT_FOUND`、`cancel_run` 两种语义、缺必填参数 → MCP `isError`），草稿门禁（`validate_workflow` 带 warnings → `prepare_run` → `PRECONDITION_FAILED` → 激活后通过；仅内嵌模式），HTTP 层（`/healthz` 免鉴权、无 token → 401 信封）。每一步都带断言，任何一步不符即非零退出。
+
+fixture 结构（`schema_version: 1`）：
+
+| 字段 | 内容 |
+| --- | --- |
+| `meta` | 录制时间、SmartAccess / mcp SDK 版本、仪器与工作流 ID、密钥说明 |
+| `http` | 健康检查与 401 信封 |
+| `server` | `initialize` 返回的 serverInfo / protocolVersion / instructions |
+| `tools` | 14 个工具的 `inputSchema` / `outputSchema` / annotations——SD 可据此校验自己的请求形状 |
+| `steps[]` | `{name, request{tool, arguments}, response{structuredContent, isError}, expect, error_code}` |
+| `volatile_fields` | 每次录制都会变的字段（run_id / session_id / trace_id / 时间戳 / bundle_hash / grant 签名），回放时按路径忽略 |
+
+SD 侧的 client 测试应**只对录制的 fixture 写断言**，不要对着未冻结的 schema 写；工具面或信封形状有变化时，重新录制并在 PR 里带上 diff。
+
+fixture 里不含 token 与 grant 密钥（grant 用一次性随机密钥签发）。仓库测试会用脚本重跑一遍并与提交的 fixture 做结构比对（脚本化步骤序列、工具面、错误码必须一致；轮询次数随时序变化不参与比对）。
+
+## 13. 手工联调片段
 
 ```python
 import anyio, httpx

@@ -159,7 +159,7 @@ src/smartaccess/
 | M1-7 | 运行时改造 | `orchestrator.py`、`run_session_service.py`、`domain/run_session.py` | `RunContext`（mode / experiment_id / grant_id / revisions）写进 trace；按仪器加锁；非 `live` 模式跳过执行器与确认栅栏 | 影子干跑不产生真实输入事件 | ✅ v1.4.0 |
 | M1-8 | AI 访谈 | `station/capability_interview.py` | 扫描→截图→UIA→草稿→逐条确认 | 草稿可存为 Draft | ✅ 引擎 v1.4.0（扫描 / 归一化 / 逐条确认 / 落盘 / 激活）；⏳ 确认向导 UI 随 UI 里程碑 |
 | M1-9 | 协议测试 | `tests/station/test_mcp_tools.py`、`tests/station/test_mcp_server.py` | 直打 toolset + `mcp` client 真连 Streamable-HTTP | 每工具 1 正例 + 1 错误码；工具面无坐标工具 | ✅ v1.4.0 |
-| M1-10 | SD 联调 | 双方 | 配 custom MCP → 全链路 | 端到端录像；断连重连可补齐 | ⏳ 等 SD 排期（接入文档已就绪：`docs/contracts/mcp-server.zh-CN.md`） |
+| M1-10 | SD 联调 | 双方 | 配 custom MCP → 全链路 | 端到端录像；断连重连可补齐 | ⏳ 等 SD 排期；**前置就绪**：`smartaccess-mcp-rehearsal` 真实 transport 全链路 31 步 + 录制 fixture `docs/contracts/fixtures/mcp_rehearsal.json`（含断连补齐、cancel 两种语义、草稿拒绝、CONFLICT/NOT_FOUND/isError） |
 
 **M1 实施备注（v1.4.0）**
 
@@ -170,6 +170,7 @@ src/smartaccess/
 - `shadow_replay` 在 M3-7 影子执行器落地前被 `prepare_run` 拒绝；`shadow_dry_run` 已可用。
 - 能力描述新增 `lifecycle: active|draft|deprecated`（缺省 `active` 兼容旧文件）。AI 访谈产出的草稿是 `draft`，`prepare_run` / `execute` 一律 `PRECONDITION_FAILED`；`validate_workflow` 只在 `warnings` 提示。`activate_capability` 做状态流转，「跑通 3 次回归才能激活」是产品层门禁，由 UI / 治理流程把关。
 - 访谈引擎是四个纯函数 + 门面入口：`scan_instrument`（锚点表 + 整窗截图 + 裁剪 + 观测区 OCR + 可选 UIA，任何一步失败只降级）、`normalize_capability_draft`（丢未知锚点、夹紧风险级、修参数形状、补置信度，所有修正写进 rationale）、`apply_decisions`（`accept / modify / reject / exclude`，未全部处理不能保存，修改违反安全规则直接拒绝）、`save_capability` / `activate_capability`。UIA 读取基于可选的 `pywinauto`，**未在真机验证**。
+- 联调前置（`station/mcp_rehearsal.py`）：同一套脚本既能起内嵌 stub 站点录制 fixture，也能用 `--url/--token-file/--grant-secret` 打真实桌面端；联调当天只剩「换 token 跑一遍」。
 
 ### 4.4 接口变更
 

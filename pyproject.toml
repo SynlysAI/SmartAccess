@@ -44,6 +44,7 @@ dev = [
 smartaccess-desktop = "smartaccess.bootstrap:run_desktop"
 smartaccess-edge = "smartaccess.bootstrap:serve_edge_api"
 smartaccess-eval = "smartaccess.cli.eval:entrypoint"
+smartaccess-mcp-rehearsal = "smartaccess.station.mcp_rehearsal:entrypoint"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/smartaccess"]

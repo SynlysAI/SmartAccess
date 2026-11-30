@@ -22,11 +22,12 @@
 - **运行时**：`RunContext{mode, experiment_id, grant_id, revisions}` 随会话写入每条 trace；`shadow_dry_run` 走完整编排但**不产生任何真实输入**（跳过执行器与确认栅栏）；按仪器的进程内运行锁，UI 活跃会话与 MCP 互斥；`read_trace_records` 支持进程重启后从磁盘读回。
 - **AI 能力访谈引擎（M1-8）**：`station/capability_interview.py`——扫描已校准仪器（锚点表、整窗截图、每锚点裁剪、观测区 OCR、可选 UIA 控件提示）→ 多模态生成器产出草稿 → 归一化（未知锚点丢弃、R3 夹紧、风险级不低于锚点、R2 强制确认、参数形状修正、置信度与依据）→ 逐条 `接受 / 修改 / 拒绝 / 排除` → 落盘为 `lifecycle: draft` → `activate_capability` 转为 `active`。能力描述新增 `lifecycle` 字段（缺省 `active` 兼容旧文件），**草稿不能用于 `prepare_run`**（`PRECONDITION_FAILED`）。确认向导 UI 随 UI 里程碑接入；UIA 读取基于可选 `pywinauto`，未在真机验证。
 - 配置新增 `SMARTACCESS_MCP_ENABLED / HOST / PORT / TOKEN` 与 `SMARTACCESS_GRANT_SECRET`；依赖新增 `PyJWT`，可选依赖组 `mcp`（`mcp>=1.9`、`sse-starlette<3`、`uvicorn`）。
+- **MCP 全链路脚本化联调（M1-10 前置）**：`smartaccess-mcp-rehearsal` 用真实 Streamable-HTTP transport 按 SD 调用顺序跑 31 步（正常链路、断连重连 `after_seq` 补齐、`cancel_run` 两种语义、重复 execute `CONFLICT`、`NOT_FOUND`、MCP 层 `isError`、草稿能力 `PRECONDITION_FAILED`、401 信封），录制 fixture `docs/contracts/fixtures/mcp_rehearsal.json` 供 SD 侧 client 测试回放；同一脚本可用 `--url` 对真实桌面端跑联调。
 - 文档：`docs/contracts/mcp-server.zh-CN.md`（SD 接入说明）、`interfaces.md` §14–§16、开发 PRD / 里程碑状态更新。
 
 ### 验证
 
-- 全仓库 `pytest`：336 passed / 0 failed（含契约、编排、桌面 offscreen、MCP 协议真连、能力访谈引擎与 lifecycle 门禁）。
+- 全仓库 `pytest`：342 passed / 0 failed（含契约、编排、桌面 offscreen、MCP 协议真连、能力访谈引擎与 lifecycle 门禁、MCP 全链路联调）。
 - `smartaccess-eval run --all`：7/7 通过；离线基线 2 台设备各 5 次稳定。
 
 ### 已知限制

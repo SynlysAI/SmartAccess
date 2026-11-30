@@ -1,0 +1,3644 @@
+{
+  "schema_version": 1,
+  "kind": "smartaccess_mcp_rehearsal",
+  "meta": {
+    "recorded_at": "2026-11-30T07:48:16.935609+00:00",
+    "smartaccess_version": "1.4.0",
+    "mcp_sdk_version": "1.30.0",
+    "transport": "streamable-http",
+    "instrument_id": "通用-演示环境-Windows计算器-01",
+    "workflow_id": "wf_calculator_12_plus_34",
+    "secrets": "ephemeral; token and grant secret are never recorded"
+  },
+  "http": [
+    {
+      "name": "healthz_without_token",
+      "request": {
+        "method": "GET",
+        "path": "/healthz"
+      },
+      "status": 200,
+      "body": {
+        "ok": true,
+        "service": "smartaccess-station",
+        "schema_version": 1,
+        "path": "/mcp"
+      }
+    },
+    {
+      "name": "initialize_without_token",
+      "request": {
+        "method": "POST",
+        "path": "/mcp",
+        "authorization": null
+      },
+      "status": 401,
+      "body": {
+        "ok": false,
+        "error": {
+          "code": "UNAUTHORIZED",
+          "message": "missing or invalid bearer token"
+        },
+        "trace_id": "mcp_caa51ee5c066"
+      }
+    }
+  ],
+  "server": {
+    "name": "smartaccess-station",
+    "protocol_version": "2025-11-25",
+    "instructions": "SmartAccess station capabilities. Every tool returns an envelope {ok, data|error, trace_id}. There are no coordinate-level tools: the smallest executable unit is a workflow validated against the instrument capability and authorized by an execution_grant (prepare_run -> execute_approved_workflow)."
+  },
+  "tools": [
+    {
+      "name": "list_instruments",
+      "description": "[instrument] List every instrument configured on this station with its capability revision.",
+      "inputSchema": {
+        "properties": {},
+        "title": "list_instrumentsArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {
+          "ToolErrorBody": {
+            "description": "信封里的错误体。",
+            "properties": {
+              "code": {
+                "title": "Code",
+                "type": "string"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string"
+              },
+              "details": {
+                "additionalProperties": true,
+                "default": {},
+                "title": "Details",
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "title": "ToolErrorBody",
+            "type": "object"
+          }
+        },
+        "description": "所有工具的统一响应。",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Data"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ToolErrorBody"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "trace_id": {
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "trace_id"
+        ],
+        "title": "ToolResponse",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "get_instrument_capabilities",
+      "description": "[instrument] Return the full instrument capability (actions, parameters, risk classes, data products) and its revision.",
+      "inputSchema": {
+        "properties": {
+          "instrument_id": {
+            "title": "Instrument Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "instrument_id"
+        ],
+        "title": "get_instrument_capabilitiesArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {
+          "ToolErrorBody": {
+            "description": "信封里的错误体。",
+            "properties": {
+              "code": {
+                "title": "Code",
+                "type": "string"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string"
+              },
+              "details": {
+                "additionalProperties": true,
+                "default": {},
+                "title": "Details",
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "title": "ToolErrorBody",
+            "type": "object"
+          }
+        },
+        "description": "所有工具的统一响应。",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Data"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ToolErrorBody"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "trace_id": {
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "trace_id"
+        ],
+        "title": "ToolResponse",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "get_instrument_state",
+      "description": "[instrument] Return window presence, revisions, active session and lock state for an instrument.",
+      "inputSchema": {
+        "properties": {
+          "instrument_id": {
+            "title": "Instrument Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "instrument_id"
+        ],
+        "title": "get_instrument_stateArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {
+          "ToolErrorBody": {
+            "description": "信封里的错误体。",
+            "properties": {
+              "code": {
+                "title": "Code",
+                "type": "string"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string"
+              },
+              "details": {
+                "additionalProperties": true,
+                "default": {},
+                "title": "Details",
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "title": "ToolErrorBody",
+            "type": "object"
+          }
+        },
+        "description": "所有工具的统一响应。",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Data"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ToolErrorBody"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "trace_id": {
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "trace_id"
+        ],
+        "title": "ToolResponse",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "capture_screen",
+      "description": "[instrument] Capture the instrument window as PNG (base64). Optional normalized region {x,y,width,height}. Read-only regarding instrument state; on Windows it may bring the window to the foreground.",
+      "inputSchema": {
+        "properties": {
+          "instrument_id": {
+            "title": "Instrument Id",
+            "type": "string"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Region"
+          }
+        },
+        "required": [
+          "instrument_id"
+        ],
+        "title": "capture_screenArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {
+          "ToolErrorBody": {
+            "description": "信封里的错误体。",
+            "properties": {
+              "code": {
+                "title": "Code",
+                "type": "string"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string"
+              },
+              "details": {
+                "additionalProperties": true,
+                "default": {},
+                "title": "Details",
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "title": "ToolErrorBody",
+            "type": "object"
+          }
+        },
+        "description": "所有工具的统一响应。",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Data"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ToolErrorBody"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "trace_id": {
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "trace_id"
+        ],
+        "title": "ToolResponse",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "resolve_anchor",
+      "description": "[instrument] Return anchor candidates (regions, confidence, reason) and the current OCR observation. Candidates only: this tool cannot click.",
+      "inputSchema": {
+        "properties": {
+          "instrument_id": {
+            "title": "Instrument Id",
+            "type": "string"
+          },
+          "anchor_id": {
+            "title": "Anchor Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "instrument_id",
+          "anchor_id"
+        ],
+        "title": "resolve_anchorArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {
+          "ToolErrorBody": {
+            "description": "信封里的错误体。",
+            "properties": {
+              "code": {
+                "title": "Code",
+                "type": "string"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string"
+              },
+              "details": {
+                "additionalProperties": true,
+                "default": {},
+                "title": "Details",
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "title": "ToolErrorBody",
+            "type": "object"
+          }
+        },
+        "description": "所有工具的统一响应。",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Data"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ToolErrorBody"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "trace_id": {
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "trace_id"
+        ],
+        "title": "ToolResponse",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "validate_workflow",
+      "description": "[workflow] Statically validate a workflow (workflow.yaml as JSON) against anchors and capability. Returns {ok, issues[], revisions}.",
+      "inputSchema": {
+        "properties": {
+          "workflow": {
+            "additionalProperties": true,
+            "title": "Workflow",
+            "type": "object"
+          },
+          "instrument_id": {
+            "title": "Instrument Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workflow",
+          "instrument_id"
+        ],
+        "title": "validate_workflowArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {
+          "ToolErrorBody": {
+            "description": "信封里的错误体。",
+            "properties": {
+              "code": {
+                "title": "Code",
+                "type": "string"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string"
+              },
+              "details": {
+                "additionalProperties": true,
+                "default": {},
+                "title": "Details",
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "title": "ToolErrorBody",
+            "type": "object"
+          }
+        },
+        "description": "所有工具的统一响应。",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Data"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ToolErrorBody"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "trace_id": {
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "trace_id"
+        ],
+        "title": "ToolResponse",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "prepare_run",
+      "description": "[workflow] Verify the execution_grant, validate the workflow, bind parameters and precheck the instrument. Returns a run_id; does not touch the instrument. parameters: {step_id: value | {param: value}}. mode: live | shadow_dry_run.",
+      "inputSchema": {
+        "properties": {
+          "grant": {
+            "additionalProperties": true,
+            "title": "Grant",
+            "type": "object"
+          },
+          "workflow": {
+            "additionalProperties": true,
+            "title": "Workflow",
+            "type": "object"
+          },
+          "parameters": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Parameters"
+          },
+          "mode": {
+            "default": "live",
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "grant",
+          "workflow"
+        ],
+        "title": "prepare_runArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {
+          "ToolErrorBody": {
+            "description": "信封里的错误体。",
+            "properties": {
+              "code": {
+                "title": "Code",
+                "type": "string"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string"
+              },
+              "details": {
+                "additionalProperties": true,
+                "default": {},
+                "title": "Details",
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "title": "ToolErrorBody",
+            "type": "object"
+          }
+        },
+        "description": "所有工具的统一响应。",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Data"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ToolErrorBody"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "trace_id": {
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "trace_id"
+        ],
+        "title": "ToolResponse",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      }
+    },
+    {
+      "name": "execute_approved_workflow",
+      "description": "[workflow] Execute a prepared run on the real instrument (destructive). Re-checks grant validity, revisions and the instrument lock; returns a session_id.",
+      "inputSchema": {
+        "properties": {
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id"
+        ],
+        "title": "execute_approved_workflowArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {
+          "ToolErrorBody": {
+            "description": "信封里的错误体。",
+            "properties": {
+              "code": {
+                "title": "Code",
+                "type": "string"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string"
+              },
+              "details": {
+                "additionalProperties": true,
+                "default": {},
+                "title": "Details",
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "title": "ToolErrorBody",
+            "type": "object"
+          }
+        },
+        "description": "所有工具的统一响应。",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Data"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ToolErrorBody"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "trace_id": {
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "trace_id"
+        ],
+        "title": "ToolResponse",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false
+      }
+    },
+    {
+      "name": "cancel_run",
+      "description": "[workflow] Request cancellation of a run started via MCP (destructive: stops the instrument workflow).",
+      "inputSchema": {
+        "properties": {
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id"
+        ],
+        "title": "cancel_runArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {
+          "ToolErrorBody": {
+            "description": "信封里的错误体。",
+            "properties": {
+              "code": {
+                "title": "Code",
+                "type": "string"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string"
+              },
+              "details": {
+                "additionalProperties": true,
+                "default": {},
+                "title": "Details",
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "title": "ToolErrorBody",
+            "type": "object"
+          }
+        },
+        "description": "所有工具的统一响应。",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Data"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ToolErrorBody"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "trace_id": {
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "trace_id"
+        ],
+        "title": "ToolResponse",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": false
+      }
+    },
+    {
+      "name": "list_data_assets",
+      "description": "[data] List raw run artifacts (screenshots, OCR, collected files) as data assets; cursor-paginated. Raw files are read-only.",
+      "inputSchema": {
+        "properties": {
+          "instrument_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Instrument Id"
+          },
+          "limit": {
+            "default": 50,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          }
+        },
+        "title": "list_data_assetsArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {
+          "ToolErrorBody": {
+            "description": "信封里的错误体。",
+            "properties": {
+              "code": {
+                "title": "Code",
+                "type": "string"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string"
+              },
+              "details": {
+                "additionalProperties": true,
+                "default": {},
+                "title": "Details",
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "title": "ToolErrorBody",
+            "type": "object"
+          }
+        },
+        "description": "所有工具的统一响应。",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Data"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ToolErrorBody"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "trace_id": {
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "trace_id"
+        ],
+        "title": "ToolResponse",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "parse_data_asset",
+      "description": "[data] Parse a data asset with a versioned parser. Returns UNAVAILABLE until the parser registry (M2) is installed.",
+      "inputSchema": {
+        "properties": {
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "parser_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Parser Id"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Version"
+          }
+        },
+        "required": [
+          "asset_id"
+        ],
+        "title": "parse_data_assetArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {
+          "ToolErrorBody": {
+            "description": "信封里的错误体。",
+            "properties": {
+              "code": {
+                "title": "Code",
+                "type": "string"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string"
+              },
+              "details": {
+                "additionalProperties": true,
+                "default": {},
+                "title": "Details",
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "title": "ToolErrorBody",
+            "type": "object"
+          }
+        },
+        "description": "所有工具的统一响应。",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Data"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ToolErrorBody"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "trace_id": {
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "trace_id"
+        ],
+        "title": "ToolResponse",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      }
+    },
+    {
+      "name": "get_run_trace",
+      "description": "[evidence] Read run_trace.jsonl records by cursor (seq). Use after_seq to catch up after a disconnect.",
+      "inputSchema": {
+        "properties": {
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "after_seq": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "After Seq"
+          },
+          "limit": {
+            "default": 200,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "title": "get_run_traceArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {
+          "ToolErrorBody": {
+            "description": "信封里的错误体。",
+            "properties": {
+              "code": {
+                "title": "Code",
+                "type": "string"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string"
+              },
+              "details": {
+                "additionalProperties": true,
+                "default": {},
+                "title": "Details",
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "title": "ToolErrorBody",
+            "type": "object"
+          }
+        },
+        "description": "所有工具的统一响应。",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Data"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ToolErrorBody"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "trace_id": {
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "trace_id"
+        ],
+        "title": "ToolResponse",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "get_evidence_bundle",
+      "description": "[evidence] Pack a run into a content-addressed evidence bundle; returns bundle hash, path and manifest.",
+      "inputSchema": {
+        "properties": {
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "title": "get_evidence_bundleArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {
+          "ToolErrorBody": {
+            "description": "信封里的错误体。",
+            "properties": {
+              "code": {
+                "title": "Code",
+                "type": "string"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string"
+              },
+              "details": {
+                "additionalProperties": true,
+                "default": {},
+                "title": "Details",
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "title": "ToolErrorBody",
+            "type": "object"
+          }
+        },
+        "description": "所有工具的统一响应。",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Data"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ToolErrorBody"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "trace_id": {
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "trace_id"
+        ],
+        "title": "ToolResponse",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+      }
+    },
+    {
+      "name": "submit_proposal",
+      "description": "[evidence] Queue an RSI proposal (structured mutation + evidence) for review. Enqueue only: nothing is applied.",
+      "inputSchema": {
+        "properties": {
+          "proposal": {
+            "additionalProperties": true,
+            "title": "Proposal",
+            "type": "object"
+          }
+        },
+        "required": [
+          "proposal"
+        ],
+        "title": "submit_proposalArguments",
+        "type": "object"
+      },
+      "outputSchema": {
+        "$defs": {
+          "ToolErrorBody": {
+            "description": "信封里的错误体。",
+            "properties": {
+              "code": {
+                "title": "Code",
+                "type": "string"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string"
+              },
+              "details": {
+                "additionalProperties": true,
+                "default": {},
+                "title": "Details",
+                "type": "object"
+              }
+            },
+            "required": [
+              "code",
+              "message"
+            ],
+            "title": "ToolErrorBody",
+            "type": "object"
+          }
+        },
+        "description": "所有工具的统一响应。",
+        "properties": {
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Data"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ToolErrorBody"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "trace_id": {
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "trace_id"
+        ],
+        "title": "ToolResponse",
+        "type": "object"
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": false
+      }
+    }
+  ],
+  "steps": [
+    {
+      "name": "list_instruments",
+      "request": {
+        "tool": "list_instruments",
+        "arguments": {}
+      },
+      "response": {
+        "structuredContent": {
+          "ok": true,
+          "data": {
+            "schema_version": 1,
+            "instruments": [
+              {
+                "instrument_id": "通用-演示环境-Windows计算器-01",
+                "display_name": "Windows 计算器（演示环境）",
+                "window_title": "Calculator",
+                "window_present": true,
+                "anchors_revision": "sha256:ccdab742ded9a49c857cfe0f9b923197bbf16a65f125b23233b1495ea02238b6",
+                "capability_revision": "sha256:a6566ecd0575cfdaeaba38b5012262e680b1ffc0ec762a99237cdba91bf9d306",
+                "capability_lifecycle": "active",
+                "action_count": 7,
+                "data_product_count": 0,
+                "busy": false
+              }
+            ]
+          },
+          "error": null,
+          "trace_id": "mcp_ec24045d7ea7"
+        },
+        "isError": false
+      },
+      "expect": "ok",
+      "error_code": null,
+      "elapsed_ms": 5
+    },
+    {
+      "name": "get_instrument_capabilities",
+      "request": {
+        "tool": "get_instrument_capabilities",
+        "arguments": {
+          "instrument_id": "通用-演示环境-Windows计算器-01"
+        }
+      },
+      "response": {
+        "structuredContent": {
+          "ok": true,
+          "data": {
+            "schema_version": 1,
+            "instrument_id": "通用-演示环境-Windows计算器-01",
+            "revision": "sha256:a6566ecd0575cfdaeaba38b5012262e680b1ffc0ec762a99237cdba91bf9d306",
+            "capability": {
+              "schema_version": 1,
+              "instrument_id": "通用-演示环境-Windows计算器-01",
+              "display_name": "Windows 计算器（演示环境）",
+              "lifecycle": "active",
+              "revision": "sha256:a6566ecd0575cfdaeaba38b5012262e680b1ffc0ec762a99237cdba91bf9d306",
+              "instrument": {
+                "vendor": "Microsoft",
+                "model": "Calculator",
+                "software": {
+                  "name": "CalculatorApp",
+                  "version": "11"
+                },
+                "window_signature_ref": "anchors.yaml#window_signature"
+              },
+              "grounding": {
+                "preferred": [
+                  "uia",
+                  "ocr_normalized"
+                ],
+                "available": [
+                  "ocr_normalized"
+                ]
+              },
+              "actions": [
+                {
+                  "id": "press_digit_1",
+                  "kind": "command",
+                  "summary": "点击数字 1",
+                  "anchor_id": "digit_1",
+                  "risk_class": "R0",
+                  "reversible": true,
+                  "requires_confirmation": false,
+                  "parameters": [],
+                  "preconditions": [],
+                  "postconditions": [],
+                  "evidence": {
+                    "validated_runs": 0
+                  }
+                },
+                {
+                  "id": "press_digit_2",
+                  "kind": "command",
+                  "summary": "点击数字 2",
+                  "anchor_id": "digit_2",
+                  "risk_class": "R0",
+                  "reversible": true,
+                  "requires_confirmation": false,
+                  "parameters": [],
+                  "preconditions": [],
+                  "postconditions": [],
+                  "evidence": {
+                    "validated_runs": 0
+                  }
+                },
+                {
+                  "id": "press_digit_3",
+                  "kind": "command",
+                  "summary": "点击数字 3",
+                  "anchor_id": "digit_3",
+                  "risk_class": "R0",
+                  "reversible": true,
+                  "requires_confirmation": false,
+                  "parameters": [],
+                  "preconditions": [],
+                  "postconditions": [],
+                  "evidence": {
+                    "validated_runs": 0
+                  }
+                },
+                {
+                  "id": "press_digit_4",
+                  "kind": "command",
+                  "summary": "点击数字 4",
+                  "anchor_id": "digit_4",
+                  "risk_class": "R0",
+                  "reversible": true,
+                  "requires_confirmation": false,
+                  "parameters": [],
+                  "preconditions": [],
+                  "postconditions": [],
+                  "evidence": {
+                    "validated_runs": 0
+                  }
+                },
+                {
+                  "id": "press_add",
+                  "kind": "command",
+                  "summary": "点击加号",
+                  "anchor_id": "operator_add",
+                  "risk_class": "R0",
+                  "reversible": true,
+                  "requires_confirmation": false,
+                  "parameters": [],
+                  "preconditions": [],
+                  "postconditions": [],
+                  "evidence": {
+                    "validated_runs": 0
+                  }
+                },
+                {
+                  "id": "press_equals",
+                  "kind": "command",
+                  "summary": "点击等号",
+                  "anchor_id": "operator_equals",
+                  "risk_class": "R0",
+                  "reversible": true,
+                  "requires_confirmation": false,
+                  "parameters": [],
+                  "preconditions": [],
+                  "postconditions": [],
+                  "evidence": {
+                    "validated_runs": 0
+                  }
+                },
+                {
+                  "id": "read_display",
+                  "kind": "query",
+                  "summary": "OCR 读取计算结果区",
+                  "anchor_id": "display",
+                  "risk_class": "R0",
+                  "reversible": true,
+                  "requires_confirmation": false,
+                  "parameters": [],
+                  "preconditions": [],
+                  "postconditions": [
+                    {
+                      "anchor_id": "display",
+                      "match_mode": "not_empty"
+                    }
+                  ],
+                  "evidence": {
+                    "validated_runs": 0
+                  }
+                }
+              ],
+              "data_products": [],
+              "constraints": [],
+              "safety": {
+                "excluded_actions": []
+              }
+            }
+          },
+          "error": null,
+          "trace_id": "mcp_2269b35a5137"
+        },
+        "isError": false
+      },
+      "expect": "ok",
+      "error_code": null,
+      "elapsed_ms": 5
+    },
+    {
+      "name": "get_instrument_state_idle",
+      "request": {
+        "tool": "get_instrument_state",
+        "arguments": {
+          "instrument_id": "通用-演示环境-Windows计算器-01"
+        }
+      },
+      "response": {
+        "structuredContent": {
+          "ok": true,
+          "data": {
+            "schema_version": 1,
+            "instrument_id": "通用-演示环境-Windows计算器-01",
+            "window": {
+              "present": true,
+              "title": "Calculator",
+              "width": 1280,
+              "height": 860,
+              "hwnd": null
+            },
+            "anchors_revision": "sha256:ccdab742ded9a49c857cfe0f9b923197bbf16a65f125b23233b1495ea02238b6",
+            "capability_revision": "sha256:a6566ecd0575cfdaeaba38b5012262e680b1ffc0ec762a99237cdba91bf9d306",
+            "active_session": null,
+            "busy_reason": null
+          },
+          "error": null,
+          "trace_id": "mcp_3234cb6a6706"
+        },
+        "isError": false
+      },
+      "expect": "ok",
+      "error_code": null,
+      "elapsed_ms": 5
+    },
+    {
+      "name": "validate_workflow",
+      "request": {
+        "tool": "validate_workflow",
+        "arguments": {
+          "workflow": {
+            "metadata": {
+              "workflow_id": "wf_calculator_12_plus_34",
+              "anchor_profile": "通用-演示环境-Windows计算器-01",
+              "author": "smartaccess",
+              "lifecycle_state": "Standardized",
+              "experiment_type": "ui_automation_smoke"
+            },
+            "steps": [
+              {
+                "id": "input_12",
+                "anchor_id": "digit_1",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "input_12_digit_2",
+                "anchor_id": "digit_2",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "press_add",
+                "anchor_id": "operator_add",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "input_34",
+                "anchor_id": "digit_3",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "input_34_digit_4",
+                "anchor_id": "digit_4",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "press_equals",
+                "anchor_id": "operator_equals",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.5,
+                "requires_confirmation": false
+              },
+              {
+                "id": "observe_result",
+                "anchor_id": "display",
+                "view_id": "main",
+                "action": "ocr",
+                "input_mode": "free",
+                "expected_text": "46",
+                "expected_candidates": [],
+                "match_mode": "contains",
+                "timeout_seconds": 5.0,
+                "poll_interval_seconds": 0.5,
+                "wait_seconds": 1.0,
+                "requires_confirmation": false
+              }
+            ],
+            "roi_bindings": {},
+            "outputs": [],
+            "retry_policy": {
+              "max_attempts": 1
+            },
+            "preconditions": [],
+            "migration_errors": []
+          },
+          "instrument_id": "通用-演示环境-Windows计算器-01"
+        }
+      },
+      "response": {
+        "structuredContent": {
+          "ok": true,
+          "data": {
+            "schema_version": 1,
+            "ok": true,
+            "issues": [],
+            "warnings": [],
+            "instrument_id": "通用-演示环境-Windows计算器-01",
+            "workflow_id": "wf_calculator_12_plus_34",
+            "step_count": 7,
+            "workflow_revision": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e",
+            "anchors_revision": "sha256:ccdab742ded9a49c857cfe0f9b923197bbf16a65f125b23233b1495ea02238b6",
+            "capability_revision": "sha256:a6566ecd0575cfdaeaba38b5012262e680b1ffc0ec762a99237cdba91bf9d306",
+            "capability_lifecycle": "active",
+            "runtime_inputs": []
+          },
+          "error": null,
+          "trace_id": "mcp_fd9132a06651"
+        },
+        "isError": false
+      },
+      "expect": "ok",
+      "error_code": null,
+      "elapsed_ms": 6
+    },
+    {
+      "name": "prepare_run",
+      "request": {
+        "tool": "prepare_run",
+        "arguments": {
+          "grant": {
+            "grant_id": "grant_rehearsal_e77fad",
+            "subject": "user:rehearsal",
+            "instrument_id": "通用-演示环境-Windows计算器-01",
+            "workflow_revision": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e",
+            "parameters": {},
+            "scope": [
+              "execute"
+            ],
+            "issued_at": "2026-11-30T07:48:16.988975Z",
+            "expires_at": "2026-11-30T08:48:16.988975Z",
+            "approver": "user:rehearsal-approver",
+            "signature": "HS256:eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJncmFudF9pZCI6ImdyYW50X3JlaGVhcnNhbF9lNzdmYWQiLCJzdWJqZWN0IjoidXNlcjpyZWhlYXJzYWwiLCJpbnN0cnVtZW50X2lkIjoiXHU5MDFhXHU3NTI4LVx1NmYxNFx1NzkzYVx1NzNhZlx1NTg4My1XaW5kb3dzXHU4YmExXHU3Yjk3XHU1NjY4LTAxIiwid29ya2Zsb3dfcmV2aXNpb24iOiJzaGEyNTY6ZTQwMTY0NmNkNzJiZTBiYWJjYzIyN2I1YTUxMDNiNzdjZjIwZGE3Y2RiN2UzMDRmZGVmMTliMjk3NWI2M2E3ZSIsInBhcmFtZXRlcnMiOnt9LCJzY29wZSI6WyJleGVjdXRlIl0sImFwcHJvdmVyIjoidXNlcjpyZWhlYXJzYWwtYXBwcm92ZXIiLCJpYXQiOjE3OTYwMjQ4OTYsImV4cCI6MTc5NjAyODQ5Nn0.L2AUBXYIJTv-P7GIzXHeYF834p_qh12DKYbUP-4_jEM"
+          },
+          "workflow": {
+            "metadata": {
+              "workflow_id": "wf_calculator_12_plus_34",
+              "anchor_profile": "通用-演示环境-Windows计算器-01",
+              "author": "smartaccess",
+              "lifecycle_state": "Standardized",
+              "experiment_type": "ui_automation_smoke"
+            },
+            "steps": [
+              {
+                "id": "input_12",
+                "anchor_id": "digit_1",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "input_12_digit_2",
+                "anchor_id": "digit_2",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "press_add",
+                "anchor_id": "operator_add",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "input_34",
+                "anchor_id": "digit_3",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "input_34_digit_4",
+                "anchor_id": "digit_4",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "press_equals",
+                "anchor_id": "operator_equals",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.5,
+                "requires_confirmation": false
+              },
+              {
+                "id": "observe_result",
+                "anchor_id": "display",
+                "view_id": "main",
+                "action": "ocr",
+                "input_mode": "free",
+                "expected_text": "46",
+                "expected_candidates": [],
+                "match_mode": "contains",
+                "timeout_seconds": 5.0,
+                "poll_interval_seconds": 0.5,
+                "wait_seconds": 1.0,
+                "requires_confirmation": false
+              }
+            ],
+            "roi_bindings": {},
+            "outputs": [],
+            "retry_policy": {
+              "max_attempts": 1
+            },
+            "preconditions": [],
+            "migration_errors": []
+          }
+        }
+      },
+      "response": {
+        "structuredContent": {
+          "ok": true,
+          "data": {
+            "schema_version": 1,
+            "run_id": "run_5c546a186eb1",
+            "instrument_id": "通用-演示环境-Windows计算器-01",
+            "workflow_id": "wf_calculator_12_plus_34",
+            "mode": "live",
+            "grant_id": "grant_rehearsal_e77fad",
+            "subject": "user:rehearsal",
+            "approver": "user:rehearsal-approver",
+            "experiment_id": null,
+            "workflow_revision": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e",
+            "anchors_revision": "sha256:ccdab742ded9a49c857cfe0f9b923197bbf16a65f125b23233b1495ea02238b6",
+            "capability_revision": "sha256:a6566ecd0575cfdaeaba38b5012262e680b1ffc0ec762a99237cdba91bf9d306",
+            "parameters": {},
+            "precheck": {
+              "window": {
+                "present": true,
+                "title": "Calculator",
+                "width": 1280,
+                "height": 860
+              },
+              "anchors": {
+                "checked": 6,
+                "resolvable": 6,
+                "unresolvable": []
+              }
+            },
+            "prepared_at": "2026-11-30T07:48:16.990808+00:00",
+            "expires_at": "2026-11-30T08:48:16.988975+00:00"
+          },
+          "error": null,
+          "trace_id": "mcp_ab0cf0f43ecc"
+        },
+        "isError": false
+      },
+      "expect": "ok",
+      "error_code": null,
+      "elapsed_ms": 7
+    },
+    {
+      "name": "execute_approved_workflow",
+      "request": {
+        "tool": "execute_approved_workflow",
+        "arguments": {
+          "run_id": "run_5c546a186eb1"
+        }
+      },
+      "response": {
+        "structuredContent": {
+          "ok": true,
+          "data": {
+            "schema_version": 1,
+            "run_id": "run_5c546a186eb1",
+            "session_id": "run_3fdb1f1cc2e3",
+            "instrument_id": "通用-演示环境-Windows计算器-01",
+            "workflow_id": "wf_calculator_12_plus_34",
+            "mode": "live",
+            "grant_id": "grant_rehearsal_e77fad",
+            "status": "created"
+          },
+          "error": null,
+          "trace_id": "mcp_822cbb19da08"
+        },
+        "isError": false
+      },
+      "expect": "ok",
+      "error_code": null,
+      "elapsed_ms": 5
+    },
+    {
+      "name": "execute_again_same_run",
+      "request": {
+        "tool": "execute_approved_workflow",
+        "arguments": {
+          "run_id": "run_5c546a186eb1"
+        }
+      },
+      "response": {
+        "structuredContent": {
+          "ok": false,
+          "data": null,
+          "error": {
+            "code": "CONFLICT",
+            "message": "run 'run_5c546a186eb1' was already executed",
+            "details": {
+              "run_id": "run_5c546a186eb1",
+              "session_id": "run_3fdb1f1cc2e3"
+            }
+          },
+          "trace_id": "mcp_2788f0b68f95"
+        },
+        "isError": false
+      },
+      "expect": "error CONFLICT",
+      "error_code": "CONFLICT",
+      "elapsed_ms": 5
+    },
+    {
+      "name": "get_instrument_state_busy",
+      "request": {
+        "tool": "get_instrument_state",
+        "arguments": {
+          "instrument_id": "通用-演示环境-Windows计算器-01"
+        }
+      },
+      "response": {
+        "structuredContent": {
+          "ok": true,
+          "data": {
+            "schema_version": 1,
+            "instrument_id": "通用-演示环境-Windows计算器-01",
+            "window": {
+              "present": true,
+              "title": "Calculator",
+              "width": 1280,
+              "height": 860,
+              "hwnd": null
+            },
+            "anchors_revision": "sha256:ccdab742ded9a49c857cfe0f9b923197bbf16a65f125b23233b1495ea02238b6",
+            "capability_revision": "sha256:a6566ecd0575cfdaeaba38b5012262e680b1ffc0ec762a99237cdba91bf9d306",
+            "active_session": {
+              "session_id": "run_3fdb1f1cc2e3",
+              "workflow_id": "wf_calculator_12_plus_34",
+              "status": "created",
+              "mode": "live",
+              "trigger_source": "mcp"
+            },
+            "busy_reason": {
+              "kind": "mcp_run",
+              "run_id": "run_5c546a186eb1",
+              "session_id": "run_3fdb1f1cc2e3"
+            }
+          },
+          "error": null,
+          "trace_id": "mcp_fb8fc4f791db"
+        },
+        "isError": false
+      },
+      "expect": "ok",
+      "error_code": null,
+      "elapsed_ms": 5
+    },
+    {
+      "name": "run_trace_page_1",
+      "request": {
+        "tool": "get_run_trace",
+        "arguments": {
+          "session_id": "run_3fdb1f1cc2e3",
+          "limit": 2
+        }
+      },
+      "response": {
+        "structuredContent": {
+          "ok": true,
+          "data": {
+            "schema_version": 1,
+            "session_id": "run_3fdb1f1cc2e3",
+            "session": {
+              "status": "running",
+              "workflow_id": "wf_calculator_12_plus_34",
+              "instrument_id": "通用-演示环境-Windows计算器-01",
+              "mode": "live"
+            },
+            "records": [
+              {
+                "seq": 0,
+                "timestamp": "2026-11-30T07:48:18.298598Z",
+                "session_id": "run_3fdb1f1cc2e3",
+                "workflow_id": "wf_calculator_12_plus_34",
+                "step_id": "input_12",
+                "view_id": "main",
+                "anchor_id": "digit_1",
+                "action": {
+                  "type": "click"
+                },
+                "wait_strategy": {
+                  "type": "fixed_wait",
+                  "wait_seconds": 0.3
+                },
+                "match_mode": "none",
+                "attempts": 1,
+                "elapsed_seconds": 0.3000659281387925,
+                "status": "success",
+                "provider_mode": "real",
+                "revisions": {
+                  "anchors": "sha256:ccdab742ded9a49c857cfe0f9b923197bbf16a65f125b23233b1495ea02238b6",
+                  "workflow": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e"
+                },
+                "mode": "live",
+                "grant_id": "grant_rehearsal_e77fad"
+              },
+              {
+                "seq": 1,
+                "timestamp": "2026-11-30T07:48:18.599061Z",
+                "session_id": "run_3fdb1f1cc2e3",
+                "workflow_id": "wf_calculator_12_plus_34",
+                "step_id": "input_12_digit_2",
+                "view_id": "main",
+                "anchor_id": "digit_2",
+                "action": {
+                  "type": "click"
+                },
+                "wait_strategy": {
+                  "type": "fixed_wait",
+                  "wait_seconds": 0.3
+                },
+                "match_mode": "none",
+                "attempts": 1,
+                "elapsed_seconds": 0.30006993375718594,
+                "status": "success",
+                "provider_mode": "real",
+                "revisions": {
+                  "anchors": "sha256:ccdab742ded9a49c857cfe0f9b923197bbf16a65f125b23233b1495ea02238b6",
+                  "workflow": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e"
+                },
+                "mode": "live",
+                "grant_id": "grant_rehearsal_e77fad"
+              }
+            ],
+            "next_after_seq": 2,
+            "has_more": true,
+            "total": 3
+          },
+          "error": null,
+          "trace_id": "mcp_c3af25641ca3"
+        },
+        "isError": false
+      },
+      "expect": "ok",
+      "error_code": null,
+      "elapsed_ms": 5
+    },
+    {
+      "name": "reconnect_trace_catch_up_1",
+      "request": {
+        "tool": "get_run_trace",
+        "arguments": {
+          "session_id": "run_3fdb1f1cc2e3",
+          "after_seq": 2,
+          "limit": 3
+        }
+      },
+      "response": {
+        "structuredContent": {
+          "ok": true,
+          "data": {
+            "schema_version": 1,
+            "session_id": "run_3fdb1f1cc2e3",
+            "session": {
+              "status": "running",
+              "workflow_id": "wf_calculator_12_plus_34",
+              "instrument_id": "通用-演示环境-Windows计算器-01",
+              "mode": "live"
+            },
+            "records": [
+              {
+                "seq": 2,
+                "timestamp": "2026-11-30T07:48:18.899420Z",
+                "session_id": "run_3fdb1f1cc2e3",
+                "workflow_id": "wf_calculator_12_plus_34",
+                "step_id": "press_add",
+                "view_id": "main",
+                "anchor_id": "operator_add",
+                "action": {
+                  "type": "click"
+                },
+                "wait_strategy": {
+                  "type": "fixed_wait",
+                  "wait_seconds": 0.3
+                },
+                "match_mode": "none",
+                "attempts": 1,
+                "elapsed_seconds": 0.30006379820406437,
+                "status": "success",
+                "provider_mode": "real",
+                "revisions": {
+                  "anchors": "sha256:ccdab742ded9a49c857cfe0f9b923197bbf16a65f125b23233b1495ea02238b6",
+                  "workflow": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e"
+                },
+                "mode": "live",
+                "grant_id": "grant_rehearsal_e77fad"
+              }
+            ],
+            "next_after_seq": 3,
+            "has_more": false,
+            "total": 3
+          },
+          "error": null,
+          "trace_id": "mcp_11cdc32d3618"
+        },
+        "isError": false
+      },
+      "expect": "ok",
+      "error_code": null,
+      "elapsed_ms": 8
+    },
+    {
+      "name": "reconnect_trace_catch_up_2",
+      "request": {
+        "tool": "get_run_trace",
+        "arguments": {
+          "session_id": "run_3fdb1f1cc2e3",
+          "after_seq": 3,
+          "limit": 3
+        }
+      },
+      "response": {
+        "structuredContent": {
+          "ok": true,
+          "data": {
+            "schema_version": 1,
+            "session_id": "run_3fdb1f1cc2e3",
+            "session": {
+              "status": "running",
+              "workflow_id": "wf_calculator_12_plus_34",
+              "instrument_id": "通用-演示环境-Windows计算器-01",
+              "mode": "live"
+            },
+            "records": [
+              {
+                "seq": 3,
+                "timestamp": "2026-11-30T07:48:19.199789Z",
+                "session_id": "run_3fdb1f1cc2e3",
+                "workflow_id": "wf_calculator_12_plus_34",
+                "step_id": "input_34",
+                "view_id": "main",
+                "anchor_id": "digit_3",
+                "action": {
+                  "type": "click"
+                },
+                "wait_strategy": {
+                  "type": "fixed_wait",
+                  "wait_seconds": 0.3
+                },
+                "match_mode": "none",
+                "attempts": 1,
+                "elapsed_seconds": 0.30006545782089233,
+                "status": "success",
+                "provider_mode": "real",
+                "revisions": {
+                  "anchors": "sha256:ccdab742ded9a49c857cfe0f9b923197bbf16a65f125b23233b1495ea02238b6",
+                  "workflow": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e"
+                },
+                "mode": "live",
+                "grant_id": "grant_rehearsal_e77fad"
+              },
+              {
+                "seq": 4,
+                "timestamp": "2026-11-30T07:48:19.500134Z",
+                "session_id": "run_3fdb1f1cc2e3",
+                "workflow_id": "wf_calculator_12_plus_34",
+                "step_id": "input_34_digit_4",
+                "view_id": "main",
+                "anchor_id": "digit_4",
+                "action": {
+                  "type": "click"
+                },
+                "wait_strategy": {
+                  "type": "fixed_wait",
+                  "wait_seconds": 0.3
+                },
+                "match_mode": "none",
+                "attempts": 1,
+                "elapsed_seconds": 0.30006367433816195,
+                "status": "success",
+                "provider_mode": "real",
+                "revisions": {
+                  "anchors": "sha256:ccdab742ded9a49c857cfe0f9b923197bbf16a65f125b23233b1495ea02238b6",
+                  "workflow": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e"
+                },
+                "mode": "live",
+                "grant_id": "grant_rehearsal_e77fad"
+              }
+            ],
+            "next_after_seq": 5,
+            "has_more": false,
+            "total": 5
+          },
+          "error": null,
+          "trace_id": "mcp_43973b168f93"
+        },
+        "isError": false
+      },
+      "expect": "ok",
+      "error_code": null,
+      "elapsed_ms": 5
+    },
+    {
+      "name": "reconnect_trace_catch_up_3",
+      "request": {
+        "tool": "get_run_trace",
+        "arguments": {
+          "session_id": "run_3fdb1f1cc2e3",
+          "after_seq": 5,
+          "limit": 3
+        }
+      },
+      "response": {
+        "structuredContent": {
+          "ok": true,
+          "data": {
+            "schema_version": 1,
+            "session_id": "run_3fdb1f1cc2e3",
+            "session": {
+              "status": "running",
+              "workflow_id": "wf_calculator_12_plus_34",
+              "instrument_id": "通用-演示环境-Windows计算器-01",
+              "mode": "live"
+            },
+            "records": [
+              {
+                "seq": 5,
+                "timestamp": "2026-11-30T07:48:20.000479Z",
+                "session_id": "run_3fdb1f1cc2e3",
+                "workflow_id": "wf_calculator_12_plus_34",
+                "step_id": "press_equals",
+                "view_id": "main",
+                "anchor_id": "operator_equals",
+                "action": {
+                  "type": "click"
+                },
+                "wait_strategy": {
+                  "type": "fixed_wait",
+                  "wait_seconds": 0.5
+                },
+                "match_mode": "none",
+                "attempts": 1,
+                "elapsed_seconds": 0.5000658454373479,
+                "status": "success",
+                "provider_mode": "real",
+                "revisions": {
+                  "anchors": "sha256:ccdab742ded9a49c857cfe0f9b923197bbf16a65f125b23233b1495ea02238b6",
+                  "workflow": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e"
+                },
+                "mode": "live",
+                "grant_id": "grant_rehearsal_e77fad"
+              }
+            ],
+            "next_after_seq": 6,
+            "has_more": false,
+            "total": 6
+          },
+          "error": null,
+          "trace_id": "mcp_4c20a340f796"
+        },
+        "isError": false
+      },
+      "expect": "ok",
+      "error_code": null,
+      "elapsed_ms": 5
+    },
+    {
+      "name": "reconnect_trace_catch_up_4",
+      "request": {
+        "tool": "get_run_trace",
+        "arguments": {
+          "session_id": "run_3fdb1f1cc2e3",
+          "after_seq": 6,
+          "limit": 3
+        }
+      },
+      "response": {
+        "structuredContent": {
+          "ok": true,
+          "data": {
+            "schema_version": 1,
+            "session_id": "run_3fdb1f1cc2e3",
+            "session": {
+              "status": "running",
+              "workflow_id": "wf_calculator_12_plus_34",
+              "instrument_id": "通用-演示环境-Windows计算器-01",
+              "mode": "live"
+            },
+            "records": [],
+            "next_after_seq": 6,
+            "has_more": false,
+            "total": 6
+          },
+          "error": null,
+          "trace_id": "mcp_ff1a848546d7"
+        },
+        "isError": false
+      },
+      "expect": "ok",
+      "error_code": null,
+      "elapsed_ms": 5
+    },
+    {
+      "name": "reconnect_trace_catch_up_5",
+      "request": {
+        "tool": "get_run_trace",
+        "arguments": {
+          "session_id": "run_3fdb1f1cc2e3",
+          "after_seq": 6,
+          "limit": 3
+        }
+      },
+      "response": {
+        "structuredContent": {
+          "ok": true,
+          "data": {
+            "schema_version": 1,
+            "session_id": "run_3fdb1f1cc2e3",
+            "session": {
+              "status": "completed",
+              "workflow_id": "wf_calculator_12_plus_34",
+              "instrument_id": "通用-演示环境-Windows计算器-01",
+              "mode": "live"
+            },
+            "records": [
+              {
+                "seq": 6,
+                "timestamp": "2026-11-30T07:48:21.001018Z",
+                "session_id": "run_3fdb1f1cc2e3",
+                "workflow_id": "wf_calculator_12_plus_34",
+                "step_id": "observe_result",
+                "view_id": "main",
+                "anchor_id": "display",
+                "action": {
+                  "type": "ocr"
+                },
+                "wait_strategy": {
+                  "type": "ocr_poll",
+                  "wait_seconds": 1.0,
+                  "timeout_seconds": 5.0,
+                  "poll_interval_seconds": 0.5
+                },
+                "expected_text": "46",
+                "actual_text": "46",
+                "match_mode": "contains",
+                "confidence": 0.95,
+                "matched": true,
+                "attempts": 1,
+                "elapsed_seconds": 1.0001862850040197,
+                "screenshot_path": "/tmp/sa-mcp-rehearsal-lppmjm6u/runs/run_3fdb1f1cc2e3/screenshots/observe_result_observe.png",
+                "status": "success",
+                "provider_mode": "real",
+                "revisions": {
+                  "anchors": "sha256:ccdab742ded9a49c857cfe0f9b923197bbf16a65f125b23233b1495ea02238b6",
+                  "workflow": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e"
+                },
+                "mode": "live",
+                "grant_id": "grant_rehearsal_e77fad"
+              }
+            ],
+            "next_after_seq": 7,
+            "has_more": false,
+            "total": 7
+          },
+          "error": null,
+          "trace_id": "mcp_579eec0d9fcc"
+        },
+        "isError": false
+      },
+      "expect": "ok",
+      "error_code": null,
+      "elapsed_ms": 6
+    },
+    {
+      "name": "get_evidence_bundle",
+      "request": {
+        "tool": "get_evidence_bundle",
+        "arguments": {
+          "session_id": "run_3fdb1f1cc2e3"
+        }
+      },
+      "response": {
+        "structuredContent": {
+          "ok": true,
+          "data": {
+            "schema_version": 1,
+            "session_id": "run_3fdb1f1cc2e3",
+            "bundle_hash": "sha256:ee125c41ffe8ab98caa0f5fbb5b8180ed72d6bdbb283f22c6d163ff6f53c8786",
+            "path": "/tmp/sa-mcp-rehearsal-lppmjm6u/bundles/ee125c41ffe8ab98caa0f5fbb5b8180ed72d6bdbb283f22c6d163ff6f53c8786",
+            "file_count": 2,
+            "total_bytes": 4544,
+            "manifest": {
+              "schema_version": 1,
+              "bundle_hash": "sha256:ee125c41ffe8ab98caa0f5fbb5b8180ed72d6bdbb283f22c6d163ff6f53c8786",
+              "session_id": "run_3fdb1f1cc2e3",
+              "created_at": "2026-11-30T07:48:21.087961+00:00",
+              "mode": "live",
+              "revisions": {
+                "anchors": "sha256:ccdab742ded9a49c857cfe0f9b923197bbf16a65f125b23233b1495ea02238b6",
+                "workflow": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e"
+              },
+              "trace": {
+                "path": "trace.jsonl",
+                "records": 7,
+                "sha256": "a5b320e94bde5bdd8913616ab6fb3c64beb906405997c354cb85c238f1cd06fe",
+                "bytes": 4514
+              },
+              "files": [
+                {
+                  "path": "trace.jsonl",
+                  "kind": "trace",
+                  "sha256": "a5b320e94bde5bdd8913616ab6fb3c64beb906405997c354cb85c238f1cd06fe",
+                  "bytes": 4514
+                },
+                {
+                  "path": "screenshots/observe_result_observe.png",
+                  "kind": "screenshot",
+                  "sha256": "761cdcadc79145d31d9f45faa3ec20a7ad1c2a148e1f064b2a10f04a6309181a",
+                  "bytes": 30
+                }
+              ],
+              "stats": {
+                "file_count": 2,
+                "total_bytes": 4544
+              }
+            }
+          },
+          "error": null,
+          "trace_id": "mcp_32d009e06e6a"
+        },
+        "isError": false
+      },
+      "expect": "ok",
+      "error_code": null,
+      "elapsed_ms": 6
+    },
+    {
+      "name": "get_run_trace_unknown_session",
+      "request": {
+        "tool": "get_run_trace",
+        "arguments": {
+          "session_id": "run_does_not_exist"
+        }
+      },
+      "response": {
+        "structuredContent": {
+          "ok": false,
+          "data": null,
+          "error": {
+            "code": "NOT_FOUND",
+            "message": "session 'run_does_not_exist' has no trace",
+            "details": {
+              "session_id": "run_does_not_exist"
+            }
+          },
+          "trace_id": "mcp_81923df39309"
+        },
+        "isError": false
+      },
+      "expect": "error NOT_FOUND",
+      "error_code": "NOT_FOUND",
+      "elapsed_ms": 5
+    },
+    {
+      "name": "cancel_unknown_run",
+      "request": {
+        "tool": "cancel_run",
+        "arguments": {
+          "run_id": "run_does_not_exist"
+        }
+      },
+      "response": {
+        "structuredContent": {
+          "ok": false,
+          "data": null,
+          "error": {
+            "code": "NOT_FOUND",
+            "message": "run 'run_does_not_exist' is unknown",
+            "details": {
+              "run_id": "run_does_not_exist"
+            }
+          },
+          "trace_id": "mcp_3a3a6dfdde50"
+        },
+        "isError": false
+      },
+      "expect": "error NOT_FOUND",
+      "error_code": "NOT_FOUND",
+      "elapsed_ms": 4
+    },
+    {
+      "name": "missing_required_argument",
+      "request": {
+        "tool": "get_run_trace",
+        "arguments": {}
+      },
+      "response": {
+        "structuredContent": null,
+        "isError": true
+      },
+      "expect": "isError",
+      "error_code": "MCP_IS_ERROR",
+      "elapsed_ms": 1
+    },
+    {
+      "name": "prepare_run_for_cancel",
+      "request": {
+        "tool": "prepare_run",
+        "arguments": {
+          "grant": {
+            "grant_id": "grant_rehearsal_7c8d19",
+            "subject": "user:rehearsal",
+            "instrument_id": "通用-演示环境-Windows计算器-01",
+            "workflow_revision": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e",
+            "parameters": {},
+            "scope": [
+              "execute"
+            ],
+            "issued_at": "2026-11-30T07:48:21.104582Z",
+            "expires_at": "2026-11-30T08:48:21.104582Z",
+            "approver": "user:rehearsal-approver",
+            "signature": "HS256:eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJncmFudF9pZCI6ImdyYW50X3JlaGVhcnNhbF83YzhkMTkiLCJzdWJqZWN0IjoidXNlcjpyZWhlYXJzYWwiLCJpbnN0cnVtZW50X2lkIjoiXHU5MDFhXHU3NTI4LVx1NmYxNFx1NzkzYVx1NzNhZlx1NTg4My1XaW5kb3dzXHU4YmExXHU3Yjk3XHU1NjY4LTAxIiwid29ya2Zsb3dfcmV2aXNpb24iOiJzaGEyNTY6ZTQwMTY0NmNkNzJiZTBiYWJjYzIyN2I1YTUxMDNiNzdjZjIwZGE3Y2RiN2UzMDRmZGVmMTliMjk3NWI2M2E3ZSIsInBhcmFtZXRlcnMiOnt9LCJzY29wZSI6WyJleGVjdXRlIl0sImFwcHJvdmVyIjoidXNlcjpyZWhlYXJzYWwtYXBwcm92ZXIiLCJpYXQiOjE3OTYwMjQ5MDEsImV4cCI6MTc5NjAyODUwMX0.-FqPLe2xPONLGmmJxmWk5ISAZ0DL7tsdWP3W01Yc0WI"
+          },
+          "workflow": {
+            "metadata": {
+              "workflow_id": "wf_calculator_12_plus_34",
+              "anchor_profile": "通用-演示环境-Windows计算器-01",
+              "author": "smartaccess",
+              "lifecycle_state": "Standardized",
+              "experiment_type": "ui_automation_smoke"
+            },
+            "steps": [
+              {
+                "id": "input_12",
+                "anchor_id": "digit_1",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "input_12_digit_2",
+                "anchor_id": "digit_2",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "press_add",
+                "anchor_id": "operator_add",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "input_34",
+                "anchor_id": "digit_3",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "input_34_digit_4",
+                "anchor_id": "digit_4",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "press_equals",
+                "anchor_id": "operator_equals",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.5,
+                "requires_confirmation": false
+              },
+              {
+                "id": "observe_result",
+                "anchor_id": "display",
+                "view_id": "main",
+                "action": "ocr",
+                "input_mode": "free",
+                "expected_text": "46",
+                "expected_candidates": [],
+                "match_mode": "contains",
+                "timeout_seconds": 5.0,
+                "poll_interval_seconds": 0.5,
+                "wait_seconds": 1.0,
+                "requires_confirmation": false
+              }
+            ],
+            "roi_bindings": {},
+            "outputs": [],
+            "retry_policy": {
+              "max_attempts": 1
+            },
+            "preconditions": [],
+            "migration_errors": []
+          }
+        }
+      },
+      "response": {
+        "structuredContent": {
+          "ok": true,
+          "data": {
+            "schema_version": 1,
+            "run_id": "run_8dd703ad0385",
+            "instrument_id": "通用-演示环境-Windows计算器-01",
+            "workflow_id": "wf_calculator_12_plus_34",
+            "mode": "live",
+            "grant_id": "grant_rehearsal_7c8d19",
+            "subject": "user:rehearsal",
+            "approver": "user:rehearsal-approver",
+            "experiment_id": null,
+            "workflow_revision": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e",
+            "anchors_revision": "sha256:ccdab742ded9a49c857cfe0f9b923197bbf16a65f125b23233b1495ea02238b6",
+            "capability_revision": "sha256:a6566ecd0575cfdaeaba38b5012262e680b1ffc0ec762a99237cdba91bf9d306",
+            "parameters": {},
+            "precheck": {
+              "window": {
+                "present": true,
+                "title": "Calculator",
+                "width": 1280,
+                "height": 860
+              },
+              "anchors": {
+                "checked": 6,
+                "resolvable": 6,
+                "unresolvable": []
+              }
+            },
+            "prepared_at": "2026-11-30T07:48:21.106088+00:00",
+            "expires_at": "2026-11-30T08:48:21.104582+00:00"
+          },
+          "error": null,
+          "trace_id": "mcp_2d876c85bb82"
+        },
+        "isError": false
+      },
+      "expect": "ok",
+      "error_code": null,
+      "elapsed_ms": 5
+    },
+    {
+      "name": "cancel_prepared_run",
+      "request": {
+        "tool": "cancel_run",
+        "arguments": {
+          "run_id": "run_8dd703ad0385"
+        }
+      },
+      "response": {
+        "structuredContent": {
+          "ok": true,
+          "data": {
+            "schema_version": 1,
+            "run_id": "run_8dd703ad0385",
+            "session_id": null,
+            "cancel_requested": true,
+            "note": "run was prepared but never executed; preparation discarded"
+          },
+          "error": null,
+          "trace_id": "mcp_b3acfbdfdee5"
+        },
+        "isError": false
+      },
+      "expect": "ok",
+      "error_code": null,
+      "elapsed_ms": 4
+    },
+    {
+      "name": "execute_cancelled_prepared_run",
+      "request": {
+        "tool": "execute_approved_workflow",
+        "arguments": {
+          "run_id": "run_8dd703ad0385"
+        }
+      },
+      "response": {
+        "structuredContent": {
+          "ok": false,
+          "data": null,
+          "error": {
+            "code": "NOT_FOUND",
+            "message": "run 'run_8dd703ad0385' was not prepared or has expired",
+            "details": {
+              "run_id": "run_8dd703ad0385"
+            }
+          },
+          "trace_id": "mcp_24bddd8a5373"
+        },
+        "isError": false
+      },
+      "expect": "error NOT_FOUND",
+      "error_code": "NOT_FOUND",
+      "elapsed_ms": 5
+    },
+    {
+      "name": "prepare_run_for_cancel_while_running",
+      "request": {
+        "tool": "prepare_run",
+        "arguments": {
+          "grant": {
+            "grant_id": "grant_rehearsal_d3a01b",
+            "subject": "user:rehearsal",
+            "instrument_id": "通用-演示环境-Windows计算器-01",
+            "workflow_revision": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e",
+            "parameters": {},
+            "scope": [
+              "execute"
+            ],
+            "issued_at": "2026-11-30T07:48:21.120317Z",
+            "expires_at": "2026-11-30T08:48:21.120317Z",
+            "approver": "user:rehearsal-approver",
+            "signature": "HS256:eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJncmFudF9pZCI6ImdyYW50X3JlaGVhcnNhbF9kM2EwMWIiLCJzdWJqZWN0IjoidXNlcjpyZWhlYXJzYWwiLCJpbnN0cnVtZW50X2lkIjoiXHU5MDFhXHU3NTI4LVx1NmYxNFx1NzkzYVx1NzNhZlx1NTg4My1XaW5kb3dzXHU4YmExXHU3Yjk3XHU1NjY4LTAxIiwid29ya2Zsb3dfcmV2aXNpb24iOiJzaGEyNTY6ZTQwMTY0NmNkNzJiZTBiYWJjYzIyN2I1YTUxMDNiNzdjZjIwZGE3Y2RiN2UzMDRmZGVmMTliMjk3NWI2M2E3ZSIsInBhcmFtZXRlcnMiOnt9LCJzY29wZSI6WyJleGVjdXRlIl0sImFwcHJvdmVyIjoidXNlcjpyZWhlYXJzYWwtYXBwcm92ZXIiLCJpYXQiOjE3OTYwMjQ5MDEsImV4cCI6MTc5NjAyODUwMX0.SbSUZbp46etpVTezSI6pvcYU7F7kRPzz5SiilnCNUVU"
+          },
+          "workflow": {
+            "metadata": {
+              "workflow_id": "wf_calculator_12_plus_34",
+              "anchor_profile": "通用-演示环境-Windows计算器-01",
+              "author": "smartaccess",
+              "lifecycle_state": "Standardized",
+              "experiment_type": "ui_automation_smoke"
+            },
+            "steps": [
+              {
+                "id": "input_12",
+                "anchor_id": "digit_1",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "input_12_digit_2",
+                "anchor_id": "digit_2",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "press_add",
+                "anchor_id": "operator_add",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "input_34",
+                "anchor_id": "digit_3",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "input_34_digit_4",
+                "anchor_id": "digit_4",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "press_equals",
+                "anchor_id": "operator_equals",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.5,
+                "requires_confirmation": false
+              },
+              {
+                "id": "observe_result",
+                "anchor_id": "display",
+                "view_id": "main",
+                "action": "ocr",
+                "input_mode": "free",
+                "expected_text": "46",
+                "expected_candidates": [],
+                "match_mode": "contains",
+                "timeout_seconds": 5.0,
+                "poll_interval_seconds": 0.5,
+                "wait_seconds": 1.0,
+                "requires_confirmation": false
+              }
+            ],
+            "roi_bindings": {},
+            "outputs": [],
+            "retry_policy": {
+              "max_attempts": 1
+            },
+            "preconditions": [],
+            "migration_errors": []
+          }
+        }
+      },
+      "response": {
+        "structuredContent": {
+          "ok": true,
+          "data": {
+            "schema_version": 1,
+            "run_id": "run_eba2ad8e8235",
+            "instrument_id": "通用-演示环境-Windows计算器-01",
+            "workflow_id": "wf_calculator_12_plus_34",
+            "mode": "live",
+            "grant_id": "grant_rehearsal_d3a01b",
+            "subject": "user:rehearsal",
+            "approver": "user:rehearsal-approver",
+            "experiment_id": null,
+            "workflow_revision": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e",
+            "anchors_revision": "sha256:ccdab742ded9a49c857cfe0f9b923197bbf16a65f125b23233b1495ea02238b6",
+            "capability_revision": "sha256:a6566ecd0575cfdaeaba38b5012262e680b1ffc0ec762a99237cdba91bf9d306",
+            "parameters": {},
+            "precheck": {
+              "window": {
+                "present": true,
+                "title": "Calculator",
+                "width": 1280,
+                "height": 860
+              },
+              "anchors": {
+                "checked": 6,
+                "resolvable": 6,
+                "unresolvable": []
+              }
+            },
+            "prepared_at": "2026-11-30T07:48:21.121780+00:00",
+            "expires_at": "2026-11-30T08:48:21.120317+00:00"
+          },
+          "error": null,
+          "trace_id": "mcp_11620a741521"
+        },
+        "isError": false
+      },
+      "expect": "ok",
+      "error_code": null,
+      "elapsed_ms": 5
+    },
+    {
+      "name": "execute_then_cancel",
+      "request": {
+        "tool": "execute_approved_workflow",
+        "arguments": {
+          "run_id": "run_eba2ad8e8235"
+        }
+      },
+      "response": {
+        "structuredContent": {
+          "ok": true,
+          "data": {
+            "schema_version": 1,
+            "run_id": "run_eba2ad8e8235",
+            "session_id": "run_ff9a9864cbe6",
+            "instrument_id": "通用-演示环境-Windows计算器-01",
+            "workflow_id": "wf_calculator_12_plus_34",
+            "mode": "live",
+            "grant_id": "grant_rehearsal_d3a01b",
+            "status": "created"
+          },
+          "error": null,
+          "trace_id": "mcp_cc47e74d6a3c"
+        },
+        "isError": false
+      },
+      "expect": "ok",
+      "error_code": null,
+      "elapsed_ms": 5
+    },
+    {
+      "name": "cancel_running_run",
+      "request": {
+        "tool": "cancel_run",
+        "arguments": {
+          "run_id": "run_eba2ad8e8235"
+        }
+      },
+      "response": {
+        "structuredContent": {
+          "ok": true,
+          "data": {
+            "schema_version": 1,
+            "run_id": "run_eba2ad8e8235",
+            "session_id": "run_ff9a9864cbe6",
+            "cancel_requested": true
+          },
+          "error": null,
+          "trace_id": "mcp_eddd7057d38f"
+        },
+        "isError": false
+      },
+      "expect": "ok",
+      "error_code": null,
+      "elapsed_ms": 5
+    },
+    {
+      "name": "cancel_trace_catch_up_1",
+      "request": {
+        "tool": "get_run_trace",
+        "arguments": {
+          "session_id": "run_ff9a9864cbe6",
+          "after_seq": 0,
+          "limit": 3
+        }
+      },
+      "response": {
+        "structuredContent": {
+          "ok": true,
+          "data": {
+            "schema_version": 1,
+            "session_id": "run_ff9a9864cbe6",
+            "session": {
+              "status": "stopping",
+              "workflow_id": "wf_calculator_12_plus_34",
+              "instrument_id": "通用-演示环境-Windows计算器-01",
+              "mode": "live"
+            },
+            "records": [],
+            "next_after_seq": 0,
+            "has_more": false,
+            "total": 0
+          },
+          "error": null,
+          "trace_id": "mcp_a7f6899d8bfd"
+        },
+        "isError": false
+      },
+      "expect": "ok",
+      "error_code": null,
+      "elapsed_ms": 5
+    },
+    {
+      "name": "cancel_trace_catch_up_2",
+      "request": {
+        "tool": "get_run_trace",
+        "arguments": {
+          "session_id": "run_ff9a9864cbe6",
+          "after_seq": 0,
+          "limit": 3
+        }
+      },
+      "response": {
+        "structuredContent": {
+          "ok": true,
+          "data": {
+            "schema_version": 1,
+            "session_id": "run_ff9a9864cbe6",
+            "session": {
+              "status": "stopping",
+              "workflow_id": "wf_calculator_12_plus_34",
+              "instrument_id": "通用-演示环境-Windows计算器-01",
+              "mode": "live"
+            },
+            "records": [],
+            "next_after_seq": 0,
+            "has_more": false,
+            "total": 0
+          },
+          "error": null,
+          "trace_id": "mcp_0b5326f8d1b8"
+        },
+        "isError": false
+      },
+      "expect": "ok",
+      "error_code": null,
+      "elapsed_ms": 5
+    },
+    {
+      "name": "cancel_trace_catch_up_3",
+      "request": {
+        "tool": "get_run_trace",
+        "arguments": {
+          "session_id": "run_ff9a9864cbe6",
+          "after_seq": 0,
+          "limit": 3
+        }
+      },
+      "response": {
+        "structuredContent": {
+          "ok": true,
+          "data": {
+            "schema_version": 1,
+            "session_id": "run_ff9a9864cbe6",
+            "session": {
+              "status": "cancelled",
+              "workflow_id": "wf_calculator_12_plus_34",
+              "instrument_id": "通用-演示环境-Windows计算器-01",
+              "mode": "live"
+            },
+            "records": [],
+            "next_after_seq": 0,
+            "has_more": false,
+            "total": 0
+          },
+          "error": null,
+          "trace_id": "mcp_e41447225741"
+        },
+        "isError": false
+      },
+      "expect": "ok",
+      "error_code": null,
+      "elapsed_ms": 10
+    },
+    {
+      "name": "validate_workflow_draft_capability",
+      "request": {
+        "tool": "validate_workflow",
+        "arguments": {
+          "workflow": {
+            "metadata": {
+              "workflow_id": "wf_calculator_12_plus_34",
+              "anchor_profile": "通用-演示环境-Windows计算器-01",
+              "author": "smartaccess",
+              "lifecycle_state": "Standardized",
+              "experiment_type": "ui_automation_smoke"
+            },
+            "steps": [
+              {
+                "id": "input_12",
+                "anchor_id": "digit_1",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "input_12_digit_2",
+                "anchor_id": "digit_2",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "press_add",
+                "anchor_id": "operator_add",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "input_34",
+                "anchor_id": "digit_3",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "input_34_digit_4",
+                "anchor_id": "digit_4",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "press_equals",
+                "anchor_id": "operator_equals",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.5,
+                "requires_confirmation": false
+              },
+              {
+                "id": "observe_result",
+                "anchor_id": "display",
+                "view_id": "main",
+                "action": "ocr",
+                "input_mode": "free",
+                "expected_text": "46",
+                "expected_candidates": [],
+                "match_mode": "contains",
+                "timeout_seconds": 5.0,
+                "poll_interval_seconds": 0.5,
+                "wait_seconds": 1.0,
+                "requires_confirmation": false
+              }
+            ],
+            "roi_bindings": {},
+            "outputs": [],
+            "retry_policy": {
+              "max_attempts": 1
+            },
+            "preconditions": [],
+            "migration_errors": []
+          },
+          "instrument_id": "通用-演示环境-Windows计算器-01"
+        }
+      },
+      "response": {
+        "structuredContent": {
+          "ok": true,
+          "data": {
+            "schema_version": 1,
+            "ok": true,
+            "issues": [],
+            "warnings": [
+              "instrument capability is 'draft': prepare_run will refuse until it is activated"
+            ],
+            "instrument_id": "通用-演示环境-Windows计算器-01",
+            "workflow_id": "wf_calculator_12_plus_34",
+            "step_count": 7,
+            "workflow_revision": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e",
+            "anchors_revision": "sha256:ccdab742ded9a49c857cfe0f9b923197bbf16a65f125b23233b1495ea02238b6",
+            "capability_revision": "sha256:ac7147691b125330900507a5f1211926f8e668e0f50f92802ceadfebe8fc7bd3",
+            "capability_lifecycle": "draft",
+            "runtime_inputs": []
+          },
+          "error": null,
+          "trace_id": "mcp_567bd7d708c8"
+        },
+        "isError": false
+      },
+      "expect": "ok",
+      "error_code": null,
+      "elapsed_ms": 7
+    },
+    {
+      "name": "prepare_run_draft_refused",
+      "request": {
+        "tool": "prepare_run",
+        "arguments": {
+          "grant": {
+            "grant_id": "grant_rehearsal_a093fb",
+            "subject": "user:rehearsal",
+            "instrument_id": "通用-演示环境-Windows计算器-01",
+            "workflow_revision": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e",
+            "parameters": {},
+            "scope": [
+              "execute"
+            ],
+            "issued_at": "2026-11-30T07:48:22.168382Z",
+            "expires_at": "2026-11-30T08:48:22.168382Z",
+            "approver": "user:rehearsal-approver",
+            "signature": "HS256:eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJncmFudF9pZCI6ImdyYW50X3JlaGVhcnNhbF9hMDkzZmIiLCJzdWJqZWN0IjoidXNlcjpyZWhlYXJzYWwiLCJpbnN0cnVtZW50X2lkIjoiXHU5MDFhXHU3NTI4LVx1NmYxNFx1NzkzYVx1NzNhZlx1NTg4My1XaW5kb3dzXHU4YmExXHU3Yjk3XHU1NjY4LTAxIiwid29ya2Zsb3dfcmV2aXNpb24iOiJzaGEyNTY6ZTQwMTY0NmNkNzJiZTBiYWJjYzIyN2I1YTUxMDNiNzdjZjIwZGE3Y2RiN2UzMDRmZGVmMTliMjk3NWI2M2E3ZSIsInBhcmFtZXRlcnMiOnt9LCJzY29wZSI6WyJleGVjdXRlIl0sImFwcHJvdmVyIjoidXNlcjpyZWhlYXJzYWwtYXBwcm92ZXIiLCJpYXQiOjE3OTYwMjQ5MDIsImV4cCI6MTc5NjAyODUwMn0.0WbA3jIO4TVjvNgmnyK2bW1DzzK_fmb-b5gv4cheJqI"
+          },
+          "workflow": {
+            "metadata": {
+              "workflow_id": "wf_calculator_12_plus_34",
+              "anchor_profile": "通用-演示环境-Windows计算器-01",
+              "author": "smartaccess",
+              "lifecycle_state": "Standardized",
+              "experiment_type": "ui_automation_smoke"
+            },
+            "steps": [
+              {
+                "id": "input_12",
+                "anchor_id": "digit_1",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "input_12_digit_2",
+                "anchor_id": "digit_2",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "press_add",
+                "anchor_id": "operator_add",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "input_34",
+                "anchor_id": "digit_3",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "input_34_digit_4",
+                "anchor_id": "digit_4",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "press_equals",
+                "anchor_id": "operator_equals",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.5,
+                "requires_confirmation": false
+              },
+              {
+                "id": "observe_result",
+                "anchor_id": "display",
+                "view_id": "main",
+                "action": "ocr",
+                "input_mode": "free",
+                "expected_text": "46",
+                "expected_candidates": [],
+                "match_mode": "contains",
+                "timeout_seconds": 5.0,
+                "poll_interval_seconds": 0.5,
+                "wait_seconds": 1.0,
+                "requires_confirmation": false
+              }
+            ],
+            "roi_bindings": {},
+            "outputs": [],
+            "retry_policy": {
+              "max_attempts": 1
+            },
+            "preconditions": [],
+            "migration_errors": []
+          }
+        }
+      },
+      "response": {
+        "structuredContent": {
+          "ok": false,
+          "data": null,
+          "error": {
+            "code": "PRECONDITION_FAILED",
+            "message": "instrument capability is 'draft', not 'active'; drafts from the capability interview must be reviewed and activated before execution",
+            "details": {
+              "instrument_id": "通用-演示环境-Windows计算器-01",
+              "capability_lifecycle": "draft",
+              "capability_revision": "sha256:ac7147691b125330900507a5f1211926f8e668e0f50f92802ceadfebe8fc7bd3"
+            }
+          },
+          "trace_id": "mcp_0ae8e93c1517"
+        },
+        "isError": false
+      },
+      "expect": "error PRECONDITION_FAILED",
+      "error_code": "PRECONDITION_FAILED",
+      "elapsed_ms": 6
+    },
+    {
+      "name": "prepare_run_after_activation",
+      "request": {
+        "tool": "prepare_run",
+        "arguments": {
+          "grant": {
+            "grant_id": "grant_rehearsal_e38fad",
+            "subject": "user:rehearsal",
+            "instrument_id": "通用-演示环境-Windows计算器-01",
+            "workflow_revision": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e",
+            "parameters": {},
+            "scope": [
+              "execute"
+            ],
+            "issued_at": "2026-11-30T07:48:22.176781Z",
+            "expires_at": "2026-11-30T08:48:22.176781Z",
+            "approver": "user:rehearsal-approver",
+            "signature": "HS256:eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJncmFudF9pZCI6ImdyYW50X3JlaGVhcnNhbF9lMzhmYWQiLCJzdWJqZWN0IjoidXNlcjpyZWhlYXJzYWwiLCJpbnN0cnVtZW50X2lkIjoiXHU5MDFhXHU3NTI4LVx1NmYxNFx1NzkzYVx1NzNhZlx1NTg4My1XaW5kb3dzXHU4YmExXHU3Yjk3XHU1NjY4LTAxIiwid29ya2Zsb3dfcmV2aXNpb24iOiJzaGEyNTY6ZTQwMTY0NmNkNzJiZTBiYWJjYzIyN2I1YTUxMDNiNzdjZjIwZGE3Y2RiN2UzMDRmZGVmMTliMjk3NWI2M2E3ZSIsInBhcmFtZXRlcnMiOnt9LCJzY29wZSI6WyJleGVjdXRlIl0sImFwcHJvdmVyIjoidXNlcjpyZWhlYXJzYWwtYXBwcm92ZXIiLCJpYXQiOjE3OTYwMjQ5MDIsImV4cCI6MTc5NjAyODUwMn0.XGdImxQgnWtirG-XAKXdAKtGkrpehMlLQVcKWVO6V5s"
+          },
+          "workflow": {
+            "metadata": {
+              "workflow_id": "wf_calculator_12_plus_34",
+              "anchor_profile": "通用-演示环境-Windows计算器-01",
+              "author": "smartaccess",
+              "lifecycle_state": "Standardized",
+              "experiment_type": "ui_automation_smoke"
+            },
+            "steps": [
+              {
+                "id": "input_12",
+                "anchor_id": "digit_1",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "input_12_digit_2",
+                "anchor_id": "digit_2",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "press_add",
+                "anchor_id": "operator_add",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "input_34",
+                "anchor_id": "digit_3",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "input_34_digit_4",
+                "anchor_id": "digit_4",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.3,
+                "requires_confirmation": false
+              },
+              {
+                "id": "press_equals",
+                "anchor_id": "operator_equals",
+                "view_id": "main",
+                "action": "click",
+                "input_mode": "free",
+                "expected_candidates": [],
+                "match_mode": "none",
+                "wait_seconds": 0.5,
+                "requires_confirmation": false
+              },
+              {
+                "id": "observe_result",
+                "anchor_id": "display",
+                "view_id": "main",
+                "action": "ocr",
+                "input_mode": "free",
+                "expected_text": "46",
+                "expected_candidates": [],
+                "match_mode": "contains",
+                "timeout_seconds": 5.0,
+                "poll_interval_seconds": 0.5,
+                "wait_seconds": 1.0,
+                "requires_confirmation": false
+              }
+            ],
+            "roi_bindings": {},
+            "outputs": [],
+            "retry_policy": {
+              "max_attempts": 1
+            },
+            "preconditions": [],
+            "migration_errors": []
+          }
+        }
+      },
+      "response": {
+        "structuredContent": {
+          "ok": true,
+          "data": {
+            "schema_version": 1,
+            "run_id": "run_56d17c537113",
+            "instrument_id": "通用-演示环境-Windows计算器-01",
+            "workflow_id": "wf_calculator_12_plus_34",
+            "mode": "live",
+            "grant_id": "grant_rehearsal_e38fad",
+            "subject": "user:rehearsal",
+            "approver": "user:rehearsal-approver",
+            "experiment_id": null,
+            "workflow_revision": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e",
+            "anchors_revision": "sha256:ccdab742ded9a49c857cfe0f9b923197bbf16a65f125b23233b1495ea02238b6",
+            "capability_revision": "sha256:a6566ecd0575cfdaeaba38b5012262e680b1ffc0ec762a99237cdba91bf9d306",
+            "parameters": {},
+            "precheck": {
+              "window": {
+                "present": true,
+                "title": "Calculator",
+                "width": 1280,
+                "height": 860
+              },
+              "anchors": {
+                "checked": 6,
+                "resolvable": 6,
+                "unresolvable": []
+              }
+            },
+            "prepared_at": "2026-11-30T07:48:22.178501+00:00",
+            "expires_at": "2026-11-30T08:48:22.176781+00:00"
+          },
+          "error": null,
+          "trace_id": "mcp_9a4ebc6d4ece"
+        },
+        "isError": false
+      },
+      "expect": "ok",
+      "error_code": null,
+      "elapsed_ms": 6
+    },
+    {
+      "name": "cancel_after_activation",
+      "request": {
+        "tool": "cancel_run",
+        "arguments": {
+          "run_id": "run_56d17c537113"
+        }
+      },
+      "response": {
+        "structuredContent": {
+          "ok": true,
+          "data": {
+            "schema_version": 1,
+            "run_id": "run_56d17c537113",
+            "session_id": null,
+            "cancel_requested": true,
+            "note": "run was prepared but never executed; preparation discarded"
+          },
+          "error": null,
+          "trace_id": "mcp_eca9beb5b952"
+        },
+        "isError": false
+      },
+      "expect": "ok",
+      "error_code": null,
+      "elapsed_ms": 5
+    }
+  ],
+  "skipped": [],
+  "volatile_fields": [
+    "meta.recorded_at",
+    "steps[*].elapsed_ms",
+    "steps[*].response.structuredContent.trace_id",
+    "steps[*].request.arguments.grant.signature",
+    "steps[*].request.arguments.run_id",
+    "steps[*].response.structuredContent.data.run_id",
+    "steps[*].response.structuredContent.data.session_id",
+    "steps[*].response.structuredContent.data.records[*].timestamp",
+    "steps[*].response.structuredContent.data.bundle_hash"
+  ]
+}

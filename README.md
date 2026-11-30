@@ -391,6 +391,9 @@ smartaccess-eval baseline ai/harness/evals/cases/07-windows-calculator-ocr.yaml 
 
 # 开启 Unified MCP（默认关闭；token 写入 workspace/station/mcp_token）
 SMARTACCESS_MCP_ENABLED=true SMARTACCESS_GRANT_SECRET=<shared-secret> python run_desktop.py
+
+# MCP 全链路脚本化联调：内嵌 stub 站点录制 fixture；或加 --url 打真实桌面端
+smartaccess-mcp-rehearsal
 ```
 
 ## 当前默认假设
