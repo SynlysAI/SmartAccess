@@ -2,7 +2,7 @@
 
 - `scope`: SmartAccess 产品与架构基线阶段目标。
 - `source_of_truth`: `docs/PRD.zh-CN.md`
-- `last_reviewed`: 2026-06-19
+- `last_reviewed`: 2026-11-30
 - `related_contracts`: `anchors.yaml`, `workflow.yaml`, `run_trace.jsonl`, `eval_case.yaml`
 
 ## 阶段目标
@@ -51,6 +51,17 @@
 - `type` 步骤新增 `free` 自由输入和 `incrementing` 运行内递增输入；递增值在 run session 内从 `001` 开始，下一次运行重新计数。
 - `RunSession` 增加设备 ID、作者和工作流名称上下文；运行日志在开始与结束事件输出 START/END 边界。
 - trace 的 `action.value` 记录运行时真实输入值，原始 workflow 不被运行时回写修改。
+
+### VER6：站端智能 M0/M1——能力描述、Unified MCP、受控执行（2026-11-30）
+
+- SmartAccess 升级为「站端统一 MCP 能力平台」：SA 是唯一 MCP Server（`127.0.0.1:7010/mcp`，loopback，静态 Bearer token，默认关闭），ScienceDiscovery 是唯一 MCP Client；SA → SD 反向通知走 REST/webhook，不走 MCP。
+- `instrument_capability.yaml`（与 `anchors.yaml` 同目录）描述仪器动作（`kind + parameters`）、风险级、数据产物；加载过三道关（契约 / 引用闭合 / 自主集边界），R3 一律拒绝，`revision` 自动回填。
+- `execution_grant`（SpecLabOS 签发，`HS256:<jwt>`）按固定顺序验签：签名 → 有效期 → 设备 → revision → 参数 → 作用域；任一失败 `PERMISSION_DENIED` 且零部分执行。`SMARTACCESS_GRANT_SECRET` 未配置时所有执行被拒。
+- 14 个 MCP 工具分 instrument / workflow / data / evidence 四组，统一信封 `{ok, data|error, trace_id}`；工具面**没有坐标级操作**，最小执行单位是「已校验 + 持有 grant 的工作流」，两段式 `prepare_run` → `execute_approved_workflow`。
+- `RunContext{mode, experiment_id, grant_id, revisions}` 随会话写进每条 trace；`shadow_dry_run` 走完整编排但不产生真实输入；按仪器的进程内运行锁，UI 活跃会话与 MCP 互斥。
+- AI 能力访谈引擎（M1-8）：扫描 → 草稿 → 逐条确认 → `lifecycle: draft` 落盘 → 激活；安全夹紧硬编码，草稿不能 `prepare_run`。
+- M0 底座：trace 7 个可选审计字段、内容哈希 `compute_revision`、Evidence Bundle、7 类失败归因、`smartaccess-eval` CLI 与按设备分组的基线。
+- 待办：M1-8 确认向导 UI、M1-10 与 SD 联调、真机基线。
 
 ### MVP 阶段
 

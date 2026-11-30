@@ -1,5 +1,41 @@
 # SmartAccess 功能更新日志
 
+## 2026-11-30 v1.4.0 站端智能 M0 + M1：能力描述、Unified MCP、受控执行
+
+本版把 SmartAccess 从「仪器接入与执行工具」升级为「站端统一 MCP 能力平台」：ScienceDiscovery 通过 MCP 发现设备、理解能力、校验并准备工作流、凭 SpecLabOS 签发的 `execution_grant` 受控执行，再取回 trace 与证据包。工具面**没有任何坐标级操作**。
+
+### M0 可测量底座
+
+- `run_trace.jsonl` 新增可选字段 `case_id` / `experiment_id` / `revisions{anchors,workflow,parser}` / `failure_class` / `evidence_bundle` / `mode` / `grant_id`；`anchors.yaml` 新增 `grounding` / `validation` / `risk_class`；`workflow.yaml` metadata 新增 `revision` / `experiment_id` / `failure_policy`。旧文件全部兼容。
+- 内容哈希 `compute_revision()`：按规范化语义内容计算 `sha256:`，键序/注释不影响，证据字段不参与。
+- Evidence Bundle：内容寻址打包、严格校验（清单外文件、摘要不符均失败）。
+- 失败归因器：7 类 + `unknown`，带置信度与证据，已接入真实运行的 trace。
+- `smartaccess-eval` CLI（`list` / `run` / `baseline`，`--json`，退出码 0/1/2）；7 个 eval case 全部可离线真跑；基线按设备分组、`stable = pass_rate 1.0 且 CV≤5%`。
+- 修复两次重构遗留的 28 个失败测试：OCR 期望迁移为独立 `ocr` 步骤、旧锚点形状兼容、门面 API 改名；补齐文档里写了但未实现的 `observe_region` 校验；OCR 现在读 `observe_region` 而不是一直读 `action_region`。
+
+### M1 能力与 MCP
+
+- **`instrument_capability.yaml` 契约与加载器**：动作（`kind` + `parameters`）、风险级、前置/后置、数据产物、排除动作；三道关校验（契约形状 / 引用闭合 / 自主集边界，R3 一律拒绝）；`revision` 自动回填；工作流对照能力校验（未暴露动作、R3、`requires_confirmation` 对齐、参数范围）。样例：计算器、串口调试助手。
+- **`execution_grant` 验签**：`HS256:<jwt>`，顺序固定「签名 → 有效期 → 设备 → revision → 参数 → 作用域」，任一失败 `PERMISSION_DENIED` 且零部分执行；支持 `"<step_id>.<name>"` 限定参数键。
+- **Unified MCP Server**（`station/mcp_server.py`）：FastMCP + Streamable-HTTP，`127.0.0.1:7010/mcp`（仅 loopback），静态 Bearer token（`workspace/station/mcp_token`，0600），`/healthz` 免鉴权；`SMARTACCESS_MCP_ENABLED` 默认关闭，关闭时零开销；未安装 `smartaccess[mcp]` 时仅告警。
+- **14 个工具**（`station/mcp_tools.py`）：instrument 5 / workflow 4 / data 2 / evidence 3，统一信封 `{ok, data|error, trace_id}` 与 8 个错误码；`prepare_run` 两段式（验签 + 校验 + 参数绑定 + 预检，不碰仪器），`execute_approved_workflow` 复核 grant 有效期 / revision / 运行锁后真跑；`get_run_trace` 游标补齐；`submit_proposal` 只入队不生效；`parse_data_asset` 在 M2 前固定 `UNAVAILABLE`。
+- **运行时**：`RunContext{mode, experiment_id, grant_id, revisions}` 随会话写入每条 trace；`shadow_dry_run` 走完整编排但**不产生任何真实输入**（跳过执行器与确认栅栏）；按仪器的进程内运行锁，UI 活跃会话与 MCP 互斥；`read_trace_records` 支持进程重启后从磁盘读回。
+- **AI 能力访谈引擎（M1-8）**：`station/capability_interview.py`——扫描已校准仪器（锚点表、整窗截图、每锚点裁剪、观测区 OCR、可选 UIA 控件提示）→ 多模态生成器产出草稿 → 归一化（未知锚点丢弃、R3 夹紧、风险级不低于锚点、R2 强制确认、参数形状修正、置信度与依据）→ 逐条 `接受 / 修改 / 拒绝 / 排除` → 落盘为 `lifecycle: draft` → `activate_capability` 转为 `active`。能力描述新增 `lifecycle` 字段（缺省 `active` 兼容旧文件），**草稿不能用于 `prepare_run`**（`PRECONDITION_FAILED`）。确认向导 UI 随 UI 里程碑接入；UIA 读取基于可选 `pywinauto`，未在真机验证。
+- 配置新增 `SMARTACCESS_MCP_ENABLED / HOST / PORT / TOKEN` 与 `SMARTACCESS_GRANT_SECRET`；依赖新增 `PyJWT`，可选依赖组 `mcp`（`mcp>=1.9`、`sse-starlette<3`、`uvicorn`）。
+- 文档：`docs/contracts/mcp-server.zh-CN.md`（SD 接入说明）、`interfaces.md` §14–§16、开发 PRD / 里程碑状态更新。
+
+### 验证
+
+- 全仓库 `pytest`：336 passed / 0 failed（含契约、编排、桌面 offscreen、MCP 协议真连、能力访谈引擎与 lifecycle 门禁）。
+- `smartaccess-eval run --all`：7/7 通过；离线基线 2 台设备各 5 次稳定。
+
+### 已知限制
+
+- M1-8 的确认向导 UI 未做（引擎已就绪）；M1-10 与 ScienceDiscovery 联调待排期。
+- 真机基线（20–30 case、3 种样品）待设备到位后补采。
+- 运行锁为进程内锁，不跨进程；`shadow_replay` 待 M3-7 影子执行器。
+- MCP 设置项目前只走环境变量 / `.env`，设置页开关随 UI 里程碑补。
+
 ## 2026-11-19 v1.2.2
 
 - 发现新版本时提供「自动更新」和「手动下载」两个选项。

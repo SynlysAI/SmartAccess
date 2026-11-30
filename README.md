@@ -55,6 +55,14 @@ SmartAccess 采用“AI 认知 + 工程落地”的双层结构化架构，不�
 - [近期实现更新 2026-06-11](docs/recent-updates-2026-06-11.md)
 - [仓库级 Agent 协作约束](ai/AGENT.md)
 
+### 站端智能（v2.0 规划）
+
+- [三仓库总体方案：SA × ScienceDiscovery × SpecLabOS](docs/architecture/ai-native-station-overview.zh-CN.md)
+- [站端智能产品 PRD](docs/PRD-station-intelligence.zh-CN.md)
+- [站端智能开发 PRD](docs/DEV-PRD-station-intelligence.zh-CN.md)
+- [分阶段里程碑与执行步骤](docs/roadmap/station-rsi-milestones.zh-CN.md)
+- [Unified MCP Server 接入说明（ScienceDiscovery → SmartAccess）](docs/contracts/mcp-server.zh-CN.md)
+
 ## 仓库结构
 
 ```text
@@ -72,7 +80,8 @@ SmartAccess 采用“AI 认知 + 工程落地”的双层结构化架构，不�
 │   │   └── ai-components.md
 │   └── contracts/
 │       ├── interfaces.md
-│       └── examples/        # anchors/workflow/platform/run_trace/eval 样例
+│       ├── mcp-server.zh-CN.md   # Unified MCP 接入说明（SD → SA）
+│       └── examples/        # anchors/capability/workflow/platform/run_trace/eval 样例
 ├── src/smartaccess/
 │   ├── bootstrap/           # 依赖注入与桌面启动
 │   ├── desktop/             # PyQt6 工作台
@@ -84,9 +93,11 @@ SmartAccess 采用“AI 认知 + 工程落地”的双层结构化架构，不�
 │   │   ├── adapters/        # Win32自动化/OCR/DeepSeek/SpecLabOS
 │   │   ├── application/     # 服务层（锚点/工作流/模板平台/运行/AI知识库）
 │   │   └── orchestration/   # 编排器/执行器/观测器/恢复引擎
+│   ├── station/             # 站端能力层：能力描述/grant 验签/MCP Server/工具面/证据包/运行锁
+│   ├── eval/                # 可执行评测与基线采集（smartaccess-eval）
 │   └── shared/
 │       ├── config/          # 应用配置
-│       ├── contracts/       # YAML契约模型（anchors/workflow/run_trace）
+│       ├── contracts/       # YAML契约模型（anchors/capability/workflow/run_trace/grant）
 │       └── events/          # 事件总线与运行时事件
 ├── tests/
 │   ├── contract/            # 契约样例验证
@@ -180,6 +191,9 @@ SmartAccess 采用“AI 认知 + 工程落地”的双层结构化架构，不�
 conda env create -f environment.yml
 conda activate smartaccess
 pip install -e ".[desktop,serve,dev]"
+
+# 需要 Unified MCP（ScienceDiscovery 接入）时
+pip install -e ".[desktop,serve,dev,mcp]"
 ```
 
 开发态配置从 `.env` 读取，可从示例复制：
@@ -368,6 +382,15 @@ python run_desktop.py
 
 # 启动 Edge API，向串口/流程执行主机发送 UDP 执行信号
 smartaccess-edge
+
+# 运行全部 eval case（离线，不依赖真机）
+smartaccess-eval run --all
+
+# 采集基线（按设备分组，输出到 workspace/rsi/baseline）
+smartaccess-eval baseline ai/harness/evals/cases/07-windows-calculator-ocr.yaml --repeat 5
+
+# 开启 Unified MCP（默认关闭；token 写入 workspace/station/mcp_token）
+SMARTACCESS_MCP_ENABLED=true SMARTACCESS_GRANT_SECRET=<shared-secret> python run_desktop.py
 ```
 
 ## 当前默认假设

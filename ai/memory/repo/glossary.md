@@ -2,7 +2,7 @@
 
 - `scope`: SmartAccess 仓库统一术语和模块命名。
 - `source_of_truth`: `docs/PRD.zh-CN.md`, `docs/architecture/system-overview.md`
-- `last_reviewed`: 2026-06-19
+- `last_reviewed`: 2026-11-30
 - `related_contracts`: `anchors.yaml`, `workflow.yaml`, `platform_adapter.yaml`, `run_trace.jsonl`, `eval_case.yaml`
 
 ## 术语
@@ -18,6 +18,11 @@
 - `run boundary`: 运行日志中的 START/END 边界，包含设备 ID、作者、工作流名称和 session。
 - `runtime harness`: 运行时装配约束。
 - `eval harness`: 回归评测约束。
+- `instrument capability`: `instrument_capability.yaml`，描述一台仪器「能做什么」——动作（`kind` + `parameters`）、风险级、前置/后置、数据产物；与 `anchors.yaml` 同目录，`instrument_id` 等于 `profile_id`。
+- `Unified MCP`: ScienceDiscovery 调用 SmartAccess 站端能力的唯一通道（Streamable-HTTP，loopback:7010，静态 Bearer token）。SA 是唯一 Server，SD 是唯一 Client；没有坐标级工具。
+- `execution_grant`: SpecLabOS 签发的短时执行凭据（`HS256:<jwt>`），SmartAccess 按「签名 → 有效期 → 设备 → revision → 参数 → 作用域」验签。
+- `prepare_run` / `execute_approved_workflow`: 两段式受控执行——先验签校验拿 `run_id`（不碰仪器），再复核后真跑拿 `session_id`。
+- `run context`: `RunContext{mode, experiment_id, grant_id, revisions}`，随会话写入每条 trace；`shadow_dry_run` 不产生真实输入。
 
 ## 命名要求
 

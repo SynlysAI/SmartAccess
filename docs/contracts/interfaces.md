@@ -24,6 +24,9 @@
 | `platform_adapter.yaml` | 定义平台接口、模板同步接口和字段映射 | 平台适配配置器 | platform client、template service、sync service | [platform_adapter.yaml](examples/platform_adapter.yaml) |
 | `run_trace.jsonl` | 定义步骤级事实运行轨迹 | run service、executor、observer | 执行页、审计、平台补传任务 | [run_trace.jsonl](examples/run_trace.jsonl) |
 | `eval_case.yaml` | 定义回归评测场景 | QA/自动化工程师 | eval harness | [eval_case.yaml](examples/eval_case.yaml) |
+| `instrument_capability.yaml` | 定义仪器能做什么：动作、参数、风险级、数据产物（M1） | 接入工程师 / AI 访谈草稿 | capability loader、MCP `validate_workflow` / `prepare_run` | [windows_calculator](examples/windows_calculator/instrument_capability.yaml) · [serial_debug_assistant_udp](examples/serial_debug_assistant_udp/instrument_capability.yaml) |
+| `execution_grant` | SpecLabOS 签发的短时执行凭据（跨仓库，M1） | SpecLabOS（签发） | SmartAccess grant verifier、MCP `prepare_run` / `execute_approved_workflow` | 见 §15 |
+| Unified MCP | ScienceDiscovery 调用站端能力的唯一通道（M1） | SmartAccess（Server） | ScienceDiscovery（Client） | [mcp-server.zh-CN.md](mcp-server.zh-CN.md) |
 
 能力示例补充：
 
@@ -56,6 +59,12 @@
 | `observe_region` | 可选 OCR 观测区域，同样保存 `pixel` 和 `normalized` 坐标 |
 | `supported_actions` | 允许在该锚点执行的动作集合 |
 | `default_wait_seconds` | 无 OCR 预期时的默认等待秒数 |
+| `grounding.method` | 锚点定位方式：`sdk` / `uia` / `vision` / `ocr_normalized`，缺省 `ocr_normalized` |
+| `grounding.confidence` | 定位置信度，`[0,1]` |
+| `validation.count` | 该锚点在真实界面上通过验证的次数 |
+| `validation.last_at` | 最近一次验证日期（ISO 日期字符串） |
+| `validation.window_sizes` | 已验证过的窗口尺寸列表 |
+| `risk_class` | 动作风险级：`R0` 只读 / `R1` 可逆 / `R2` 改变设备状态 / `R3` 物理危险；缺省 `R1` |
 | `notes` | 可选说明，用于人工维护和交接 |
 
 ### 4.4 责任边界
@@ -71,6 +80,8 @@
 
 描述一次线性任务如何按锚点执行。工作流引用一个锚点集，步骤只包含动作、输入值、可选 OCR 预期和等待策略。
 
+> **OCR 预期只属于 `action: ocr` 步骤。** v2 起，`click` / `type` / `hotkey` / `press_enter` 等动作步骤不再携带 `expected_text`；需要判断界面状态时，在动作步骤之后插入一个独立的 `ocr` 步骤。旧工作流里的 `wait_until` / `screenshot_check` 会在加载时原位迁移为 `ocr` 步骤。`ocr` 步骤引用的锚点必须配置 `observe_region`，否则标准化检查不通过。
+
 ### 5.2 核心字段
 
 | 字段 | 说明 |
@@ -81,6 +92,9 @@
 | `metadata.lifecycle_state` | 生命周期状态，如 `Draft`、`Standardized`、`Published` |
 | `metadata.template_id` | 可选，发布态模板标识 |
 | `metadata.template_version` | 可选，发布态模板版本 |
+| `metadata.revision` | 可选，`workflow.yaml` 规范化内容哈希（`sha256:...`） |
+| `metadata.experiment_id` | 可选，绑定到的实验 ID（sample × protocol × parameters） |
+| `metadata.failure_policy` | 可选，失败恢复策略引用 |
 | `steps` | 线性步骤数组 |
 | `steps[].id` | 步骤唯一标识 |
 | `steps[].anchor_id` | 目标锚点 ID |
@@ -187,6 +201,15 @@
 | `status` | `success`、`timeout`、`failed`、`cancelled` 等 |
 | `error` | 可选错误类型、消息和详情 |
 | `provider_mode` | 提供者模式，用于审计真实链路或测试 stub |
+| `case_id` | 可选，RSI 评测用例 ID；普通运行为空 |
+| `experiment_id` | 可选，实验 ID |
+| `revisions.anchors` | 可选，产出该记录的 `anchors.yaml` 内容哈希 |
+| `revisions.workflow` | 可选，`workflow.yaml` 内容哈希 |
+| `revisions.parser` | 可选，解析器版本标识（如 `eis.csv@1.2.0`） |
+| `failure_class` | 可选，失败归因：`ui_drift` / `anchor_misplacement` / `observation_misread` / `timing` / `instrument_fault` / `permission_blocked` / `parse_error` / `unknown`；成功与主动取消为空 |
+| `evidence_bundle` | 可选，证据包哈希 |
+| `mode` | 可选，`live` / `shadow_replay` / `shadow_dry_run`；旧记录缺省按 `live` 解释 |
+| `grant_id` | 可选，授权本次执行的 `execution_grant.grant_id`；UI 发起的运行为空 |
 
 ### 8.3 责任边界
 
@@ -210,6 +233,7 @@
 | `expected_events` | 期望发生的动作、OCR 事实、等待策略或回传 |
 | `pass_criteria` | 通过条件 |
 | `fixtures` | 附件、模拟服务或基线 trace |
+| `inputs.ocr_script` | 可选，`{anchor_id: 文本}`；评测离线真跑工作流时按锚点返回 OCR 结果 |
 
 ### 9.3 责任边界
 
@@ -224,3 +248,274 @@
 - 公开契约只保留锚点、线性步骤、OCR 判断和 trace 事实四类概念。
 - 任何新增字段都应补充文档和样例，并同步 PRD、SPEC、README、AI memory/skill 和 demo 资产。
 - 模板中心语义优先于临时运行态语义，避免把执行态字段反向滥用为模板标识。
+
+## 11. 内容哈希与 revision
+
+`anchors.yaml` 与 `workflow.yaml` 使用内容哈希作为稳定版本标识，格式为 `sha256:<64 位十六进制>`。
+
+**哈希的是规范化后的语义内容，不是文件字节**：
+
+| 变化 | revision 是否改变 |
+| --- | --- |
+| 键顺序、缩进、注释、空行 | 否 |
+| 显式 `null` 与字段缺省 | 否 |
+| 字段值、步骤顺序、锚点几何 | 是 |
+| 新增字段 | 是 |
+
+**不参与哈希的字段**：
+
+| 契约 | 排除键 | 原因 |
+| --- | --- | --- |
+| `anchors.yaml` | `validation` | 验证次数/时间属于证据，不属于配置本身；否则每次校准都会改变 revision |
+| `workflow.yaml` | `metadata.revision` | 自引用；写入后重算必须得到同一结果 |
+
+**实现**：
+
+- `smartaccess.shared.contracts.compute_revision(payload, domain=None, exclude_keys=())`
+- `AnchorsContract.content_revision` / `WorkflowContract.content_revision`：带命名空间的便捷属性。
+- `is_revision(value)`：校验字符串形状。
+
+`run_trace.jsonl` 的 `revisions.anchors` / `revisions.workflow` 应写入上述 `content_revision`，用于把一次运行与产出它的配置版本绑定。
+
+## 12. Evidence Bundle
+
+一次运行的全部证据打成内容寻址目录，供 ScienceDiscovery 与 SpecLabOS 取证：
+
+```text
+<workspace>/bundles/<bundle_hash>/
+├── manifest.json
+├── trace.jsonl
+├── screenshots/*.png
+├── ocr/*.json
+└── derived/*.json
+```
+
+### 12.1 manifest 字段
+
+| 字段 | 说明 |
+| --- | --- |
+| `schema_version` | 清单版本，当前 `1` |
+| `bundle_hash` | 自描述哈希，`sha256:<64 hex>` |
+| `session_id` | 运行会话 ID |
+| `created_at` | 打包时间（ISO 8601，**不参与哈希**） |
+| `mode` | `live` / `shadow_replay` / `shadow_dry_run` |
+| `revisions` | `{anchors, workflow, parser}` 三处内容哈希 |
+| `trace` | `{path, records, sha256, bytes}` |
+| `files` | 文件清单：`{path, kind, sha256, bytes}` |
+| `stats` | `{file_count, total_bytes}`（派生，**不参与哈希**） |
+
+### 12.2 哈希规则
+
+`bundle_hash = compute_revision(manifest 核心投影, domain="evidence_bundle")`
+
+核心投影只包含 `schema_version` / `session_id` / `mode` / `revisions` / `trace` / `files`。
+改 JSON 缩进不改变哈希，改任何一个字节都会。
+
+### 12.3 约束
+
+- artifact 键必须是**规范的相对路径**：禁止绝对路径、`..`、反斜杠、`./` 前缀。
+- `manifest.json` 与 `trace.jsonl` 是保留名。
+- 打包只复制，不修改工作区原始产物。
+- 校验是严格的：清单外的文件、缺失文件、摘要不符都算失败。
+
+### 12.4 接口
+
+- `pack_evidence_bundle(session_id, trace, artifacts, revisions=None, mode=None, output_dir)` → `EvidenceBundle`
+- `verify_evidence_bundle(bundle_dir)` → `BundleVerification`
+- `collect_session_artifacts(workspace_dir, session_id)` → `dict[str, bytes]`
+- `read_bundle_manifest(bundle_dir)` → `dict`
+
+## 13. Eval Baseline
+
+基线是 RSI 的参照系，按设备分组，落在 `workspace/rsi/baseline/<instrument_id>/baseline.json`。
+
+```json
+{
+  "schema_version": 1,
+  "kind": "eval_baseline",
+  "instrument_id": "通用-演示环境-Windows计算器-01",
+  "created_at": "2026-11-30T03:47:04.396251+00:00",
+  "repeat": 5,
+  "revisions": {"anchors": "sha256:...", "workflow": "sha256:..."},
+  "cases": {
+    "windows_calculator_ocr": {
+      "scenario_id": "windows_calculator_ocr",
+      "iterations": 5,
+      "pass_rate": 1.0,
+      "metrics": {
+        "trace_records": {"mean": 7.0, "stdev": 0.0, "min": 7.0, "max": 7.0, "cv": 0.0},
+        "duration_seconds": {"mean": 4.0286, "stdev": 0.005128, "cv": 0.001273}
+      }
+    }
+  },
+  "stable": true
+}
+```
+
+**稳定性判定**：`pass_rate == 1.0` 且所有非噪声指标的变异系数 `cv <= 0.05`。
+`duration_seconds` 是墙钟时间，天然有噪声，不参与判定。
+
+**分组规则**：一个 case 属于哪台设备由 `inputs.anchors` 的 `profile_id` 决定；跨设备的 case 不会写进同一份基线。
+
+## 14. `instrument_capability.yaml`
+
+### 14.1 用途
+
+回答四个问题：这台仪器是什么、能做哪些动作、每个动作接受什么参数、会产生什么数据。
+它是 ScienceDiscovery 规划实验时唯一可信的设备视图，也是 `validate_workflow` / `prepare_run` 的校验依据。
+与 `anchors.yaml` 同目录：`<workspace>/anchors/<instrument_id>/instrument_capability.yaml`。
+
+### 14.2 顶层字段
+
+| 字段 | 说明 |
+| --- | --- |
+| `schema_version` | 当前 `1` |
+| `instrument_id` | 必须等于同目录 `anchors.yaml.profile_id` |
+| `display_name` | 可选展示名 |
+| `lifecycle` | `active`（缺省；可用于 `prepare_run`）/ `draft`（AI 访谈草稿，人工确认后落盘，**`prepare_run` 拒绝**）/ `deprecated`（只读留档）。缺省 `active` 是为了兼容字段出现前手写的文件 |
+| `revision` | **加载器计算并回填**，不手填；手填了过期值会在加载时被拒绝 |
+| `instrument` | `vendor` / `model` / `software{name,version}` / `window_signature_ref`（`anchors.yaml#window_signature` 或 `anchors.yaml#views.<view_id>`） |
+| `grounding` | `preferred` / `available`，取值同锚点 `grounding.method` |
+| `actions[]` | 见 14.3 |
+| `data_products[]` | `id` / `format` / `produced_by`（必须是已声明动作）/ `parser` / `schema_ref` |
+| `constraints[]` | `id` / `rule` / `on_violation: block \| warn` |
+| `safety.excluded_actions` | 明确不做的动作 ID；不得同时出现在 `actions[]` |
+
+### 14.3 Action 字段
+
+| 字段 | 说明 |
+| --- | --- |
+| `id` | 动作 ID，文件内唯一 |
+| `kind` | `parameter`（对应 `type` 步骤）/ `command`（点击、按键）/ `query`（对应 `ocr` 步骤） |
+| `anchor_id` | 必须是 `anchors.yaml` 中存在的锚点 |
+| `risk_class` | `R0`–`R3`，缺省 `R1`；**`R3` 不得出现**（加载即拒绝） |
+| `reversible` | 是否可逆 |
+| `requires_confirmation` | 为 `true` 时，绑定该动作的工作流步骤也必须声明 `requires_confirmation: true` |
+| `parameters[]` | `name` / `type: number\|string\|boolean\|choice` / `unit` / `range[min,max]`（仅 number）/ `allowed_values`（choice 必填）/ `required` / `default` |
+| `preconditions[]` / `postconditions[]` | 对锚点状态/文本的期望，`anchor_id` 必须存在 |
+| `evidence` | `validated_runs` / `last_validated_at`，**证据，不参与哈希** |
+
+### 14.4 校验规则
+
+加载过三道关，任一失败抛 `CapabilityError` 并一次列出全部问题：
+
+1. 契约形状：字段、类型、ID 唯一、参数形状与类型一致（number 用 range、choice 用 allowed_values）。
+2. 引用闭合：动作 / 前置 / 后置引用的锚点存在；`data_products.produced_by` 是已声明动作；`window_signature_ref` 可解析。
+3. 自主集边界：无 R3；`excluded_actions` 与 `actions` 不相交。
+
+`revision = compute_revision(capability, domain="capability", exclude_keys={"revision", "evidence"})`。
+工作流校验（`validate_workflow_against_capability`）：每个非 wait 步骤必须映射到一个已暴露动作（按 `anchor_id` + `kind`），R3 拒绝，`requires_confirmation` 必须对齐，`type` 步骤字面值必须在参数范围内（`{input}` 占位符留给 `prepare_run`）。
+
+### 14.5 责任边界
+
+- 能力描述只描述「允许做什么」，不描述「怎么做」；坐标仍在 `anchors.yaml`。
+- 仪器差异只体现在实例数据里；契约层只有 `kind + parameters` 一种动作描述。
+- 接口：`smartaccess.station.capability.{load_capability, validate_capability, check_parameters, validate_workflow_against_capability, CapabilityStore}`。
+
+### 14.6 AI 能力访谈（M1-8 引擎）
+
+能力描述的第一份草稿不靠手写：`scan_instrument` 扫描已校准的 `anchors.yaml` + 活窗口（整窗截图、每锚点动作区裁剪、观测区 OCR、可选 UIA 控件提示），交给多模态生成器产出原始 JSON，`normalize_capability_draft` 归一化为逐条带置信度与依据的 `CapabilityDraft`，`apply_decisions` 按 `accept / modify / reject / exclude` 生成 `lifecycle: draft` 的契约，`save_capability` 校验并落盘；`activate_capability` 在人工跑通回归后转为 `active`。
+
+硬编码的安全夹紧（不交给模型）：永不生成 R3；动作风险级不低于锚点风险级；R2 必须 `requires_confirmation`；只引用扫描到的锚点且一个锚点最多一个动作；修改后的动作若违反上述规则直接拒绝而不是静默修正；任一候选动作未处理则不能保存。
+
+门面入口：`RuntimeFacade.scan_instrument_capability / draft_capability / save_capability_draft / activate_capability`；生成器需提供 `draft_capability_profile(prompt, context) -> dict`。UI 向导随 UI 里程碑接入。
+
+## 15. `execution_grant`
+
+### 15.1 用途
+
+每次真实执行前必须持有的短时凭据，回答：谁批准、对哪台设备、用哪个 workflow revision、参数允许什么范围。
+SpecLabOS 签发，SmartAccess 验签；ScienceDiscovery 原样透传给 `prepare_run`。
+
+### 15.2 字段
+
+```json
+{
+  "grant_id": "grant_20261130_0007",
+  "subject": "user:zhangsan",
+  "instrument_id": "氟基-2236实验室-元能极片电阻仪-01",
+  "workflow_revision": "sha256:4a11...",
+  "parameters": { "value": { "min": 0.0, "max": 5.0 }, "set_voltage.value": {"min": 0.0, "max": 3.0} },
+  "scope": ["execute"],
+  "issued_at": "2026-11-30T09:12:00+08:00",
+  "expires_at": "2026-11-30T11:12:00+08:00",
+  "approver": "user:lisi",
+  "signature": "HS256:<jwt>"
+}
+```
+
+| 字段 | 说明 |
+| --- | --- |
+| `workflow_revision` | 必须是 `sha256:<64 hex>`，且等于被执行工作流的 `content_revision` |
+| `parameters` | 键为裸参数名（对该名字的所有参数生效）或 `"<step_id>.<name>"`（只约束该步骤）；值为 `{min, max, allowed[]}`。**只管范围，不管类型**（类型由 capability 负责） |
+| `scope` | 非空；执行需要包含 `execute` |
+| `issued_at` / `expires_at` | ISO 8601；无时区按 UTC 解释；`expires_at` 必须晚于 `issued_at` |
+| `signature` | `HS256:` + JWT，claims 为上述字段投影（含 `iat`/`exp` 取整到秒），密钥 `SMARTACCESS_GRANT_SECRET` |
+
+### 15.3 验签顺序
+
+**签名 → 有效期 → 设备 → revision → 参数 → 作用域**。任一失败返回 `PERMISSION_DENIED`，`details.step` 指出卡在哪一步，且不产生部分执行。
+签名步骤同时校验「凭据字段 == 被签名的 claims」，防止签完再改字段。
+未配置 `SMARTACCESS_GRANT_SECRET` 时，`prepare_run` / `execute_approved_workflow` 一律 `PERMISSION_DENIED`。
+
+### 15.4 责任边界
+
+- SpecLabOS 负责签发与密钥分发；SmartAccess 只验不签（`issue_grant` 仅供本地开发与测试）。
+- 接口：`smartaccess.station.grant.{issue_grant, verify_grant}`。
+
+## 16. Unified MCP Server
+
+### 16.1 用途
+
+ScienceDiscovery 调用站端能力的唯一通道。SmartAccess 是唯一 MCP Server，SD 是唯一 MCP Client；
+SA → SD 的反向通知走 SD 的 REST/webhook，不走 MCP。完整接入说明见 [mcp-server.zh-CN.md](mcp-server.zh-CN.md)。
+
+### 16.2 端点
+
+| 项 | 值 |
+| --- | --- |
+| 传输 | Streamable-HTTP（stateless，JSON 响应） |
+| 地址 | `http://127.0.0.1:7010/mcp`；仅 loopback，非 loopback 拒绝启动 |
+| 健康检查 | `GET /healthz`，不需要 token |
+| 鉴权 | `Authorization: Bearer <token>`；token 来自 `SMARTACCESS_MCP_TOKEN` 或 `<workspace>/station/mcp_token`（0600） |
+| 开关 | `SMARTACCESS_MCP_ENABLED`，默认 `false`；关闭时零开销 |
+| 依赖 | `smartaccess[mcp]`；缺失时 warning 并跳过 |
+
+### 16.3 统一响应
+
+```json
+{ "ok": true,  "data": {}, "trace_id": "mcp_01J..." }
+{ "ok": false, "error": { "code": "NOT_FOUND", "message": "...", "details": {} }, "trace_id": "mcp_01J..." }
+```
+
+错误码：`UNAUTHORIZED` / `INVALID_ARGUMENT` / `NOT_FOUND` / `PRECONDITION_FAILED` / `PERMISSION_DENIED` / `CONFLICT` / `UNAVAILABLE` / `INTERNAL`。
+业务错误不置 MCP `isError`，SD 只认 `ok`。
+
+### 16.4 工具面（14）
+
+| 组 | 工具 | 副作用 |
+| --- | --- | --- |
+| instrument | `list_instruments` / `get_instrument_capabilities` / `get_instrument_state` / `capture_screen` / `resolve_anchor` | read-only |
+| workflow | `validate_workflow` | read-only |
+| workflow | `prepare_run` | 写内存（run_id），不碰仪器 |
+| workflow | `execute_approved_workflow` / `cancel_run` | **destructive** |
+| data | `list_data_assets` | read-only |
+| data | `parse_data_asset` | M2 前返回 `UNAVAILABLE` |
+| evidence | `get_run_trace` / `get_evidence_bundle` | read-only |
+| evidence | `submit_proposal` | 写审批队列，不生效 |
+
+**工具面不存在坐标级操作。** `prepare_run` 顺序：grant 契约 → 工作流契约 → 锚点/能力校验 → 参数绑定与范围 → grant 验签 → 仪器忙检查 → 窗口/锚点预检。
+`execute_approved_workflow` 顺序：run 存在 → 未执行过 → grant 未过期 → anchors/capability revision 未变 → grant 再验签 → 仪器未占用 → 加锁 → `start_run(trigger_source="mcp")`。
+能力描述 `lifecycle` 不是 `active`（`draft` / `deprecated`）时：`validate_workflow` 照常校验但在 `warnings` 里提示，`prepare_run` 直接 `PRECONDITION_FAILED`（`details.capability_lifecycle`），`execute` 复核时同样拒绝。
+
+### 16.5 运行上下文
+
+`prepare_run` / `execute` 产生的会话携带 `RunContext{mode, experiment_id, case_id, grant_id, revisions}`，orchestrator 把它写进每条 trace：
+`mode`（`live` / `shadow_dry_run`）、`experiment_id`（取 `workflow.metadata.experiment_id`）、`grant_id`、`revisions{anchors, workflow}`。
+非 `live` 模式**一律不产生真实输入**：跳过人工确认栅栏与执行器，只做动作前校验与动作后观测，trace 的 `provider_mode = dry_run`。
+
+### 16.6 责任边界
+
+- SD 负责理解、编排、分析；SA 负责确定性执行、安全校验、事实记录。
+- 任何真实执行都必须有有效 grant；R3 永不进入自主集；R2 由桌面端人工确认把关。
+- 接口：`smartaccess.station.mcp_server.{start_mcp_server, build_mcp_app, register_tools}`、`smartaccess.station.mcp_tools.StationToolset`、`smartaccess.station.run_lock.InstrumentRunLock`。

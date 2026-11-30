@@ -1,0 +1,210 @@
+# Unified MCP Server（ScienceDiscovery → SmartAccess）
+
+> 版本：schema_version 1 · 对应 SmartAccess v1.4.0 · 2026-11-30
+> 上游：[三仓库总体方案](../architecture/ai-native-station-overview.zh-CN.md) · [开发 PRD §4](../DEV-PRD-station-intelligence.zh-CN.md)
+> 字段级契约：[interfaces.md](interfaces.md) §14–§17
+
+本文是 ScienceDiscovery（下称 SD）接入 SmartAccess 站端能力的**唯一**接口说明。
+读完应能配好连接、发对请求、读懂每个错误码。
+
+## 1. 定位与边界
+
+| 问题 | 答案 |
+| --- | --- |
+| 谁是 MCP Server | **SmartAccess**，唯一一个。SD 是 MCP Client。 |
+| 跑在哪 | 桌面进程内的后台线程，与 UI 共用同一个 `RuntimeFacade`；不另起进程，不碰 `smartaccess-edge`。 |
+| 监听哪 | `127.0.0.1:7010/mcp`，**只绑 loopback**。配置成外网地址会拒绝启动。 |
+| 传输 | MCP Streamable-HTTP（stateless，JSON 响应）。 |
+| 鉴权 | 静态 Bearer token，首次启动生成到 `<workspace>/station/mcp_token`（0600）。 |
+| 能做什么 | 发现设备、读能力、看状态/截图/锚点、校验与准备工作流、**受控执行**、取 trace/证据、提交 RSI 提案。 |
+| 不能做什么 | **没有任何坐标级工具**（无 click/type/press）。能执行的最小单位是一个通过校验、持有有效 grant 的工作流。 |
+| 反向通道 | SA → SD（进化请求、运行完成通知）**不走 MCP**，用 SD 的 REST/webhook。 |
+
+## 2. 启动与配置
+
+全部通过环境变量 / `.env` / 工作区用户覆盖（`AppSettings.from_env`）：
+
+| 变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `SMARTACCESS_MCP_ENABLED` | `false` | 关闭时零开销：不导入 `mcp`，不起线程，不写 token。 |
+| `SMARTACCESS_MCP_HOST` | `127.0.0.1` | 必须是 loopback。 |
+| `SMARTACCESS_MCP_PORT` | `7010` | 与 SD 约定好的端口。 |
+| `SMARTACCESS_MCP_TOKEN` | 空 | 缺省时读/生成 `workspace/station/mcp_token`；显式配置则不再读文件。 |
+| `SMARTACCESS_GRANT_SECRET` | 空 | 与 SpecLabOS 带外共享的 HS256 密钥。**未配置时所有执行一律 `PERMISSION_DENIED`。** |
+
+依赖：`pip install "smartaccess[mcp]"`（带 `mcp>=1.9`、`sse-starlette<3`、`uvicorn`）。
+未安装而 `MCP_ENABLED=true` 时，启动日志给出 warning 并继续，桌面功能不受影响。
+
+启动成功日志：`Unified MCP 已启动: http://127.0.0.1:7010/mcp（token: <workspace>/station/mcp_token）`。
+
+## 3. 连接
+
+```bash
+curl -s http://127.0.0.1:7010/healthz
+# {"ok": true, "service": "smartaccess-station", "schema_version": 1, "path": "/mcp"}
+```
+
+SD 侧 custom MCP 配置（示意，字段名以 SD 的配置 schema 为准）：
+
+```json
+{
+  "name": "smartaccess-station",
+  "transport": "streamable-http",
+  "url": "http://127.0.0.1:7010/mcp",
+  "headers": {"Authorization": "Bearer <workspace/station/mcp_token 的内容>"}
+}
+```
+
+注意：
+
+- `/healthz` 不需要 token；`/mcp` 下所有请求都必须带 `Authorization: Bearer <token>`，否则 **401**（响应体也是统一信封，`error.code = UNAUTHORIZED`）。
+- SD 的 MCP client 请固定 `mcp` SDK 小版本：1.30 起 `streamable_http_client(url, http_client=httpx.AsyncClient(headers=...))`，之前的版本是 `streamablehttp_client(url, headers=...)`。
+
+## 4. 统一信封与错误码
+
+每个工具都返回（`structuredContent` 与文本内容是同一份 JSON）：
+
+```json
+{"ok": true,  "data": {...}, "trace_id": "mcp_0f3a9c2b7d41"}
+{"ok": false, "error": {"code": "NOT_FOUND", "message": "...", "details": {...}}, "trace_id": "mcp_..."}
+```
+
+- 业务错误**不**置 MCP 的 `isError`；SD 只认 `ok` 字段即可。`isError=true` 只会出现在 MCP 自身的参数校验失败（缺必填参数等）。
+- `trace_id` 用于日志关联（SA 日志里可检索）。
+
+| 错误码 | 含义 | 典型场景 |
+| --- | --- | --- |
+| `UNAUTHORIZED` | token 缺失/错误（HTTP 401） | 配置错 token |
+| `INVALID_ARGUMENT` | 请求本身不合法 | 工作流契约不过、参数越界（capability 范围）、缺运行时输入、cursor 非法 |
+| `NOT_FOUND` | 对象不存在 | 未知仪器 / 锚点 / run / session；仪器没有能力描述 |
+| `PRECONDITION_FAILED` | 前置条件不满足 | 窗口没开、锚点不可解析、prepare 后 anchors/capability 变了 |
+| `PERMISSION_DENIED` | 授权不通过 | grant 签名/过期/设备/revision/参数范围/作用域任一失败；未配置 `GRANT_SECRET` |
+| `CONFLICT` | 状态冲突 | 仪器忙（锁或活跃会话）、run 已执行、提案重复 |
+| `UNAVAILABLE` | 能力尚未提供 | `parse_data_asset`（M2 接入前）、截图失败 |
+| `INTERNAL` | 站端内部错误 | 异常被兜底，details.type 给出异常类名 |
+
+## 5. 工具全表（14）
+
+注解是 MCP 标准 `ToolAnnotations`，SD 的治理层可直接据此套策略，无需定制代码。
+
+| 组 | 工具 | 输入 | 输出（`data`） | readOnly | destructive |
+| --- | --- | --- | --- | --- | --- |
+| instrument | `list_instruments` | — | `instruments[]`：id、显示名、窗口标题、`window_present`、`anchors_revision`、`capability_revision`、`capability_lifecycle`、动作/数据产物数、`busy` | ✓ | ✗ |
+| instrument | `get_instrument_capabilities` | `instrument_id` | `revision` + `capability`（完整 `instrument_capability.yaml`） | ✓ | ✗ |
+| instrument | `get_instrument_state` | `instrument_id` | `window{present,title,width,height,hwnd}`、两处 revision、`active_session`、`busy_reason` | ✓ | ✗ |
+| instrument | `capture_screen` | `instrument_id`, `region?`（归一化 `{x,y,width,height}`） | `png_base64`、`width`、`height`、`region_applied` | ✓（不改仪器状态；Win32 上会把窗口拉到前台） | ✗ |
+| instrument | `resolve_anchor` | `instrument_id`, `anchor_id` | `candidates[]`（视图、定位方式、置信度、动作区/观测区、当前尺寸像素框、验证记录、理由）、`observed{text,confidence,roi}` | ✓ | ✗ |
+| workflow | `validate_workflow` | `workflow`（workflow.yaml 的 JSON）, `instrument_id` | `ok`、`issues[]`、`warnings[]`、三处 revision、`capability_lifecycle`、`runtime_inputs[]` | ✓ | ✗ |
+| workflow | `prepare_run` | `grant`, `workflow`, `parameters?`, `mode?` | `run_id`、`precheck`、`expires_at`、`parameters`（类型化后） | ✗ | ✗（只写内存） |
+| workflow | `execute_approved_workflow` | `run_id` | `session_id`、`status` | ✗ | **✓** |
+| workflow | `cancel_run` | `run_id` | `session_id`、`cancel_requested` | ✗ | ✓ |
+| data | `list_data_assets` | `instrument_id?`, `limit?`, `cursor?` | `assets[]`、`next_cursor`、`total` | ✓ | ✗ |
+| data | `parse_data_asset` | `asset_id`, `parser_id?`, `version?` | **M2 前固定返回 `UNAVAILABLE`** | ✗ | ✗ |
+| evidence | `get_run_trace` | `session_id`, `after_seq?`, `limit?` | `records[]`（含 `seq`）、`next_after_seq`、`has_more`、`session` | ✓ | ✗ |
+| evidence | `get_evidence_bundle` | `session_id` | `bundle_hash`、`path`、`file_count`、`total_bytes`、`manifest` | ✓ | ✗ |
+| evidence | `submit_proposal` | `proposal` | `proposal_id`、`status: pending`、`path` | ✗ | ✗（只入队） |
+
+## 6. 执行协议
+
+```text
+list_instruments → get_instrument_capabilities → validate_workflow（可反复）
+      ↓
+SpecLabOS 签发 execution_grant
+      ↓
+prepare_run(grant, workflow, parameters, mode)   ← 验签 + 校验 + 参数绑定 + 预检，不碰仪器
+      ↓ run_id
+execute_approved_workflow(run_id)                 ← 复核 grant 有效期 / revision / 运行锁，然后真跑
+      ↓ session_id
+get_run_trace(session_id, after_seq=…)           ← 轮询直到 session.status 终态；断连后用 after_seq 补齐
+get_evidence_bundle(session_id)                   ← 内容寻址证据包
+```
+
+`prepare_run.parameters` 以**步骤 ID** 为键：标量表示该动作唯一的参数，字典则按参数名给定。含 `{input}` 占位符的步骤必须在此提供值。
+
+`run_id` 的生命周期：`prepared → executing(session_id) → done`。
+重复调用 `execute` 同一个 `run_id` → `CONFLICT`，`details.session_id` 告知已有会话（断连重试时用它继续跟踪）。
+grant 过期后再 `execute` → `PERMISSION_DENIED`，run 被丢弃，需重新 prepare。
+prepare 之后 anchors 或 capability 的 revision 变化 → `PRECONDITION_FAILED`，需重新 prepare。
+
+`mode`：`live`（默认，真实执行）| `shadow_dry_run`（走完整编排：动作前校验 + 动作后观测，但**不产生任何真实输入**，trace 里 `mode=shadow_dry_run`、`provider_mode=dry_run`）。`shadow_replay` 在 M3-7 前拒绝。
+
+## 7. 授权模型：`execution_grant`
+
+字段见 [interfaces.md §15](interfaces.md)。要点：
+
+- `signature = "HS256:" + JWT`，JWT claims 就是凭据字段投影（含 `iat`/`exp`），密钥 `SMARTACCESS_GRANT_SECRET`。
+- 校验顺序固定：**签名 → 有效期 → 设备 → revision → 参数 → 作用域**，失败时 `details.step` 指出卡在哪一步。
+- `parameters` 的键：裸参数名（如 `value`）对该名字的所有参数生效；`"<step_id>.<name>"` 只约束该步骤。grant 只管**范围**，类型由 capability 负责（且先于验签检查）。
+- 本地开发可用 `smartaccess.station.grant.issue_grant` 用同一密钥签一张（见 §12）。
+
+## 8. 能力描述 `instrument_capability.yaml`
+
+放在 `<workspace>/anchors/<instrument_id>/instrument_capability.yaml`，与 `anchors.yaml` 同目录。字段见 [interfaces.md §14](interfaces.md)，样例见 `docs/contracts/examples/*/instrument_capability.yaml`。
+没有能力描述的仪器：`list_instruments` 仍列出（`capability_revision=null`），`get_instrument_capabilities` 返回 `NOT_FOUND`，`prepare_run` 拒绝（`INVALID_ARGUMENT`）。
+
+`lifecycle` 三态：`active`（可执行）/ `draft`（AI 能力访谈生成的草稿，等人工确认与回归）/ `deprecated`。只有 `active` 能 `prepare_run`；草稿会得到 `PRECONDITION_FAILED`，`details.capability_lifecycle` 告诉你卡在哪个状态。`validate_workflow` 对草稿照常工作（`warnings` 提示），方便在草稿阶段反复校验工作流。
+
+## 9. 安全边界（SA 侧硬约束）
+
+
+| 约束 | 实现 |
+| --- | --- |
+| 无坐标操作 | 工具面不存在任何点击/输入原语；`resolve_anchor` 只读。 |
+| 只在本机 | 非 loopback 主机拒绝启动。 |
+| token | 静态 Bearer，`hmac.compare_digest` 比较，文件 0600。 |
+| R3 | 不得出现在 capability 中（加载即拒绝）；步骤解析到 R3 → 校验失败。 |
+| R2 | 动作 `requires_confirmation: true` 时，工作流步骤必须同样声明；运行时由桌面端人工确认栅栏把关。 |
+| 互斥 | 按 `instrument_id` 加锁；UI 发起的活跃会话也会让 MCP 的 prepare/execute 返回 `CONFLICT`。 |
+| 可追溯 | 每条 trace 带 `grant_id`、`mode`、`revisions`、`experiment_id`，随证据包固化。 |
+| 提案不生效 | `submit_proposal` 只写 `workspace/station/proposals/<id>.json`（`status: pending`）。 |
+
+## 10. 断连与补齐
+
+运行期间 MCP 断开不影响执行（会话在 SA 侧继续）。重连后用 `get_run_trace(session_id, after_seq=<上次 next_after_seq>)` 拉增量，直到 `has_more=false` 且 `session.status` 为 `completed/failed/cancelled`。
+进程重启后内存会话丢失，但 `run_trace.jsonl` 仍可按 `session_id` 从磁盘读回。
+
+## 11. 版本与兼容
+
+- `schema_version` 从 1 开始；同一大版本内**只加字段**，不改语义、不删字段。
+- 工具的 `inputSchema` 由显式函数签名生成；新增可选参数不破坏旧调用。
+- `instrument_capability.yaml` 的 `schema_version` 同理。
+
+## 12. 本地联调片段
+
+```python
+import anyio, httpx
+from mcp.client.session import ClientSession
+from mcp.client.streamable_http import streamable_http_client  # mcp>=1.30
+
+TOKEN = open("workspace/station/mcp_token").read().strip()
+
+async def main():
+    async with streamable_http_client(
+        "http://127.0.0.1:7010/mcp", http_client=httpx.AsyncClient(headers={"Authorization": f"Bearer {TOKEN}"})
+    ) as (read, write, _):
+        async with ClientSession(read, write) as s:
+            await s.initialize()
+            tools = await s.list_tools()
+            print([t.name for t in tools.tools])
+            res = await s.call_tool("list_instruments", {})
+            print(res.structuredContent)
+
+anyio.run(main)
+```
+
+签一张本地 grant：
+
+```python
+from datetime import datetime, timedelta, timezone
+from smartaccess.shared.contracts import ExecutionGrant
+from smartaccess.station.grant import issue_grant
+
+now = datetime.now(timezone.utc)
+grant = ExecutionGrant.model_validate({
+    "grant_id": "grant_local_001", "subject": "user:dev", "instrument_id": "<instrument_id>",
+    "workflow_revision": "<validate_workflow 返回的 workflow_revision>",
+    "parameters": {}, "scope": ["execute"], "approver": "user:dev",
+    "issued_at": now.isoformat(), "expires_at": (now + timedelta(hours=1)).isoformat(),
+})
+print(issue_grant(grant, secret="<SMARTACCESS_GRANT_SECRET>").model_dump_json())
+```
