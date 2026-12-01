@@ -59,6 +59,45 @@ def _drain(page: DataPage) -> None:
         time.sleep(0.01)
 
 
+def test_recompute_check_is_read_only_and_reports_real_hashes(tmp_path: Path, monkeypatch) -> None:
+    """复算校验只读：可复现 → 全部一致；篡改落盘输出 → 不一致，且不修复不覆盖。"""
+    _app()
+    parsed_id, _unparsed_id = _prepare(tmp_path)
+    facade = _facade(tmp_path)
+    page = DataPage(facade)
+    shown: list[dict] = []
+    monkeypatch.setattr(page, "_show_verify_details", lambda report: shown.append(report))
+
+    page._on_verify_done(page._vm.verify_all())
+
+    assert "解析记录 1" in page._verify_status.text()
+    assert "可复现 1" in page._verify_status.text()
+    assert "不一致 0" in page._verify_status.text()
+    assert "只读，未修改任何文件" in page._verify_status.text()
+    assert "全部可复现" in page._verify_status.text()
+    assert shown == []
+
+    # 篡改已落盘的解析输出：三处哈希不再一致
+    detail = page._vm.detail(parsed_id)
+    output_path = page._vm.output_path(detail["derived"][-1]["output_path"])
+    assert output_path is not None
+    tampered = output_path.read_text(encoding="utf-8").replace("{", "{ \"tampered\": true,", 1)
+    output_path.write_text(tampered, encoding="utf-8")
+
+    page._on_verify_done(page._vm.verify_all())
+
+    assert "不一致 1" in page._verify_status.text()
+    assert "存在问题" in page._verify_status.text()
+    assert len(shown) == 1
+    assert shown[0]["problems"][0]["status"] == "mismatch"
+    assert output_path.read_text(encoding="utf-8") == tampered  # 只读：没有被修复或覆盖
+
+    page._run_verify()
+    _drain(page)
+    assert "不一致 1" in page._verify_status.text()
+    assert page._verify_btn.isEnabled()
+
+
 def test_page_lists_assets_and_fills_three_tabs(tmp_path: Path) -> None:
     _app()
     parsed_id, unparsed_id = _prepare(tmp_path)

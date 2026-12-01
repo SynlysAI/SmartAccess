@@ -120,6 +120,24 @@ class DataPageViewModel(ViewModel):
         manifest = self.service.get_manifest(asset_id)
         return self._detail_dict(manifest) if manifest is not None else None
 
+    def verify_all(self) -> dict[str, Any]:
+        """全量复算校验（只读）：对每条解析记录从原始字节重算并比对三处哈希。
+
+        调用 ``reparse_all(verify_objects=True, repair=False)``：不修复、不覆盖任何已有结果；
+        在后台线程调用，大批量资产时可能耗时较长。
+        """
+
+        report = self.service.reparse_all(verify_objects=True, repair=False)
+        payload = report.to_dict()
+        payload["assets"] = len(self.service.list_manifests())
+        payload["problems"] = [
+            item for item in payload["items"] if item["status"] != "match"
+        ] + [
+            {"asset_id": "-", "parser": "raw", "status": "error", "detail": "; ".join(item["errors"])}
+            for item in payload["raw_broken"]
+        ]
+        return payload
+
     @staticmethod
     def _detail_dict(manifest: DataAssetManifest) -> dict[str, Any]:
         payload = manifest_to_public_dict(manifest)

@@ -14,6 +14,7 @@ from PyQt6.QtCore import Qt, QUrl
 from PyQt6.QtGui import QColor, QDesktopServices
 from PyQt6.QtWidgets import (
     QAbstractItemView,
+    QDialog,
     QFileDialog,
     QFormLayout,
     QFrame,
@@ -82,6 +83,11 @@ class DataPage(QWidget):
         self._stats = QGridLayout()
         stats_layout.addLayout(self._stats)
         root.addWidget(stats_card)
+        self._verify_status = QLabel("")
+        self._verify_status.setObjectName("PageHint")
+        self._verify_status.setWordWrap(True)
+        self._verify_status.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        root.addWidget(self._verify_status)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.setChildrenCollapsible(False)
@@ -112,6 +118,13 @@ class DataPage(QWidget):
         self._ingest_btn.setObjectName("Secondary")
         self._ingest_btn.clicked.connect(self._ingest_file)
         layout.addWidget(self._ingest_btn)
+        self._verify_btn = QPushButton("复算校验")
+        self._verify_btn.setObjectName("Secondary")
+        self._verify_btn.setToolTip(
+            "对每条解析记录从原始字节重算并比对哈希；只读，不修复、不覆盖任何结果"
+        )
+        self._verify_btn.clicked.connect(self._run_verify)
+        layout.addWidget(self._verify_btn)
         return layout
 
     def _build_list_panel(self) -> QWidget:
@@ -645,6 +658,79 @@ class DataPage(QWidget):
         self._task.done.connect(lambda payload: self._on_parse_done(payload, previous, force))
         self._task.error.connect(self._on_parse_error)
         self._task.start()
+
+    # --------------------------------------------------------------- 复算校验
+    def _run_verify(self) -> None:
+        """后台全量复算校验（只读）。"""
+
+        if self._task is not None and self._task.isRunning():
+            return
+        self._verify_btn.setEnabled(False)
+        self._verify_status.setText("正在从原始字节逐条重算并比对哈希（只读）…")
+        self._task = BackgroundTask(self._vm.verify_all, self)
+        self._task.done.connect(self._on_verify_done)
+        self._task.error.connect(self._on_verify_failed)
+        self._task.start()
+
+    def _on_verify_done(self, report: dict[str, Any]) -> None:
+        self._verify_btn.setEnabled(True)
+        self._verify_status.setStyleSheet("")
+        ok = bool(report.get("ok"))
+        self._verify_status.setText(
+            f"复算校验：资产 {report.get('assets', 0)} · 解析记录 {report.get('checked', 0)} · "
+            f"可复现 {report.get('matched', 0)} · 不一致 {report.get('mismatched', 0)} · "
+            f"解析异常 {report.get('errors', 0)} · 原始对象损坏 {len(report.get('raw_broken') or [])} · "
+            + ("全部可复现" if ok else "存在问题，查看明细")
+            + " · 只读，未修改任何文件"
+        )
+        if ok:
+            self._verify_status.setStyleSheet(f"color: {SUCCESS};")
+        else:
+            self._verify_status.setStyleSheet(f"color: {DANGER};")
+            self._show_verify_details(report)
+
+    def _on_verify_failed(self, message: str) -> None:
+        self._verify_btn.setEnabled(True)
+        self._verify_status.setStyleSheet(f"color: {DANGER};")
+        self._verify_status.setText(f"复算校验失败：{message}")
+
+    def _show_verify_details(self, report: dict[str, Any]) -> None:
+        """只读列出不一致 / 异常 / 原始对象损坏的明细。"""
+
+        problems = list(report.get("problems") or [])
+        dialog = QDialog(self)
+        dialog.setWindowTitle("复算校验明细（只读）")
+        dialog.resize(820, 420)
+        layout = QVBoxLayout(dialog)
+        hint = QLabel("不一致 / 解析异常 / 原始对象损坏的记录；本次校验未修改任何文件。")
+        hint.setObjectName("PageHint")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+        headers = ("资产", "parser", "状态", "说明")
+        table = QTableWidget(len(problems), len(headers))
+        table.setHorizontalHeaderLabels(headers)
+        configure_data_table(table, row_height=30, stretch_last=True)
+        for row, item in enumerate(problems):
+            values = (
+                str(item.get("asset_id")),
+                str(item.get("parser")),
+                str(item.get("status")),
+                str(item.get("detail") or ""),
+            )
+            for column, value in enumerate(values):
+                cell = QTableWidgetItem(value)
+                if column == 2:
+                    self._color_qc_item(cell, "fail")
+                table.setItem(row, column, cell)
+        layout.addWidget(table, 1)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        close = QPushButton("关闭")
+        close.setObjectName("Secondary")
+        close.clicked.connect(dialog.accept)
+        row.addWidget(close)
+        layout.addLayout(row)
+        dialog.exec()
 
     def _current_output_hash(self) -> str | None:
         derived = (self._detail or {}).get("derived") or []
