@@ -84,6 +84,30 @@ QLabel#PageHint, QLabel#SectionTitle {{
     color: {TEXT_MUTED};
     background: transparent;
 }}
+QLabel#StatusPill {{
+    color: {TEXT_MUTED};
+    background: {SURFACE_MUTED};
+    border: 1px solid {BORDER_STRONG};
+    border-radius: 9px;
+    padding: 2px 10px;
+    font-size: 12px;
+    font-weight: 600;
+}}
+QLabel#StatusPill[state="running"] {{
+    color: {SUCCESS};
+    background: #ECFDF5;
+    border: 1px solid #A7F3D0;
+}}
+QLabel#StatusPill[state="error"] {{
+    color: {DANGER};
+    background: {DANGER_SOFT};
+    border: 1px solid #FECDD3;
+}}
+QLabel#StatusPill[state="warning"] {{
+    color: {WARNING};
+    background: #FFFBEB;
+    border: 1px solid #FDE68A;
+}}
 QLabel#FormError {{
     color: #B42318;
     background: #FFF1F2;

@@ -6,7 +6,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from PyQt6.QtCore import QEvent, QSize, Qt, QUrl
+from PyQt6.QtCore import QEvent, QSize, Qt, QTimer, QUrl
 from PyQt6.QtGui import QDesktopServices, QFont, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
@@ -43,6 +43,7 @@ from smartaccess.desktop.shell.updater import (
     launch_update,
 )
 from smartaccess.desktop.widgets.background_worker import BackgroundTask
+from smartaccess.desktop.widgets.status_pill import StatusPill
 from smartaccess.desktop.viewmodels.base import EventRelay
 from smartaccess.shared.config.settings import AppSettings
 from smartaccess.runtime.application.facade import RuntimeFacade
@@ -67,6 +68,9 @@ _TERMINAL_EVENT_NAMES = {
     RuntimeEventName.RUN_FAILED,
     RuntimeEventName.RUN_CANCELLED,
 }
+
+#: 「AI 接管」状态点低频刷新：MCP 线程可能因端口冲突等原因退出，不能只靠事件驱动。
+_MCP_STATUS_INTERVAL_MS = 2000
 
 
 class MainWindow(QMainWindow):
@@ -113,6 +117,11 @@ class MainWindow(QMainWindow):
         self._nav.setCurrentRow(0)
         self._build_tray()
         self._subscribe_runtime_events()
+        self._mcp_timer = QTimer(self)
+        self._mcp_timer.setInterval(_MCP_STATUS_INTERVAL_MS)
+        self._mcp_timer.timeout.connect(self._refresh_mcp_indicator)
+        self._mcp_timer.start()
+        self._refresh_mcp_indicator()
         self._logger.info("主窗口初始化完成")
 
     def closeEvent(self, event) -> None:  # noqa: N802
@@ -136,6 +145,9 @@ class MainWindow(QMainWindow):
             shutdown = getattr(page, "shutdown", None)
             if callable(shutdown):
                 shutdown()
+        if self._facade is not None:
+            # 真正退出时才停 MCP；关闭到托盘时服务继续供 ScienceDiscovery 调用
+            self._facade.stop_mcp_server()
         self._save_window_state()
         super().closeEvent(event)
         # 全局关闭了"最后一个窗口即退出"，此处需显式退出应用
@@ -446,6 +458,10 @@ class MainWindow(QMainWindow):
         self._right_toggle.setFont(info_font)
 
         layout.addStretch(1)
+        self._mcp_pill = StatusPill("AI 接管 · 已停止")
+        self._mcp_pill.setToolTip("Unified MCP：ScienceDiscovery 接入本站的入口。点击前往系统设置。")
+        self._mcp_pill.clicked.connect(self._open_settings_page)
+        layout.addWidget(self._mcp_pill)
         user_text = self._user_text()
         if user_text:
             user_label = QLabel(user_text)
@@ -454,6 +470,40 @@ class MainWindow(QMainWindow):
             layout.addWidget(user_label)
         layout.addWidget(self._right_toggle)
         return bar
+
+    def _open_settings_page(self) -> None:
+        """切到系统设置页（顶栏「AI 接管」状态点的入口）。"""
+
+        for row, (title, _hint) in enumerate(_NAV_ITEMS):
+            if title == "系统设置":
+                self._nav.setCurrentRow(row)
+                break
+
+    def _refresh_mcp_indicator(self) -> None:
+        """刷新顶栏「AI 接管」状态点与右侧系统状态里的 MCP 一行。"""
+
+        if self._facade is None:
+            return
+        status = self._facade.mcp_status()
+        label = {"running": "运行中", "stopped": "已停止", "error": "异常"}.get(
+            status.state, status.state
+        )
+        self._mcp_pill.set_state(
+            f"AI 接管 · {label}", "neutral" if status.state == "stopped" else status.state
+        )
+        lines = [
+            "Unified MCP（ScienceDiscovery → SmartAccess）",
+            f"状态：{label}",
+            f"地址：{status.url or '-'}",
+        ]
+        if status.reason:
+            lines.append(status.reason)
+        if status.warning:
+            lines.append(status.warning)
+        self._mcp_pill.setToolTip("\n".join(lines))
+        row = self._nav.currentRow()
+        if 0 <= row < len(_NAV_ITEMS):
+            self._context.setText(self._context_text(_NAV_ITEMS[row][0]))
 
     def _user_text(self) -> str:
         """生成顶部登录用户文本。
@@ -740,15 +790,24 @@ class MainWindow(QMainWindow):
                 f"工作区: {self._settings.workspace_dir}\n"
                 f"执行端: {self._settings.device_id or '未配置'}\n"
                 f"登录用户: {self._settings.speclabos_username or '未登录'}\n"
+                "AI 接管: 未启用\n"
                 "状态: 已启动\n"
                 "日志: 已启用"
             )
         status = self._facade.status()
+        mcp = self._facade.mcp_status()
+        mcp_label = {"running": "运行中", "stopped": "已停止", "error": "异常"}.get(
+            mcp.state, mcp.state
+        )
+        mcp_line = f"AI 接管: {mcp_label}"
+        if mcp.url:
+            mcp_line += f" {mcp.url}"
         return (
             f"当前页面: {title}\n"
             f"工作区: {status.workspace_dir}\n"
             f"执行端: {self._settings.device_id or '未配置'}\n"
             f"登录用户: {self._settings.speclabos_username or '未登录'}\n"
+            f"{mcp_line}\n"
             f"自动化: {status.automation_provider}\n"
             f"OCR: {status.ocr_mode}\n"
             f"平台: {status.platform_provider}\n"

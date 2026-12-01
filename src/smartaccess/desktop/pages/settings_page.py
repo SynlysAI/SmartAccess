@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PyQt6.QtCore import QUrl
+from PyQt6.QtCore import Qt, QUrl
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -15,6 +15,7 @@ from PyQt6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
@@ -22,6 +23,7 @@ from PyQt6.QtWidgets import (
 )
 
 from smartaccess.desktop.widgets.cards import create_card
+from smartaccess.desktop.widgets.status_pill import StatusPill
 from smartaccess.desktop.widgets.spin_box import (
     FocusWheelDoubleSpinBox,
     FocusWheelSpinBox,
@@ -57,7 +59,8 @@ class SystemSettingsPage(QWidget):
 
         hint = QLabel(
             "页面配置保存在 workspace/app_state/application_settings.json。"
-            "操作系统环境变量优先级最高；服务连接类配置保存后需重启软件生效。"
+            "操作系统环境变量优先级最高；服务连接类配置保存后需重启软件生效，"
+            "「AI 接管（MCP）」设置保存后立即生效。"
         )
         hint.setObjectName("PageHint")
         hint.setWordWrap(True)
@@ -74,6 +77,7 @@ class SystemSettingsPage(QWidget):
         content_layout.addWidget(self._build_execution_section())
         content_layout.addWidget(self._build_ocr_section())
         content_layout.addWidget(self._build_ai_section())
+        content_layout.addWidget(self._build_mcp_section())
         content_layout.addWidget(self._build_platform_section())
         content_layout.addWidget(self._build_messaging_section())
         content_layout.addStretch(1)
@@ -85,12 +89,196 @@ class SystemSettingsPage(QWidget):
         self._state_label.setWordWrap(True)
         root.addWidget(self._state_label)
         self._fill_settings(self._display_settings)
+        self._refresh_mcp_state()
+        self._refresh_mcp_calls()
 
     def on_show(self) -> None:
         """页面显示时重新读取当前配置。"""
 
         self._display_settings = AppSettings.from_env()
         self._fill_settings(self._display_settings)
+        self._refresh_mcp_state()
+        self._refresh_mcp_calls()
+
+    def _build_mcp_section(self) -> QWidget:
+        """构建「AI 接管」：Unified MCP 服务启停、接入地址与工具调用记录。"""
+
+        panel, layout = self._section("AI 接管（Unified MCP）")
+        form = QFormLayout()
+        self._mcp_enabled = QCheckBox("允许 ScienceDiscovery 通过本机 MCP 接入本站")
+        self._mcp_host = QLineEdit()
+        self._mcp_host.setPlaceholderText("127.0.0.1")
+        self._mcp_port = self._port_spin()
+        self._mcp_port.setRange(1, 65535)
+        address_row = QWidget()
+        address_layout = QHBoxLayout(address_row)
+        address_layout.setContentsMargins(0, 0, 0, 0)
+        address_layout.setSpacing(8)
+        address_layout.addWidget(self._mcp_host, 1)
+        address_layout.addWidget(QLabel("端口"))
+        address_layout.addWidget(self._mcp_port)
+        self._mcp_token = self._password_edit()
+        self._mcp_token.setPlaceholderText("留空：自动生成并保存到 <工作区>/station/mcp_token")
+        token_row = QWidget()
+        token_layout = QHBoxLayout(token_row)
+        token_layout.setContentsMargins(0, 0, 0, 0)
+        token_layout.setSpacing(6)
+        token_layout.addWidget(self._mcp_token, 1)
+        self._mcp_regenerate_btn = QPushButton("重新生成")
+        self._mcp_regenerate_btn.setObjectName("Secondary")
+        self._mcp_regenerate_btn.clicked.connect(self._regenerate_mcp_token)
+        token_layout.addWidget(self._mcp_regenerate_btn)
+        form.addRow("启用服务", self._mcp_enabled)
+        form.addRow("监听地址", address_row)
+        form.addRow("访问 Token", token_row)
+        layout.addLayout(form)
+
+        token_hint = QLabel(
+            "只允许 loopback 地址；token 不在界面明文展示，ScienceDiscovery 配置时从文件读取。"
+        )
+        token_hint.setObjectName("PageHint")
+        token_hint.setWordWrap(True)
+        layout.addWidget(token_hint)
+
+        state_row = QHBoxLayout()
+        self._mcp_state = StatusPill("—")
+        self._mcp_state.setCursor(Qt.CursorShape.ArrowCursor)
+        state_row.addWidget(self._mcp_state)
+        self._mcp_url = QLabel("")
+        self._mcp_url.setObjectName("PageHint")
+        self._mcp_url.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        state_row.addWidget(self._mcp_url, 1)
+        state_row.addStretch(1)
+        self._mcp_apply_btn = QPushButton("应用")
+        self._mcp_apply_btn.setObjectName("Secondary")
+        self._mcp_apply_btn.clicked.connect(self._apply_mcp)
+        state_row.addWidget(self._mcp_apply_btn)
+        layout.addLayout(state_row)
+        self._mcp_reason = QLabel("")
+        self._mcp_reason.setObjectName("PageHint")
+        self._mcp_reason.setWordWrap(True)
+        layout.addWidget(self._mcp_reason)
+
+        calls_header = QHBoxLayout()
+        calls_title = QLabel("最近工具调用")
+        calls_title.setObjectName("PageHint")
+        calls_header.addWidget(calls_title)
+        calls_header.addStretch(1)
+        self._mcp_calls_refresh_btn = QPushButton("刷新")
+        self._mcp_calls_refresh_btn.setObjectName("TableToolbarButton")
+        self._mcp_calls_refresh_btn.clicked.connect(self._refresh_mcp_calls)
+        calls_header.addWidget(self._mcp_calls_refresh_btn)
+        layout.addLayout(calls_header)
+        self._mcp_calls = QPlainTextEdit()
+        self._mcp_calls.setReadOnly(True)
+        self._mcp_calls.setMaximumHeight(118)
+        self._mcp_calls.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        layout.addWidget(self._mcp_calls)
+        return panel
+
+    # ------------------------------------------------------------ AI 接管
+    def _mcp_values(self) -> tuple[bool, str, int, str | None]:
+        """读取「AI 接管」分组的当前输入。"""
+
+        return (
+            self._mcp_enabled.isChecked(),
+            self._mcp_host.text().strip() or "127.0.0.1",
+            int(self._mcp_port.value()),
+            self._mcp_token.text().strip() or None,
+        )
+
+    def _apply_mcp(self, *, quiet: bool = False) -> object:
+        """校验、保存并立即应用 MCP 配置，然后刷新状态显示。"""
+
+        enabled, host, port, token = self._mcp_values()
+        status = self._facade.apply_mcp_settings(
+            enabled=enabled, host=host, port=port, token=token
+        )
+        if status.state == "error":
+            # 被拒绝的设置没有改动服务，直接展示拒绝原因，而不是回读旧状态把它盖掉
+            self._show_mcp_status(status)
+        else:
+            self._refresh_mcp_state()
+        if not quiet:
+            if status.state == "error":
+                QMessageBox.warning(self, "AI 接管配置未应用", status.reason)
+            else:
+                QMessageBox.information(
+                    self,
+                    "AI 接管配置已生效",
+                    (
+                        f"状态：{'运行中' if status.state == 'running' else '已停止'}\n"
+                        f"{status.url or ''}\n\n"
+                        "MCP 设置无需重启软件。"
+                        + (f"\n\n{status.warning}" if status.warning else "")
+                    ),
+                )
+        return status
+
+    def _regenerate_mcp_token(self) -> None:
+        """轮换 MCP token；正在运行的服务会重启并立即使用新凭据。"""
+
+        reply = QMessageBox.question(
+            self,
+            "重新生成 Token",
+            "将生成新的 MCP 访问 token，旧 token 立即失效，服务会重启。\n\n继续？",
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+        status = self._facade.regenerate_mcp_token()
+        self._show_mcp_status(status)
+        if status.warning:
+            QMessageBox.warning(self, "无法重新生成", status.warning)
+        else:
+            QMessageBox.information(
+                self,
+                "Token 已轮换",
+                "新 token 已写入工作区 station/mcp_token（0600）。\n"
+                "ScienceDiscovery 侧需要重新读取该文件。",
+            )
+
+    def _refresh_mcp_state(self) -> None:
+        """用门面真实状态刷新状态徽标、地址与原因说明。"""
+
+        if not hasattr(self, "_mcp_state"):
+            return
+        self._show_mcp_status(self._facade.mcp_status())
+
+    def _show_mcp_status(self, status) -> None:
+        """把一个 MCP 状态渲染到徽标、地址与说明。"""
+
+        label = {"running": "运行中", "stopped": "已停止", "error": "异常"}.get(
+            status.state, status.state
+        )
+        self._mcp_state.set_state(label, "neutral" if status.state == "stopped" else status.state)
+        self._mcp_url.setText(status.url or "")
+        self._mcp_url.setCursor(Qt.CursorShape.IBeamCursor)
+        parts = [status.reason] if status.reason else []
+        if status.token_path is not None:
+            parts.append(f"token 文件：{status.token_path}")
+        if status.token_source == "env":
+            parts.append("token 来自环境变量 SMARTACCESS_MCP_TOKEN")
+        if status.warning:
+            parts.append(status.warning)
+        self._mcp_reason.setText("\n".join(parts))
+
+    def _refresh_mcp_calls(self) -> None:
+        """显示最近 10 次工具调用（只有元数据）。"""
+
+        if not hasattr(self, "_mcp_calls"):
+            return
+        records = self._facade.mcp_recent_calls(10)
+        if not records:
+            self._mcp_calls.setPlainText("暂无调用记录")
+            return
+        lines = []
+        for item in records:
+            stamp = item.timestamp[11:19]
+            outcome = "ok" if item.ok else f"fail {item.error_code or ''}".strip()
+            lines.append(
+                f"{stamp}  {item.tool:<28} {outcome:<22} {item.duration_ms:>6} ms  {item.trace_id}"
+            )
+        self._mcp_calls.setPlainText("\n".join(lines))
 
     def _build_header(self) -> QHBoxLayout:
         """构建页面标题和操作按钮。"""
@@ -303,6 +491,10 @@ class SystemSettingsPage(QWidget):
         self._ai_vision_api_key.setText(settings.ai_vision_api_key or "")
         self._ai_vision_timeout.setValue(settings.ai_vision_timeout_seconds)
         self._ai_vision_thinking.setChecked(settings.ai_vision_enable_thinking)
+        self._mcp_enabled.setChecked(settings.mcp_enabled)
+        self._mcp_host.setText(settings.mcp_host)
+        self._mcp_port.setValue(settings.mcp_port if settings.mcp_port > 0 else 7010)
+        self._mcp_token.setText(settings.mcp_token or "")
         self._set_combo(self._platform_provider, settings.platform_provider)
         self._speclabos_base_url.setText(settings.speclabos_base_url or "")
         self._speclabos_api_key.setText(settings.speclabos_api_key or "")
@@ -378,6 +570,10 @@ class SystemSettingsPage(QWidget):
             "SMARTACCESS_AI_VISION_ENABLE_THINKING": self._bool_text(
                 self._ai_vision_thinking.isChecked()
             ),
+            "SMARTACCESS_MCP_ENABLED": self._bool_text(self._mcp_enabled.isChecked()),
+            "SMARTACCESS_MCP_HOST": self._mcp_host.text().strip() or "127.0.0.1",
+            "SMARTACCESS_MCP_PORT": str(self._mcp_port.value()),
+            "SMARTACCESS_MCP_TOKEN": self._mcp_token.text().strip(),
             "SMARTACCESS_PLATFORM_PROVIDER": self._combo_text(
                 self._platform_provider
             ),
@@ -423,11 +619,16 @@ class SystemSettingsPage(QWidget):
             return
         self._apply_runtime_defaults(self._display_settings)
         self._fill_settings(self._display_settings)
-        self._state_label.setText(f"配置已保存：{path}；服务连接配置重启后生效。")
+        # 「AI 接管」保存即生效：先停掉旧服务再按新配置启动，不等重启软件
+        mcp_status = self._apply_mcp(quiet=True)
+        self._state_label.setText(
+            f"配置已保存：{path}；AI 接管（MCP）已{'运行于 ' + mcp_status.url if mcp_status.url else '停止'}，"
+            "其余服务连接配置重启后生效。"
+        )
         QMessageBox.information(
             self,
             "配置已保存",
-            "页面中新建动作与手工校验的默认值已立即生效。"
+            "页面中新建动作与手工校验的默认值、AI 接管（MCP）设置已立即生效。"
             "AI 生成、OCR、平台和消息服务配置将在重启软件后生效。",
         )
 
@@ -449,7 +650,18 @@ class SystemSettingsPage(QWidget):
             return
         self._apply_runtime_defaults(self._display_settings)
         self._fill_settings(self._display_settings)
-        self._state_label.setText("已清除用户配置，当前页面恢复为 .env 与内置默认值。")
+        mcp_status = self._facade.apply_mcp_settings(
+            enabled=self._display_settings.mcp_enabled,
+            host=self._display_settings.mcp_host,
+            port=self._display_settings.mcp_port,
+            token=self._display_settings.mcp_token,
+            persist=False,
+        )
+        self._refresh_mcp_state()
+        self._state_label.setText(
+            "已清除用户配置，当前页面恢复为 .env 与内置默认值；"
+            f"AI 接管（MCP）{'运行于 ' + mcp_status.url if mcp_status.url else '已停止'}。"
+        )
 
     def _apply_runtime_defaults(self, settings: AppSettings) -> None:
         """把无需重建 Provider 的默认值更新到当前进程。

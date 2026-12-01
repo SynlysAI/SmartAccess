@@ -1140,10 +1140,12 @@ class RuntimeFacade:
         host: str,
         port: int,
         token: str | None,
+        persist: bool = True,
     ) -> McpStatus:
-        """校验、持久化并立即应用 MCP 配置。
+        """校验、（可选）持久化并立即应用 MCP 配置。
 
-        保存即生效：先写工作区用户配置，再改当前进程配置并按需启停服务；
+        保存即生效：默认先写工作区用户配置（``persist=False`` 时跳过，供「恢复 .env 默认」使用），
+        再改当前进程配置并按需启停服务；
         最后回读 ``AppSettings.from_env()``，若进程环境变量覆盖了本次设置，
         在 ``warning`` 里说明「重启后会恢复为环境变量的值」。
 
@@ -1152,6 +1154,7 @@ class RuntimeFacade:
             host: 绑定地址，必须是 loopback。
             port: 端口。
             token: 访问 token；为空表示使用工作区自动生成的 token。
+            persist: 是否把本次设置写入工作区用户配置。
 
         Returns:
             应用后的状态；参数非法时返回 ``error`` 且不改动任何配置。
@@ -1176,19 +1179,20 @@ class RuntimeFacade:
                 reason="端口必须在 0–65535 之间",
             )
         token = (token or "").strip() or None
-        try:
-            overrides = AppSettings.load_user_overrides(self.workspace_dir())
-            overrides.update(
-                {
-                    "SMARTACCESS_MCP_ENABLED": "true" if enabled else "false",
-                    "SMARTACCESS_MCP_HOST": host,
-                    "SMARTACCESS_MCP_PORT": str(port),
-                    "SMARTACCESS_MCP_TOKEN": token or "",
-                }
-            )
-            AppSettings.save_user_overrides(self.workspace_dir(), overrides)
-        except OSError as exc:
-            return McpStatus(state="error", host=host, port=port, reason=f"配置写入失败：{exc}")
+        if persist:
+            try:
+                overrides = AppSettings.load_user_overrides(self.workspace_dir())
+                overrides.update(
+                    {
+                        "SMARTACCESS_MCP_ENABLED": "true" if enabled else "false",
+                        "SMARTACCESS_MCP_HOST": host,
+                        "SMARTACCESS_MCP_PORT": str(port),
+                        "SMARTACCESS_MCP_TOKEN": token or "",
+                    }
+                )
+                AppSettings.save_user_overrides(self.workspace_dir(), overrides)
+            except OSError as exc:
+                return McpStatus(state="error", host=host, port=port, reason=f"配置写入失败：{exc}")
         self._settings.mcp_enabled = enabled
         self._settings.mcp_host = host
         self._settings.mcp_port = port
