@@ -142,6 +142,48 @@ class MonitoringViewModel(ViewModel):
             return False
         return self._facade.request_run_stop(target, reason="用户请求停止")
 
+    def start_dry_run(
+        self,
+        workflow_id: str,
+        runtime_inputs: dict[str, str] | None = None,
+    ) -> RunSession:
+        """发起一次空跑（shadow_dry_run）：不产生真实输入，只校验与观测。
+
+        Args:
+            workflow_id: 工作流 ID。
+            runtime_inputs: 运行前填写的输入步骤值。
+
+        Returns:
+            新建运行会话。
+        """
+
+        workflow = self._facade.get_workflow(workflow_id)
+        if workflow is None:
+            raise ValueError(f"工作流不存在: {workflow_id}")
+        session = self._facade.start_shadow_dry_run(workflow, runtime_inputs=runtime_inputs)
+        self._active_session_id = session.session_id
+        self.changed.emit()
+        return session
+
+    def run_context(self, session_id: str | None) -> dict | None:
+        """返回运行上下文摘要（模式 / 触发来源 / grant / revisions）。"""
+
+        if not session_id:
+            return None
+        return self._facade.run_context_summary(session_id)
+
+    def failure_attributions(self, session_id: str | None) -> list[dict]:
+        """返回失败步骤的完整归因（来自 trace 持久化字段）。"""
+
+        if not session_id:
+            return []
+        return self._facade.failure_attributions(session_id)
+
+    def export_evidence_bundle(self, session_id: str) -> dict:
+        """把一次运行打成证据包；在后台线程调用。"""
+
+        return self._facade.export_evidence_bundle(session_id)
+
     def active_session(self) -> RunSession | None:
         """返回当前选中的运行会话。"""
 

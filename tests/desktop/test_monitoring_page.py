@@ -7,7 +7,7 @@ import pytest
 
 pytest.importorskip("PyQt6")
 
-from PyQt6.QtWidgets import QApplication  # noqa: E402
+from PyQt6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 from smartaccess.bootstrap import build_runtime_facade  # noqa: E402
 from smartaccess.shared.config.settings import AppSettings  # noqa: E402
@@ -95,6 +95,169 @@ def _facade(tmp_path: Path):
         )
     )
     return facade
+
+
+def _wait_terminal(facade, session_id: str, timeout: float = 20.0) -> str:
+    import time
+
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        _app().processEvents()
+        session = facade.get_session(session_id)
+        if session is not None and session.status.value in {
+            "completed",
+            "failed",
+            "cancelled",
+        }:
+            return session.status.value
+        time.sleep(0.02)
+    raise AssertionError("run did not finish in time")
+
+
+def test_dry_run_button_creates_shadow_session_without_real_input(tmp_path: Path) -> None:
+    _app()
+    from smartaccess.desktop.pages.monitoring_page import MonitoringPage
+
+    facade = _facade(tmp_path)
+    automation = facade.providers()["automation"]
+    page = MonitoringPage(facade)
+    page._workflow_combo.setCurrentIndex(page._workflow_combo.findData("wf_test"))
+
+    page._start_dry_run()
+    session = page._vm.active_session()
+    assert session is not None and session.context.mode == "shadow_dry_run"
+    status = _wait_terminal(facade, session.session_id)
+
+    assert status in {"completed", "failed"}
+    assert automation.actions == []  # 空跑不触碰真实输入
+    records = facade.read_trace_records(session.session_id)
+    assert records and all(r.mode == "shadow_dry_run" for r in records)
+    action_steps = [r for r in records if r.step_id != "observe_result"]
+    assert action_steps and all(r.provider_mode == "dry_run" for r in action_steps)
+    assert "空跑（不执行真实输入）" in page._status.text()
+    page._refresh()
+    html = page._audit.toHtml()
+    assert "运行上下文" in html
+    assert "空跑（不执行真实输入）" in html
+    assert "触发来源: " in page._audit.toPlainText()
+    assert "revisions: " in page._audit.toPlainText()
+    assert "anchors: " in page._audit.toPlainText()
+
+
+def test_failed_run_audit_shows_full_attribution_from_trace(tmp_path: Path) -> None:
+    _app()
+    from smartaccess.desktop.pages.monitoring_page import MonitoringPage
+
+    facade = _facade(tmp_path)
+    workflow = facade.save_workflow(
+        WorkflowContract(
+            metadata=WorkflowMetadata(
+                workflow_id="wf_fail",
+                author="test",
+                anchor_profile=DEVICE_ID,
+                lifecycle_state="Draft",
+            ),
+            steps=[
+                WorkflowStep(
+                    id="observe_status",
+                    action="ocr",
+                    anchor_id="status_button",
+                    expected_text="never-matches",
+                    match_mode="contains",
+                    timeout_seconds=0.3,
+                )
+            ],
+        )
+    )
+    session = facade.start_run(workflow=workflow, background=False)
+    assert session.status.value == "failed"
+
+    page = MonitoringPage(facade)
+    page._vm.set_active_session(session.session_id)
+    page._refresh()
+
+    text = page._audit.toPlainText()
+    assert "失败归因" in page._audit.toHtml()
+    assert "observation_misread" in text
+    assert "置信度 medium" in text
+    assert "观测到文本" in text
+    assert "matched=False" in text
+    assert "timeout_seconds=0.3" in text
+
+
+def test_legacy_trace_without_attribution_fields_is_marked_not_reinferred(tmp_path: Path) -> None:
+    _app()
+    from smartaccess.desktop.pages.monitoring_page import MonitoringPage
+
+    facade = _facade(tmp_path)
+    workflow = facade.save_workflow(
+        WorkflowContract(
+            metadata=WorkflowMetadata(
+                workflow_id="wf_fail",
+                author="test",
+                anchor_profile=DEVICE_ID,
+                lifecycle_state="Draft",
+            ),
+            steps=[
+                WorkflowStep(
+                    id="observe_status",
+                    action="ocr",
+                    anchor_id="status_button",
+                    expected_text="never-matches",
+                    match_mode="contains",
+                    timeout_seconds=0.3,
+                )
+            ],
+        )
+    )
+    session = facade.start_run(workflow=workflow, background=False)
+    records = facade._run_sessions._traces[session.session_id]
+    facade._run_sessions._traces[session.session_id] = [
+        record.model_copy(
+            update={
+                "failure_confidence": None,
+                "failure_reason": None,
+                "failure_evidence": None,
+            }
+        )
+        for record in records
+    ]
+
+    page = MonitoringPage(facade)
+    attributions = page._vm.failure_attributions(session.session_id)
+
+    assert attributions and attributions[0]["trace_legacy"] is True
+    assert attributions[0]["failure_class"] == "observation_misread"
+    html = page._attribution_html(session.session_id)
+    assert "旧记录" in html
+    assert "置信度 -" in html
+
+
+def test_export_evidence_bundle_writes_content_addressed_directory(tmp_path: Path, monkeypatch) -> None:
+    _app()
+    from smartaccess.desktop.pages.monitoring_page import MonitoringPage
+
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: 0)
+    facade = _facade(tmp_path)
+    workflow = facade.get_workflow("wf_test")
+    assert workflow is not None
+    session = facade.start_run(workflow=workflow, background=False)
+    page = MonitoringPage(facade)
+    page._vm.set_active_session(session.session_id)
+    page._refresh()
+
+    result = page._vm.export_evidence_bundle(session.session_id)
+
+    bundle_dir = Path(result["path"])
+    assert bundle_dir.is_dir() and bundle_dir.parent == tmp_path / "bundles"
+    assert bundle_dir.name == result["bundle_hash"].removeprefix("sha256:")
+    assert (bundle_dir / "manifest.json").is_file()
+    assert (bundle_dir / "trace.jsonl").is_file()
+    assert result["bundle_hash"].startswith("sha256:")
+    page._on_bundle_exported(result)  # 不弹真实对话框，只验证渲染不抛错
+
+    with pytest.raises(ValueError, match="no trace"):
+        facade.export_evidence_bundle("run_without_trace")
 
 
 def test_monitoring_vm_describes_selected_workflow_device(tmp_path: Path) -> None:

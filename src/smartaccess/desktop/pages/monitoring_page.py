@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt
+from pathlib import Path
+
+from PyQt6.QtCore import Qt, QUrl
+from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -16,7 +19,9 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from smartaccess.desktop.shell.theme import SUCCESS, WARNING
 from smartaccess.desktop.viewmodels.monitoring_vm import MonitoringViewModel
+from smartaccess.desktop.widgets.background_worker import BackgroundTask
 from smartaccess.desktop.widgets.log_view import LogView
 from smartaccess.desktop.widgets import rich_text
 from smartaccess.desktop.widgets.runtime_input_dialog import RuntimeInputDialog
@@ -25,6 +30,13 @@ from smartaccess.desktop.widgets.timeline import TimelineTable
 from smartaccess.runtime.application.facade import RuntimeFacade
 from smartaccess.shared.events.bus import RuntimeEvent
 from smartaccess.shared.events.runtime import RuntimeEventName
+
+_MODE_LABEL = {
+    "live": "真实执行",
+    "shadow_dry_run": "空跑（不执行真实输入）",
+    "shadow_replay": "影子回放",
+}
+_CONFIDENCE_COLOR = {"high": SUCCESS, "medium": WARNING}
 
 
 class MonitoringPage(QWidget):
@@ -42,6 +54,7 @@ class MonitoringPage(QWidget):
         self._vm = MonitoringViewModel(facade, self)
         self._vm.changed.connect(self._refresh)
         self._vm.event_received.connect(self._on_event)
+        self._bundle_task: BackgroundTask | None = None
 
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 18, 20, 18)
@@ -90,6 +103,14 @@ class MonitoringPage(QWidget):
         start_btn = QPushButton("开始")
         start_btn.clicked.connect(self._start)
         row.addWidget(start_btn)
+        dry_run_btn = QPushButton("空跑")
+        dry_run_btn.setObjectName("Secondary")
+        dry_run_btn.setToolTip(
+            "空跑：只做动作前校验与动作后观测，不执行真实输入，也不进人工确认；"
+            "wait / OCR 步骤仍会真实读取界面。"
+        )
+        dry_run_btn.clicked.connect(self._start_dry_run)
+        row.addWidget(dry_run_btn)
         stop_btn = QPushButton("停止")
         stop_btn.setObjectName("Danger")
         stop_btn.clicked.connect(self._stop)
@@ -137,7 +158,7 @@ class MonitoringPage(QWidget):
         layout.addWidget(self._timeline, 1)
         self._audit = QTextEdit()
         self._audit.setReadOnly(True)
-        self._audit.setMaximumHeight(150)
+        self._audit.setMaximumHeight(260)
         layout.addWidget(self._audit)
         return panel
 
@@ -157,6 +178,11 @@ class MonitoringPage(QWidget):
         clear_btn.setObjectName("Secondary")
         clear_btn.clicked.connect(self._clear_logs)
         header.addWidget(clear_btn)
+        export_btn = QPushButton("导出证据包")
+        export_btn.setObjectName("Secondary")
+        export_btn.setToolTip("把选中会话的 trace、截图与解析产物打成内容寻址的证据包")
+        export_btn.clicked.connect(self._export_bundle)
+        header.addWidget(export_btn)
         layout.addLayout(header)
         self._log = LogView()
         layout.addWidget(self._log, 1)
@@ -187,8 +213,10 @@ class MonitoringPage(QWidget):
             self._status.setText("状态: 未运行")
             self._audit.clear()
         else:
+            mode = _MODE_LABEL.get(active.context.mode, active.context.mode)
             self._status.setText(
                 f"状态: {active.status.value} / 会话: {active.session_id}"
+                + (f" / {mode}" if active.context.mode != "live" else "")
             )
             self._audit.setHtml(self._audit_html(active.session_id))
         self._log.set_entries(self._vm.logs())
@@ -257,6 +285,61 @@ class MonitoringPage(QWidget):
             self._vm.start_run(str(workflow_id), runtime_inputs)
         except Exception as exc:  # noqa: BLE001
             QMessageBox.critical(self, "启动失败", str(exc))
+
+    def _start_dry_run(self) -> None:
+        """对当前工作流发起空跑：复用非 live 路径，不执行真实输入。"""
+
+        workflow_id = self._workflow_combo.currentData()
+        if not workflow_id:
+            QMessageBox.warning(self, "无法空跑", "请先在工作流设计页保存工作流")
+            return
+        try:
+            runtime_inputs = self._collect_runtime_inputs(str(workflow_id))
+            if runtime_inputs is None:
+                return
+            self._vm.start_dry_run(str(workflow_id), runtime_inputs)
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.critical(self, "空跑失败", str(exc))
+
+    def _export_bundle(self) -> None:
+        """把当前选中会话打成证据包（后台线程，避免阻塞 UI）。"""
+
+        active = self._vm.active_session()
+        if active is None:
+            QMessageBox.information(self, "导出证据包", "当前没有选中的运行会话")
+            return
+        session_id = active.session_id
+        if self._bundle_task is not None and self._bundle_task.isRunning():
+            return
+        self._bundle_task = BackgroundTask(
+            lambda: self._vm.export_evidence_bundle(session_id), self
+        )
+        self._bundle_task.done.connect(self._on_bundle_exported)
+        self._bundle_task.error.connect(
+            lambda message: self._on_bundle_failed(message, session_id)
+        )
+        self._bundle_task.start()
+
+    def _on_bundle_exported(self, result: dict) -> None:
+        path = Path(str(result.get("path") or ""))
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setWindowTitle("证据包已导出")
+        box.setText(
+            f"会话 {result.get('session_id')} 的证据包已写入：\n{path}\n\n"
+            f"bundle: {result.get('bundle_hash')}\n"
+            f"文件数: {result.get('file_count')}，大小: {result.get('total_bytes')} B"
+        )
+        for label in box.findChildren(QLabel):
+            label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        open_btn = box.addButton("打开目录", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton("关闭", QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() is open_btn and path.is_dir():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.resolve())))
+
+    def _on_bundle_failed(self, message: str, session_id: str) -> None:
+        QMessageBox.warning(self, "导出失败", f"会话 {session_id}：{message}")
 
     def _collect_runtime_inputs(self, workflow_id: str) -> dict[str, str] | None:
         """收集当前工作流运行前需要人工填写的输入。
@@ -391,7 +474,71 @@ class MonitoringPage(QWidget):
                 rich_text.field("轨迹记录: ", len(trace)),
             ]
         )
-        return rich_text.panel("会话审计", body)
+        html = rich_text.panel("会话审计", body)
+        html += self._context_html(session_id)
+        html += self._attribution_html(session_id)
+        return html
+
+    def _context_html(self, session_id: str) -> str:
+        """运行上下文：模式 / 触发来源 / 实验 / grant / revisions / provider_mode。"""
+
+        context = self._vm.run_context(session_id)
+        if not context:
+            return ""
+        revisions = context.get("revisions") or {}
+        revision_bits = [
+            f"{name}: {str(value).removeprefix('sha256:')[:12]}…"
+            for name, value in revisions.items()
+        ]
+        rows = [
+            ("模式: ", _MODE_LABEL.get(context.get("mode"), context.get("mode") or "-")),
+            ("触发来源: ", context.get("trigger_source") or "-"),
+            ("实验 ID: ", context.get("experiment_id") or "-"),
+            ("Grant: ", context.get("grant_id") or "-"),
+            ("revisions: ", "；".join(revision_bits) or "-"),
+            ("执行方式: ", "、".join(context.get("provider_modes") or []) or "-"),
+        ]
+        return rich_text.panel(
+            "运行上下文",
+            rich_text.field_list(rows),
+            status="warning" if context.get("mode") not in (None, "live") else "success",
+        )
+
+    def _attribution_html(self, session_id: str) -> str:
+        """失败归因：类别 · 置信度 · 理由 · 证据，直接展示 trace 里归因那一刻的结论。"""
+
+        attributions = self._vm.failure_attributions(session_id)
+        if not attributions:
+            return ""
+        cards: list[str] = []
+        for item in attributions:
+            color = _CONFIDENCE_COLOR.get(str(item.get("confidence")), WARNING)
+            title = (
+                f"{rich_text.text(item.get('step_id'))} · "
+                f"{rich_text.text(item.get('failure_class') or 'unknown')} · "
+                f"<span style='color:{color};'>置信度 {rich_text.text(item.get('confidence') or '-')}</span>"
+            )
+            rows: list[tuple[str, object]] = [
+                ("理由: ", item.get("reason") or "当时未保存归因理由（旧记录）")
+            ]
+            error = item.get("error") or {}
+            if error:
+                rows.append(
+                    ("错误: ", f"{error.get('type') or '-'}: {error.get('message') or ''}")
+                )
+            evidence = item.get("evidence") or {}
+            if evidence:
+                shown = (
+                    f"{key}={value}"
+                    for key, value in evidence.items()
+                    if value is not None and key != "ocr_confidence"
+                )
+                rows.append(("证据: ", "；".join(shown)))
+            cards.append(
+                f"<div style='border-left:3px solid {color};padding-left:10px;margin:4px 0;'>"
+                f"<div style='font-weight:700;'>{title}</div>{rich_text.field_list(rows)}</div>"
+            )
+        return rich_text.panel("失败归因", "".join(cards), status="warning")
 
     @staticmethod
     def _workflow_info_html(summary) -> str:
