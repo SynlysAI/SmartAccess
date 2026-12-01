@@ -1214,14 +1214,18 @@ class Orchestrator:
             grant_id=session.context.grant_id,
         )
         if status != "success":
+            classification = classify_failure(
+                record,
+                incident_type=incident_type,
+                precheck_passed=precheck_passed,
+                timeout_seconds=step.timeout_seconds,
+            )
             record = record.model_copy(
                 update={
-                    "failure_class": classify_failure(
-                        record,
-                        incident_type=incident_type,
-                        precheck_passed=precheck_passed,
-                        timeout_seconds=step.timeout_seconds,
-                    ).failure_class
+                    "failure_class": classification.failure_class,
+                    "failure_confidence": classification.confidence,
+                    "failure_reason": classification.reason,
+                    "failure_evidence": dict(classification.evidence),
                 }
             )
         self._run_sessions.append_trace(record)

@@ -77,6 +77,52 @@ def test_ocr_mismatch_is_attributed_to_observation_misread(tmp_path: Path) -> No
     assert record.failure_class == "observation_misread"
 
 
+def test_full_classification_is_persisted_and_exposed_without_reinference(
+    tmp_path: Path,
+) -> None:
+    """M-UI：置信度、理由与证据随 trace 落盘；UI 读取的是归因那一刻的结论。"""
+
+    facade = _facade(tmp_path)
+    workflow = facade.save_workflow(_workflow("never-matches"))
+    session = facade.start_run(workflow=workflow, background=False)
+
+    record = facade.read_trace_records(session.session_id)[-1]
+    assert record.failure_class == "observation_misread"
+    assert record.failure_confidence == "medium"
+    assert "观测到文本" in (record.failure_reason or "")
+    assert record.failure_evidence["matched"] is False
+    assert record.failure_evidence["actual_text_present"] is True
+    assert record.failure_evidence["timeout_seconds"] == 2.0
+
+    # 磁盘回读（内存 trace 不可用时）同样带扩展字段
+    facade._run_sessions._traces.clear()
+    from_disk = facade.read_trace_records(session.session_id)[-1]
+    assert from_disk.failure_confidence == "medium"
+    assert from_disk.failure_evidence["status"] == "timeout"
+
+    attributions = facade.failure_attributions(session.session_id)
+    assert len(attributions) == 1
+    assert attributions[0]["failure_class"] == "observation_misread"
+    assert attributions[0]["confidence"] == "medium"
+    assert attributions[0]["trace_legacy"] is False
+
+
+def test_legacy_trace_without_attribution_fields_still_loads() -> None:
+    """旧 trace 没有扩展字段：可加载，UI 据此标记为「旧记录，无归因详情」。"""
+
+    from smartaccess.shared.contracts.run_trace import RunTraceRecord
+
+    legacy = (
+        '{"timestamp":"2026-01-01T00:00:00Z","session_id":"run_old","workflow_id":"wf",'
+        '"step_id":"s1","action":{"type":"click"},"wait_strategy":{"type":"none"},'
+        '"status":"failed","failure_class":"ui_drift"}'
+    )
+    record = RunTraceRecord.model_validate_json(legacy)
+    assert record.failure_class == "ui_drift"
+    assert record.failure_confidence is None
+    assert record.failure_reason is None
+    assert record.failure_evidence is None
+
 def test_successful_step_has_no_failure_class(tmp_path: Path) -> None:
     facade = _facade(tmp_path)
     workflow = facade.save_workflow(_workflow("Running"))

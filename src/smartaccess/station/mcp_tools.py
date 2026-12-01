@@ -49,7 +49,7 @@ from smartaccess.station.capability import (
     check_parameters,
     validate_workflow_against_capability,
 )
-from smartaccess.station.evidence import collect_session_artifacts, pack_evidence_bundle
+from smartaccess.station.evidence import export_session_bundle
 from smartaccess.station.grant import verify_grant
 from smartaccess.station.run_lock import InstrumentRunLock
 from smartaccess.station.window_match import match_window
@@ -58,8 +58,6 @@ SCHEMA_VERSION = 1
 SUPPORTED_MODES: tuple[str, ...] = ("live", "shadow_dry_run")
 DEFAULT_TRACE_PAGE = 200
 DEFAULT_ASSET_PAGE = 50
-PROPOSAL_ARTIFACTS: tuple[str, ...] = ("anchor", "workflow", "parser")
-_PROPOSAL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 _ASSET_ID = re.compile(r"^asset_[A-Za-z0-9_-]{8,64}$")
 _PARSER_ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 _PARSER_VERSION = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
@@ -1156,22 +1154,20 @@ class StationToolset:
         """把一次运行打成内容寻址的证据包。"""
 
         records = self._facade.read_trace_records(session_id)
-        if not records:
+        session = self._facade.get_session(session_id)
+        try:
+            bundle = export_session_bundle(
+                self._workspace,
+                session_id,
+                records,
+                mode=session.context.mode if session is not None else None,
+            )
+        except ValueError as exc:
             raise StationToolError(
                 "NOT_FOUND",
-                f"session '{session_id}' has no trace to bundle",
+                str(exc),
                 {"session_id": session_id},
-            )
-        session = self._facade.get_session(session_id)
-        revisions = next((r.revisions for r in records if r.revisions is not None), None)
-        bundle = pack_evidence_bundle(
-            session_id=session_id,
-            trace=records,
-            artifacts=collect_session_artifacts(self._workspace, session_id),
-            revisions=revisions,
-            mode=session.context.mode if session is not None else None,
-            output_dir=self._workspace / "bundles",
-        )
+            ) from exc
         return {
             "schema_version": SCHEMA_VERSION,
             "session_id": session_id,

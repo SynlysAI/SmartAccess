@@ -370,3 +370,43 @@ def collect_session_artifacts(workspace_dir: Path, session_id: str) -> dict[str,
             continue
         artifacts[relative] = path.read_bytes()
     return artifacts
+
+
+def export_session_bundle(
+    workspace_dir: str | Path,
+    session_id: str,
+    records: Iterable[RunTraceRecord],
+    *,
+    mode: str | None = None,
+) -> EvidenceBundle:
+    """把一次运行的 trace 与工作区产物打成证据包。
+
+    MCP 工具 ``get_evidence_bundle`` 与桌面「导出证据包」共用这一条路径：
+    trace 由调用方从运行会话服务读取（内存优先、磁盘兜底），
+    产物由 :func:`collect_session_artifacts` 从 ``runs/<session_id>`` 收集。
+
+    Args:
+        workspace_dir: 工作区根目录；bundle 写到 ``<workspace>/bundles/<hash>/``。
+        session_id: 运行会话 ID。
+        records: 该会话的 trace 记录。
+        mode: 运行模式；缺省时从 trace 推断。
+
+    Returns:
+        打包结果。
+
+    Raises:
+        ValueError: 没有任何 trace 可打包。
+    """
+
+    items = list(records)
+    if not items:
+        raise ValueError(f"session '{session_id}' has no trace to bundle")
+    revisions = next((item.revisions for item in items if item.revisions is not None), None)
+    return pack_evidence_bundle(
+        session_id=session_id,
+        trace=items,
+        artifacts=collect_session_artifacts(Path(workspace_dir), session_id),
+        revisions=revisions,
+        mode=mode,
+        output_dir=Path(workspace_dir) / "bundles",
+    )

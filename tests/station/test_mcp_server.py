@@ -170,6 +170,31 @@ def test_disabled_flag_means_zero_footprint(tmp_path: Path) -> None:
     assert not (tmp_path / "station" / "mcp_token").exists()
 
 
+def test_tool_calls_are_logged_as_metadata_only(server) -> None:
+    """M-UI：每次工具调用只记元数据；请求体与结果不进日志。"""
+
+    async def run() -> None:
+        async with _mcp_client(_url(server, MCP_PATH), _headers(server)) as (read, write, _):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                await session.call_tool("list_instruments", {})
+                await session.call_tool("get_instrument_state", {"instrument_id": "missing"})
+
+    asyncio.run(run())
+
+    recent = {item.tool: item for item in server.call_log.recent(10)}
+    assert recent["list_instruments"].ok is True
+    assert recent["list_instruments"].error_code is None
+    assert recent["get_instrument_state"].ok is False
+    assert recent["get_instrument_state"].error_code == "NOT_FOUND"
+    assert recent["list_instruments"].trace_id.startswith("mcp_")
+    assert server.call_log.path.parent.name == "station"
+    raw = server.call_log.path.read_text(encoding="utf-8")
+    assert server.config.token not in raw
+    assert "grant" not in raw.lower()
+    assert "instrument_id" not in raw  # 响应体不落盘
+
+
 def test_refuses_non_loopback_host(tmp_path: Path) -> None:
     facade = build_runtime_facade(
         AppSettings(workspace_dir=tmp_path, ocr_mode="stub")

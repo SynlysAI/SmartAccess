@@ -39,6 +39,7 @@ from pydantic import BaseModel, ValidationError
 
 from smartaccess.runtime.application.facade import RuntimeFacade
 from smartaccess.shared.config.settings import AppSettings
+from smartaccess.station.mcp_call_log import McpCallLog
 from smartaccess.station.mcp_tools import StationToolError, StationToolset
 
 logger = logging.getLogger(__name__)
@@ -162,20 +163,54 @@ def is_loopback(host: str) -> bool:
         return False
 
 
-def _envelope(tool_name: str, invoke: Callable[[], dict[str, Any]]) -> ToolResponse:
-    """执行工具并套上统一信封。"""
+def _serve(server: Any) -> None:
+    """在线程里跑 uvicorn；端口绑定失败时 uvicorn 会 ``sys.exit(1)``，这里接住并记日志。"""
+
+    try:
+        server.run()
+    except SystemExit as exc:  # noqa: BLE001 - uvicorn 启动失败的退出方式
+        logger.error("MCP 服务线程退出（退出码 %s）", getattr(exc, "code", None))
+
+
+def mcp_preflight(settings: AppSettings) -> str | None:
+    """启动前检查；返回不能启动的原因码，可启动时返回 None。
+
+    Returns:
+        ``disabled`` / ``dependency_missing`` / ``non_loopback`` 之一，或 None。
+    """
+
+    if not settings.mcp_enabled:
+        return "disabled"
+    try:
+        import mcp  # noqa: F401
+        import uvicorn  # noqa: F401
+    except ImportError:
+        return "dependency_missing"
+    if not is_loopback(settings.mcp_host):
+        return "non_loopback"
+    return None
+
+
+def _envelope(
+    tool_name: str,
+    invoke: Callable[[], dict[str, Any]],
+    *,
+    call_log: McpCallLog | None = None,
+) -> ToolResponse:
+    """执行工具并套上统一信封；有调用日志时只记元数据（不含参数与结果）。"""
 
     trace_id = "mcp_" + uuid.uuid4().hex[:12]
+    started = time.perf_counter()
     try:
-        return ToolResponse(ok=True, data=invoke(), trace_id=trace_id)
+        response = ToolResponse(ok=True, data=invoke(), trace_id=trace_id)
     except StationToolError as exc:
-        return ToolResponse(
+        response = ToolResponse(
             ok=False,
             error=ToolErrorBody(code=exc.code, message=exc.message, details=exc.details),
             trace_id=trace_id,
         )
     except ValidationError as exc:
-        return ToolResponse(
+        response = ToolResponse(
             ok=False,
             error=ToolErrorBody(
                 code="INVALID_ARGUMENT",
@@ -186,7 +221,7 @@ def _envelope(tool_name: str, invoke: Callable[[], dict[str, Any]]) -> ToolRespo
         )
     except Exception as exc:  # noqa: BLE001 - 传输层兜底，不能让异常穿透到 MCP
         logger.exception("MCP tool %s failed", tool_name)
-        return ToolResponse(
+        response = ToolResponse(
             ok=False,
             error=ToolErrorBody(
                 code="INTERNAL",
@@ -195,9 +230,27 @@ def _envelope(tool_name: str, invoke: Callable[[], dict[str, Any]]) -> ToolRespo
             ),
             trace_id=trace_id,
         )
+    if call_log is not None:
+        error_code = response.error.code if response.error is not None else None
+        try:
+            call_log.record(
+                tool=tool_name,
+                ok=response.ok,
+                trace_id=trace_id,
+                duration_ms=(time.perf_counter() - started) * 1000,
+                error_code=error_code,
+            )
+        except Exception:  # noqa: BLE001 - 日志失败不影响工具返回
+            logger.warning("MCP 调用日志记录失败: %s", tool_name, exc_info=True)
+    return response
 
 
-def register_tools(server: Any, toolset: StationToolset) -> list[str]:
+def register_tools(
+    server: Any,
+    toolset: StationToolset,
+    *,
+    call_log: McpCallLog | None = None,
+) -> list[str]:
     """把 14 个工具注册到 FastMCP。
 
     每个工具都是显式签名的薄包装：FastMCP 据此生成 input schema，
@@ -207,10 +260,17 @@ def register_tools(server: Any, toolset: StationToolset) -> list[str]:
     Args:
         server: ``FastMCP`` 实例。
         toolset: 工具面实现。
+        call_log: 可选调用日志；提供时每次工具调用只记元数据。
 
     Returns:
         注册的工具名列表。
     """
+
+
+    def _env(tool_name: str, invoke: Callable[[], dict[str, Any]]) -> ToolResponse:
+        """套信封并把元数据写入调用日志（不记参数与结果）。"""
+
+        return _envelope(tool_name, invoke, call_log=call_log)
 
     from mcp.types import ToolAnnotations
 
@@ -222,12 +282,12 @@ def register_tools(server: Any, toolset: StationToolset) -> list[str]:
     def list_instruments() -> ToolResponse:
         """List every instrument configured on this station with its capability revision."""
 
-        return _envelope("list_instruments", toolset.list_instruments)
+        return _env("list_instruments", toolset.list_instruments)
 
     def get_instrument_capabilities(instrument_id: str) -> ToolResponse:
         """Return the full instrument capability (actions, parameters, risk classes, data products) and its revision."""
 
-        return _envelope(
+        return _env(
             "get_instrument_capabilities",
             lambda: toolset.get_instrument_capabilities(instrument_id),
         )
@@ -235,21 +295,21 @@ def register_tools(server: Any, toolset: StationToolset) -> list[str]:
     def get_instrument_state(instrument_id: str) -> ToolResponse:
         """Return window presence, revisions, active session and lock state for an instrument."""
 
-        return _envelope(
+        return _env(
             "get_instrument_state", lambda: toolset.get_instrument_state(instrument_id)
         )
 
     def capture_screen(instrument_id: str, region: dict[str, float] | None = None) -> ToolResponse:
         """Capture the instrument window as PNG (base64). Optional normalized region {x,y,width,height}. Read-only regarding instrument state; on Windows it may bring the window to the foreground."""
 
-        return _envelope(
+        return _env(
             "capture_screen", lambda: toolset.capture_screen(instrument_id, region)
         )
 
     def resolve_anchor(instrument_id: str, anchor_id: str) -> ToolResponse:
         """Return anchor candidates (regions, confidence, reason) and the current OCR observation. Candidates only: this tool cannot click."""
 
-        return _envelope(
+        return _env(
             "resolve_anchor", lambda: toolset.resolve_anchor(instrument_id, anchor_id)
         )
 
@@ -257,7 +317,7 @@ def register_tools(server: Any, toolset: StationToolset) -> list[str]:
     def validate_workflow(workflow: dict[str, Any], instrument_id: str) -> ToolResponse:
         """Statically validate a workflow (workflow.yaml as JSON) against anchors and capability. Returns {ok, issues[], revisions}."""
 
-        return _envelope(
+        return _env(
             "validate_workflow", lambda: toolset.validate_workflow(workflow, instrument_id)
         )
 
@@ -269,7 +329,7 @@ def register_tools(server: Any, toolset: StationToolset) -> list[str]:
     ) -> ToolResponse:
         """Verify the execution_grant, validate the workflow, bind parameters and precheck the instrument. Returns a run_id; does not touch the instrument. parameters: {step_id: value | {param: value}}. mode: live | shadow_dry_run."""
 
-        return _envelope(
+        return _env(
             "prepare_run",
             lambda: toolset.prepare_run(grant, workflow, parameters, mode),
         )
@@ -277,7 +337,7 @@ def register_tools(server: Any, toolset: StationToolset) -> list[str]:
     def execute_approved_workflow(run_id: str) -> ToolResponse:
         """Execute a prepared run on the real instrument (destructive). Re-checks grant validity, revisions and the instrument lock; returns a session_id."""
 
-        return _envelope(
+        return _env(
             "execute_approved_workflow",
             lambda: toolset.execute_approved_workflow(run_id),
         )
@@ -285,7 +345,7 @@ def register_tools(server: Any, toolset: StationToolset) -> list[str]:
     def cancel_run(run_id: str) -> ToolResponse:
         """Request cancellation of a run started via MCP (destructive: stops the instrument workflow)."""
 
-        return _envelope("cancel_run", lambda: toolset.cancel_run(run_id))
+        return _env("cancel_run", lambda: toolset.cancel_run(run_id))
 
     # ---------------------------------------------------------------- data
     def list_data_assets(
@@ -295,7 +355,7 @@ def register_tools(server: Any, toolset: StationToolset) -> list[str]:
     ) -> ToolResponse:
         """List data assets (run artifacts plus ingested files) with stable asset_id, sha256, QC status and derived parsers; cursor-paginated. Read-only."""
 
-        return _envelope(
+        return _env(
             "list_data_assets",
             lambda: toolset.list_data_assets(instrument_id, limit, cursor),
         )
@@ -305,7 +365,7 @@ def register_tools(server: Any, toolset: StationToolset) -> list[str]:
     ) -> ToolResponse:
         """Parse a data asset with a versioned parser (chosen by parser_id, capability data_products or file format); auto-ingests run artifacts; returns output, QC and provenance. UNAVAILABLE when no parser handles the format."""
 
-        return _envelope(
+        return _env(
             "parse_data_asset",
             lambda: toolset.parse_data_asset(asset_id, parser_id, version),
         )
@@ -314,7 +374,7 @@ def register_tools(server: Any, toolset: StationToolset) -> list[str]:
     def get_run_trace(session_id: str, after_seq: int | None = None, limit: int = 200) -> ToolResponse:
         """Read run_trace.jsonl records by cursor (seq). Use after_seq to catch up after a disconnect."""
 
-        return _envelope(
+        return _env(
             "get_run_trace",
             lambda: toolset.get_run_trace(session_id, after_seq, limit),
         )
@@ -322,7 +382,7 @@ def register_tools(server: Any, toolset: StationToolset) -> list[str]:
     def get_evidence_bundle(session_id: str) -> ToolResponse:
         """Pack a run into a content-addressed evidence bundle; returns bundle hash, path and manifest."""
 
-        return _envelope(
+        return _env(
             "get_evidence_bundle", lambda: toolset.get_evidence_bundle(session_id)
         )
 
@@ -361,12 +421,18 @@ def register_tools(server: Any, toolset: StationToolset) -> list[str]:
     return names
 
 
-def build_mcp_app(toolset: StationToolset, config: McpServerConfig) -> Any:
+def build_mcp_app(
+    toolset: StationToolset,
+    config: McpServerConfig,
+    *,
+    call_log: McpCallLog | None = None,
+) -> Any:
     """构建带鉴权的 Streamable-HTTP ASGI 应用。
 
     Args:
         toolset: 工具面实现。
         config: 端点配置。
+        call_log: 可选调用日志，透传给工具信封。
 
     Returns:
         ASGI 应用（需已安装 ``mcp``）。
@@ -385,7 +451,7 @@ def build_mcp_app(toolset: StationToolset, config: McpServerConfig) -> Any:
         json_response=True,
         log_level="ERROR",
     )
-    register_tools(server, toolset)
+    register_tools(server, toolset, call_log=call_log)
 
     @server.custom_route(HEALTH_PATH, methods=["GET"])
     async def _health(_request: Any) -> JSONResponse:
@@ -404,12 +470,19 @@ class McpServerHandle:
     token_path: Path | None
     server: Any
     thread: threading.Thread
+    call_log: McpCallLog | None = None
 
     @property
     def started(self) -> bool:
         """服务是否已完成启动（端口已绑定）。"""
 
         return bool(getattr(self.server, "started", False))
+
+    @property
+    def alive(self) -> bool:
+        """服务线程是否仍在运行。"""
+
+        return self.started and self.thread.is_alive()
 
     @property
     def port(self) -> int:
@@ -432,6 +505,8 @@ class McpServerHandle:
 
         self.server.should_exit = True
         self.thread.join(timeout=timeout)
+        if self.thread.is_alive():
+            logger.warning("MCP 服务线程在 %.1fs 内未退出", timeout)
 
 
 def start_mcp_server(
@@ -439,6 +514,7 @@ def start_mcp_server(
     facade: RuntimeFacade,
     *,
     toolset: StationToolset | None = None,
+    call_log: McpCallLog | None = None,
 ) -> McpServerHandle | None:
     """按配置在后台线程启动 MCP 服务。
 
@@ -446,24 +522,27 @@ def start_mcp_server(
         settings: 应用配置。
         facade: 运行时门面。
         toolset: 可选的已构造工具面（测试用）；缺省按配置构造。
+        call_log: 可选调用日志；缺省在工作区 ``station/`` 下新建一个。
 
     Returns:
-        服务句柄；未启用、依赖缺失或配置非法时返回 None。
+        服务句柄（启动失败时 ``started`` 为 False）；未启用、依赖缺失或配置非法时返回 None。
     """
 
-    if not settings.mcp_enabled:
+    reason = mcp_preflight(settings)
+    if reason == "disabled":
         return None
-    try:
-        import mcp  # noqa: F401
-        import uvicorn
-    except ImportError:
+    if reason == "dependency_missing":
         logger.warning("SMARTACCESS_MCP_ENABLED=true 但未安装 mcp/uvicorn，MCP 服务未启动")
         return None
-    if not is_loopback(settings.mcp_host):
+    if reason == "non_loopback":
         logger.error(
             "MCP 服务拒绝绑定非 loopback 地址 %s；Unified MCP 只在本机暴露", settings.mcp_host
         )
         return None
+    import uvicorn
+
+    if call_log is None:
+        call_log = McpCallLog(facade.workspace_dir())
     toolset = toolset or StationToolset(facade=facade, grant_secret=settings.grant_secret)
     token, token_path = (
         (settings.mcp_token, None)
@@ -473,7 +552,7 @@ def start_mcp_server(
     config = McpServerConfig(
         token=token, host=settings.mcp_host, port=settings.mcp_port
     )
-    app = build_mcp_app(toolset, config)
+    app = build_mcp_app(toolset, config, call_log=call_log)
     server = uvicorn.Server(
         uvicorn.Config(
             app,
@@ -483,16 +562,23 @@ def start_mcp_server(
             access_log=False,
         )
     )
-    thread = threading.Thread(target=server.run, name="smartaccess-mcp", daemon=True)
+    thread = threading.Thread(target=_serve, args=(server,), name="smartaccess-mcp", daemon=True)
     thread.start()
     deadline = time.monotonic() + 5.0
     while not server.started and thread.is_alive() and time.monotonic() < deadline:
         time.sleep(0.02)
     handle = McpServerHandle(
-        config=config, token_path=token_path, server=server, thread=thread
+        config=config,
+        token_path=token_path,
+        server=server,
+        thread=thread,
+        call_log=call_log,
     )
     if not handle.started:
-        logger.error("MCP 服务启动失败（端口 %s 被占用？）", settings.mcp_port)
+        # 端口被占用或启动超时：让残留线程退出，避免句柄被丢弃后留下僵尸服务。
+        server.should_exit = True
+        thread.join(timeout=1.0)
+        logger.error("MCP 服务启动失败（端口 %s 被占用或启动超时）", settings.mcp_port)
         return handle
     logger.info(
         "Unified MCP 已启动: %s（token: %s）",

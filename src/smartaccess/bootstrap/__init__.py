@@ -53,11 +53,9 @@ def run_desktop(settings: AppSettings | None = None) -> int:
 
     start_remote_task_listener(settings, facade=facade)
     start_heartbeat_reporter(settings, facade=facade)
-    # Unified MCP（SD → SA）：默认关闭且零开销；开启后才导入并在后台线程监听 loopback:7010。
-    if settings.mcp_enabled:
-        from smartaccess.station.mcp_server import start_mcp_server
-
-        start_mcp_server(settings, facade=facade)
+    # Unified MCP（SD → SA）：句柄由门面持有，桌面「AI 接管」面板据此启停与展示状态；
+    # 默认关闭且零开销，开启后才导入 mcp 并在后台线程监听 loopback:7010。
+    facade.start_mcp_server()
 
     from smartaccess.desktop.shell.app import run_app
 

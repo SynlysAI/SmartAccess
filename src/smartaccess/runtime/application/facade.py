@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import secrets
+from dataclasses import dataclass, replace
 from pathlib import Path
 import threading
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from smartaccess.runtime.application.ports import (
     ArtifactStore,
@@ -54,6 +55,9 @@ from smartaccess.shared.contracts.workflow import WorkflowContract, WorkflowIncr
 from smartaccess.shared.events.bus import EventBus, Subscriber
 from smartaccess.shared.logging import get_logger
 
+if TYPE_CHECKING:  # station 包会反向导入本模块，运行期只能懒加载
+    from smartaccess.station.mcp_call_log import McpCallLog, McpCallRecord
+
 
 @dataclass(slots=True)
 class RuntimeStatus:
@@ -65,6 +69,24 @@ class RuntimeStatus:
     platform_provider: str
     ai_text_provider: str
     ai_vision_provider: str
+
+
+@dataclass(frozen=True, slots=True)
+class McpStatus:
+    """Unified MCP 服务状态（桌面「AI 接管」面板展示用）。
+
+    ``state`` 只有三种：``running`` / ``stopped`` / ``error``；``reason`` 说明原因，
+    ``warning`` 只在「界面设置已应用、但进程环境变量会在重启后覆盖它」时出现。
+    """
+
+    state: str
+    host: str
+    port: int
+    url: str | None = None
+    token_path: Path | None = None
+    token_source: str = "none"
+    reason: str = ""
+    warning: str | None = None
 
 
 class RuntimeFacade:
@@ -137,6 +159,8 @@ class RuntimeFacade:
         self._capabilities = capabilities
         self._data_intelligence = data_intelligence
         self._logger = get_logger()
+        self._mcp: Any | None = None
+        self._mcp_call_log: McpCallLog | None = None
 
     @property
     def capabilities(self) -> Any | None:
@@ -1012,4 +1036,376 @@ class RuntimeFacade:
             "orchestrator": self._orchestrator,
             "migration": self._migration,
             "ai_generator": self._ai_generator,
+        }
+
+    # ------------------------------------------------------------------ MCP
+    # SmartAccess 是唯一的 MCP Server；句柄由门面持有，桌面「AI 接管」面板只读状态、
+    # 通过这里启停。mcp/uvicorn 是可选依赖，只在真正需要启动时才导入。
+    def attach_mcp_server(self, handle: Any | None) -> None:
+        """接管由外部（如启动脚本）已启动的 MCP 句柄。
+
+        Args:
+            handle: ``McpServerHandle``；传入 None 等价于丢弃当前句柄而不停止服务。
+        """
+
+        self._mcp = handle
+
+    def mcp_status(self) -> McpStatus:
+        """返回 Unified MCP 的当前状态。"""
+
+        from smartaccess.station.mcp_server import TOKEN_FILE, is_loopback
+
+        settings = self._settings
+        base = McpStatus(
+            state="stopped",
+            host=settings.mcp_host,
+            port=settings.mcp_port,
+        )
+        token_path: Path | None = None
+        if settings.mcp_token:
+            base = replace(base, token_source="env")
+        else:
+            candidate = self.workspace_dir() / TOKEN_FILE
+            token_path = candidate if candidate.exists() else None
+            base = replace(base, token_source="file" if token_path else "none", token_path=token_path)
+        handle = self._mcp
+        if handle is None:
+            reason = "未启用" if not settings.mcp_enabled else "未启动"
+            if settings.mcp_enabled and not is_loopback(settings.mcp_host):
+                reason = "已启用，但 host 不是 loopback 地址，服务拒绝启动"
+            return replace(base, reason=reason)
+        if not handle.alive:
+            return replace(
+                base,
+                state="error",
+                port=handle.config.port,
+                reason=f"服务未启动或已退出（端口 {handle.config.port} 可能被占用）",
+            )
+        return replace(
+            base,
+            state="running",
+            port=handle.port,
+            url=handle.url,
+            reason="ScienceDiscovery 可通过该地址接入",
+        )
+
+    def start_mcp_server(self) -> McpStatus:
+        """按当前配置启动 MCP；未启用或前置检查失败时返回对应状态，不抛异常。"""
+
+        if not self._settings.mcp_enabled:
+            return self.mcp_status()
+        from smartaccess.station.mcp_server import mcp_preflight, start_mcp_server
+
+        reason = mcp_preflight(self._settings)
+        if reason == "dependency_missing":
+            return replace(
+                self.mcp_status(),
+                state="error",
+                reason="未安装 mcp/uvicorn（pip install smartaccess[mcp]）",
+            )
+        if reason == "non_loopback":
+            return replace(
+                self.mcp_status(),
+                state="error",
+                reason="Unified MCP 只允许绑定本机 loopback 地址",
+            )
+        if reason == "disabled":
+            return self.mcp_status()
+        self._stop_mcp_handle()
+        handle = start_mcp_server(self._settings, self, call_log=self._mcp_call_log_or_create())
+        self._mcp = handle
+        status = self.mcp_status()
+        if handle is None:
+            return replace(status, state="error", reason="MCP 服务启动失败")
+        if status.state == "running":
+            self._logger.info("Unified MCP 已由门面接管: %s", status.url)
+        return status
+
+    def stop_mcp_server(self) -> McpStatus:
+        """停止运行中的 MCP 服务并返回状态。"""
+
+        self._stop_mcp_handle()
+        return self.mcp_status()
+
+    def restart_mcp_server(self) -> McpStatus:
+        """重启 MCP 服务；未启用时等价于停止。"""
+
+        self._stop_mcp_handle()
+        return self.start_mcp_server()
+
+    def apply_mcp_settings(
+        self,
+        *,
+        enabled: bool,
+        host: str,
+        port: int,
+        token: str | None,
+    ) -> McpStatus:
+        """校验、持久化并立即应用 MCP 配置。
+
+        保存即生效：先写工作区用户配置，再改当前进程配置并按需启停服务；
+        最后回读 ``AppSettings.from_env()``，若进程环境变量覆盖了本次设置，
+        在 ``warning`` 里说明「重启后会恢复为环境变量的值」。
+
+        Args:
+            enabled: 是否启用。
+            host: 绑定地址，必须是 loopback。
+            port: 端口。
+            token: 访问 token；为空表示使用工作区自动生成的 token。
+
+        Returns:
+            应用后的状态；参数非法时返回 ``error`` 且不改动任何配置。
+        """
+
+        from smartaccess.station.mcp_server import is_loopback
+
+        host = (host or "").strip()
+        port = int(port)
+        if not is_loopback(host):
+            return McpStatus(
+                state="error",
+                host=host or self._settings.mcp_host,
+                port=port,
+                reason="Unified MCP 只允许绑定本机 loopback 地址（127.0.0.1 / localhost / ::1）",
+            )
+        if not 0 <= port <= 65535:
+            return McpStatus(
+                state="error",
+                host=host,
+                port=port,
+                reason="端口必须在 0–65535 之间",
+            )
+        token = (token or "").strip() or None
+        try:
+            overrides = AppSettings.load_user_overrides(self.workspace_dir())
+            overrides.update(
+                {
+                    "SMARTACCESS_MCP_ENABLED": "true" if enabled else "false",
+                    "SMARTACCESS_MCP_HOST": host,
+                    "SMARTACCESS_MCP_PORT": str(port),
+                    "SMARTACCESS_MCP_TOKEN": token or "",
+                }
+            )
+            AppSettings.save_user_overrides(self.workspace_dir(), overrides)
+        except OSError as exc:
+            return McpStatus(state="error", host=host, port=port, reason=f"配置写入失败：{exc}")
+        self._settings.mcp_enabled = enabled
+        self._settings.mcp_host = host
+        self._settings.mcp_port = port
+        self._settings.mcp_token = token
+        # 未启用时 start 不会启动任何服务，所以先显式停掉运行中的句柄
+        self._stop_mcp_handle()
+        status = self.start_mcp_server()
+        overridden = self._mcp_env_overrides(enabled, host, port, token)
+        if overridden:
+            return replace(
+                status,
+                warning=(
+                    "进程环境变量优先于界面设置："
+                    + "、".join(overridden)
+                    + "；本次已立即生效，但重启软件后将恢复为环境变量的值"
+                ),
+            )
+        return status
+
+    def regenerate_mcp_token(self) -> McpStatus:
+        """轮换 token 并重启服务，使其立即使用新凭据。
+
+        Returns:
+            应用后的状态；token 由环境变量提供时返回 ``error`` 并说明原因。
+        """
+
+        import os
+
+        from smartaccess.station.mcp_server import TOKEN_FILE
+
+        if self._settings.mcp_token:
+            return replace(
+                self.mcp_status(),
+                warning=(
+                    "token 由环境变量 SMARTACCESS_MCP_TOKEN 提供，无法在界面轮换；"
+                    "请修改 .env 或系统环境后重启软件"
+                ),
+            )
+        path = self.workspace_dir() / TOKEN_FILE
+        token = secrets.token_urlsafe(32)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(token + "\n", encoding="utf-8")
+            os.chmod(path, 0o600)
+            overrides = AppSettings.load_user_overrides(self.workspace_dir())
+            overrides["SMARTACCESS_MCP_TOKEN"] = ""
+            AppSettings.save_user_overrides(self.workspace_dir(), overrides)
+        except OSError as exc:
+            return replace(self.mcp_status(), reason=f"token 写入失败：{exc}")
+        status = self.start_mcp_server()
+        return replace(status, reason=f"token 已轮换，旧凭据立即失效。{status.reason}")
+
+    def mcp_recent_calls(self, limit: int = 10) -> list[McpCallRecord]:
+        """返回最近的工具调用元数据（newest 在前）。"""
+
+        if self._mcp_call_log is None:
+            return []
+        return self._mcp_call_log.recent(limit)
+
+    def _mcp_call_log_or_create(self) -> McpCallLog:
+        from smartaccess.station.mcp_call_log import McpCallLog
+
+        if self._mcp_call_log is None:
+            self._mcp_call_log = McpCallLog(self.workspace_dir())
+        return self._mcp_call_log
+
+    def _stop_mcp_handle(self) -> None:
+        handle = self._mcp
+        self._mcp = None
+        if handle is None:
+            return
+        try:
+            handle.stop()
+        except Exception:  # noqa: BLE001 - 停止失败不能阻断重启
+            self._logger.exception("停止 MCP 服务失败")
+
+    def _mcp_env_overrides(
+        self, enabled: bool, host: str, port: int, token: str | None
+    ) -> list[str]:
+        """找出会覆盖界面设置的进程环境变量名。"""
+
+        effective = AppSettings.from_env(workspace_dir=self.workspace_dir())
+        names: list[str] = []
+        if effective.mcp_enabled != enabled:
+            names.append("SMARTACCESS_MCP_ENABLED")
+        if effective.mcp_host != host:
+            names.append("SMARTACCESS_MCP_HOST")
+        if effective.mcp_port != port:
+            names.append("SMARTACCESS_MCP_PORT")
+        if (effective.mcp_token or None) != token:
+            names.append("SMARTACCESS_MCP_TOKEN")
+        return names
+
+    # ------------------------------------------------------------ 运行审计
+    def start_shadow_dry_run(
+        self,
+        workflow: WorkflowContract,
+        *,
+        runtime_inputs: dict[str, str] | None = None,
+    ) -> RunSession:
+        """发起一次空跑：复用编排器的非 live 路径，不产生真实输入。
+
+        ``RunContext(mode="shadow_dry_run")`` 让编排器对非 wait/ocr 步骤跳过执行器与
+        人工确认栅栏，只做动作前校验与动作后观测；trace 记 ``mode`` 与 ``provider_mode``。
+
+        Args:
+            workflow: 待空跑的工作流。
+            runtime_inputs: 运行前填写的输入步骤值。
+
+        Returns:
+            创建的运行会话。
+        """
+
+        return self.start_run(
+            workflow,
+            background=True,
+            runtime_inputs=runtime_inputs,
+            trigger_source="local",
+            context=RunContext(mode="shadow_dry_run"),
+        )
+
+    def failure_attributions(self, session_id: str) -> list[dict[str, Any]]:
+        """返回会话中失败步骤的完整归因结论（来自 trace 持久化字段，不重新推断）。
+
+        Args:
+            session_id: 运行会话 ID。
+
+        Returns:
+            每条失败记录一个字典：step_id / status / error / failure_class /
+            confidence / reason / evidence。旧 trace 缺少扩展字段时相应值为 None。
+        """
+
+        items: list[dict[str, Any]] = []
+        for record in self.read_trace_records(session_id):
+            if record.status not in ("failed", "timeout"):
+                continue
+            items.append(
+                {
+                    "step_id": record.step_id,
+                    "status": record.status,
+                    "error": (
+                        record.error.model_dump(exclude_none=True) if record.error else None
+                    ),
+                    "failure_class": record.failure_class,
+                    "confidence": record.failure_confidence,
+                    "reason": record.failure_reason,
+                    "evidence": dict(record.failure_evidence or {}),
+                    "trace_legacy": record.failure_reason is None,
+                }
+            )
+        return items
+
+    def run_context_summary(self, session_id: str) -> dict[str, Any] | None:
+        """返回一次运行的上下文摘要（模式、触发来源、grant、实验与 revisions）。
+
+        Args:
+            session_id: 运行会话 ID。
+
+        Returns:
+            摘要字典；会话不存在且无 trace 时为 None。
+        """
+
+        session = self.get_session(session_id)
+        records = self.read_trace_records(session_id)
+        if session is None and not records:
+            return None
+        context = session.context if session is not None else None
+        record = records[0] if records else None
+        revisions = next((item.revisions for item in records if item.revisions is not None), None)
+        return {
+            "session_id": session_id,
+            "workflow_id": (
+                session.workflow_id if session is not None else (record.workflow_id if record else None)
+            ),
+            "mode": (context.mode if context is not None else None) or (record.mode if record else None),
+            "trigger_source": session.trigger_source if session is not None else None,
+            "experiment_id": (
+                context.experiment_id if context is not None else None
+            )
+            or (record.experiment_id if record else None),
+            "grant_id": (
+                context.grant_id if context is not None else None
+            )
+            or (record.grant_id if record else None),
+            "revisions": revisions.model_dump(exclude_none=True) if revisions is not None else {},
+            "provider_modes": sorted(
+                {item.provider_mode for item in records if item.provider_mode}
+            ),
+            "trace_records": len(records),
+        }
+
+    def export_evidence_bundle(self, session_id: str) -> dict[str, Any]:
+        """把一次运行打成内容寻址证据包。
+
+        Args:
+            session_id: 运行会话 ID。
+
+        Returns:
+            含 ``path`` / ``bundle_hash`` / ``file_count`` / ``total_bytes`` 的字典。
+
+        Raises:
+            ValueError: 会话没有任何 trace。
+        """
+
+        from smartaccess.station.evidence import export_session_bundle
+
+        session = self.get_session(session_id)
+        bundle = export_session_bundle(
+            self.workspace_dir(),
+            session_id,
+            self.read_trace_records(session_id),
+            mode=session.context.mode if session is not None else None,
+        )
+        return {
+            "session_id": session_id,
+            "path": str(bundle.path),
+            "bundle_hash": bundle.bundle_hash,
+            "file_count": bundle.file_count,
+            "total_bytes": bundle.total_bytes,
         }

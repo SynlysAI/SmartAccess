@@ -20,6 +20,7 @@ FailureClass = Literal[
     "parse_error",
     "unknown",
 ]
+FailureConfidence = Literal["high", "medium", "low"]
 
 
 class ActionPayload(FlexibleContractModel):
@@ -84,6 +85,11 @@ class RunTraceRecord(ContractModel):
     experiment_id: str | None = None
     revisions: TraceRevisions | None = None
     failure_class: FailureClass | None = None
+    # ---- M-UI 站端扩展：归因时的完整结论（可选，旧 trace 仍可加载） ----
+    # 不在 UI 里用缺少上下文的 trace 重新推断，而是保留归因那一刻的置信度、理由与证据。
+    failure_confidence: FailureConfidence | None = None
+    failure_reason: str | None = None
+    failure_evidence: dict[str, Any] | None = None
     evidence_bundle: str | None = None
     mode: RunMode | None = None
     grant_id: str | None = None

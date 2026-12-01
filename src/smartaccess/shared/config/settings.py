@@ -82,20 +82,28 @@ class AppSettings(BaseModel):
     grant_secret: str | None = Field(default=None)
 
     @classmethod
-    def from_env(cls) -> "AppSettings":
+    def from_env(cls, *, workspace_dir: str | Path | None = None) -> "AppSettings":
         """从环境变量、用户配置和项目根目录 .env 文件读取配置。
+
+        Args:
+            workspace_dir: 可选工作区目录；提供时直接使用，否则按环境变量 / .env 解析。
+                桌面端在已知工作区的情况下应传入，避免读到另一个工作区的用户配置。
 
         Returns:
             应用配置对象。
         """
 
         env_file_values = cls._read_env_file()
-        workspace_dir = Path(
-            os.getenv("SMARTACCESS_WORKSPACE_DIR")
-            or env_file_values.get("SMARTACCESS_WORKSPACE_DIR")
-            or "workspace"
+        workspace_path = (
+            Path(workspace_dir)
+            if workspace_dir is not None
+            else Path(
+                os.getenv("SMARTACCESS_WORKSPACE_DIR")
+                or env_file_values.get("SMARTACCESS_WORKSPACE_DIR")
+                or "workspace"
+            )
         )
-        user_values = cls.load_user_overrides(workspace_dir)
+        user_values = cls.load_user_overrides(workspace_path)
 
         def _get(name: str, default: str | None = None) -> str | None:
             value = os.getenv(name)
@@ -155,7 +163,7 @@ class AppSettings(BaseModel):
         ) or "http://100.84.59.58:8090"
 
         return cls(
-            workspace_dir=workspace_dir,
+            workspace_dir=workspace_path,
             log_level=_get("SMARTACCESS_LOG_LEVEL", "INFO") or "INFO",
             automation_provider=(
                 _get("SMARTACCESS_AUTOMATION_PROVIDER", "stub") or "stub"
