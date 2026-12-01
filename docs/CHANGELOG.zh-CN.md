@@ -1,5 +1,45 @@
 # SmartAccess 功能更新日志
 
+## 2026-12-01 v1.5.0 架构边界修正：SmartAccess = Edge Evolution Runtime，Proposal 契约与 intake
+
+本版修正 RSI 的职责边界：**RSI Intelligence（分析、根因推理、候选生成、策略搜索、下一轮决策）只属于 ScienceDiscovery；SmartAccess 只实现 Edge Evolution Runtime**——能力与证据、Proposal 校验、Edge Evaluation、生命周期与安全、确定性失败分类。SpecLabOS 仍是业务权限与治理层，Proposal 不能绕过 Execution Grant。代码审查确认 SmartAccess 内此前**没有任何 RSI 智能逻辑**，唯一占位是 `submit_proposal`；职责越界只存在于文档，本版一并修正。
+
+### 契约
+
+- 新增跨仓库契约 `smartaccess.shared.contracts.evolution`：`ImprovementProposal`（`source_system = science_discovery`、`artifact_type` 白名单、`base_revision`、按 artifact 判别的 `mutation` op 联合、可选 `target_revision` 提示、`evidence_refs`、`evaluation_requirements`、`risk_level`、`rationale`、带时区 `created_at`）、`EvaluationResult`（指标对比 / 回归 / 安全门 / `PASS | FAIL | INSUFFICIENT_EVIDENCE | REQUIRES_HUMAN_REVIEW`，决策与门、回归事实必须一致）、生命周期（`candidate → validated → approved → canary → active`，`rejected` 不可复活）。
+- Mutation 白名单全部声明式、不含代码：anchor（`set_observe_region` / `shift_action_region` / `set_grounding` / `raise_risk_class`，只能升风险、区域不得越界、不删 precheck、结果含 R3 拒绝）；workflow（`set_expected_text` / `set_match_mode` / `set_timeout_seconds` / `set_wait_seconds` / `set_poll_interval_seconds`，不得增删重排步骤、改动作、关掉 `requires_confirmation`）；parser（`set_config` 只改已有键，`id/version/kind/schema_ref/formats` 不可变，变更后必须过引擎配置模型）。
+- 样例 `docs/contracts/examples/evolution/{improvement_proposal,evaluation_result}.yaml`；字段全表 `docs/contracts/interfaces.md` §19–§21。
+
+### Proposal intake（`runtime/evolution/`）
+
+- `runtime/evolution/proposals.py`：12 项固定顺序校验——schema → source_system → artifact_exists → base_revision_current → mutation_ops_whitelisted → mutation_applied（字典投影上原子应用 + 既有契约复验）→ safety_invariants → target_revision_recomputed → evidence_verifiable → risk_level_consistent → evaluation_requirements_known → persisted。
+- 服务端权威：`target_revision` = 复验后模型的 `content_revision`（parser 为 `config_hash`），调用方提示不一致即拒；`risk_level` 以服务端推算为准（anchor 取被触碰锚点最高风险，workflow 取被触碰步骤有效风险，parser 为 R0），低报即拒；`base_revision` 过期即拒并返回 `current_revision`。
+- 证据完整性：`evidence_bundle` 必须在 `workspace/bundles/` 可校验（复用 `verify_evidence_bundle`），`eval_case` 必须是站内 scenario_id；缺失 `EVIDENCE_MISSING`，篡改 `EVIDENCE_INVALID`。
+- `runtime/evolution/store.py`：`workspace/evolution/proposals/<id>/{proposal,validation}.json` write-once；同 `proposal_id` 同内容幂等（`duplicate = true`），不同内容 `CONFLICT`，存储不可写 `UNAVAILABLE`；替代占位路径 `workspace/station/proposals/`。
+- `runtime/evolution/mutations/`：op 应用与契约复验分离；anchor op 同时作用于顶层 `anchors` 与 `views[].anchors`（运行时按 views 取锚点，否则 revision 变了运行时读到的还是旧区域）；`runtime/evolution` 不导入任何 LLM 客户端、不访问网络、不碰设备（边界测试守护）。
+- `submit_proposal` 就地升级（工具数仍 14，组标签 `evolution`）：形状 / 枚举错误 `INVALID_ARGUMENT` 不落盘；语义拒绝是 `ok: true` 的业务结果（`status: rejected` + `issues[]`）。
+
+### 文档
+
+- `docs/architecture/ai-native-station-overview.zh-CN.md`：三层职责与权威矩阵、硬约束 4/5（SA 不做 RSI Intelligence；Proposal 不等于生效）、拓扑图、接口表、§4.5 Proposal 契约、兼容表、排除项、术语表。
+- `docs/PRD-station-intelligence.zh-CN.md`：定位、场景 C（识别与候选生成在 SD）、原则 1、进化页改为提案收件 + 校验结果 + Evaluation Result、§5.2 流程、指标、明确不做、SD 依赖。
+- `docs/DEV-PRD-station-intelligence.zh-CN.md`：§2 代码结构（`runtime/evolution/` 取代 `rsi/`，删除 `operators/`）、§6 M3 重写为 M3-1…M3-10（契约与 intake ✅ v1.5.0）、M4 归 SD、附录 A.8/A.9/B/C/D.4、工作量。
+- `docs/roadmap/station-rsi-milestones.zh-CN.md`：M3 目标 / 退出标准 / 任务重排、SD Proposal 外部依赖、M4 归 SD、风险项。
+- `docs/contracts/interfaces.md` §13 / §14.6 / §16 / 新增 §19–§21；`docs/contracts/mcp-server.zh-CN.md` 版本、工具表、§6.2 提案协议、§9 安全边界、§11 兼容说明；`README.md` 边界声明；`ai/memory/repo/{milestones,glossary}.md` VER8 与术语。
+- 守护：`tests/docs/test_docs_boundary_consistency.py`——7 份活文档不含旧措辞（「站端自己变好」「自动开始第一次进化」「LLM 提议 + 阈值网格」「rsi/operators」等）、含必需边界措辞、`src/smartaccess` 无 `rsi/` 目录、`runtime/evolution` 不导入 `ai_generator`。
+
+### 验证
+
+- 全仓库 `pytest`：532 passed / 0 failed（本任务新增 72 条：契约 22、intake 20、文档边界 26，`submit_proposal` 由 1 条占位测试改为 5 条；其余增量为并行进行中的桌面端改动，不属于本版）。
+- `smartaccess-eval run --all`：7/7 通过（评测底座未受影响）。
+- `ruff check` 对新增模块与测试全部通过（仓库既有 ruff 基线未变）。
+
+### 已知限制
+
+- Evaluation 引擎、scorecard、配对检验、Evaluation Case 固化与 split、审批 / Canary / 回滚、Anchor / Workflow 提案评测、进化页 UI、`get_evaluation_result` 工具均未实现（M3-3 起）；`EvaluationResult` 目前只有契约与样例。
+- 真机基线与 M1-10 SD 联调仍待排期；`submit_proposal` 语义变更（`target_revision` 可选、`status` 改为 `candidate | rejected`、落盘路径迁移）无在线消费者。
+- anchor op 只在归一化坐标上生效，`pixel` 按参考截图尺寸换算；`observe_region` 仍是 anchors 契约的前向兼容扩展字段。
+
 ## 2026-11-30 v1.4.0 站端智能 M0 + M1 + M2（数据智能）：能力描述、Unified MCP、受控执行、数据资产
 
 本版把 SmartAccess 从「仪器接入与执行工具」升级为「站端统一 MCP 能力平台」：ScienceDiscovery 通过 MCP 发现设备、理解能力、校验并准备工作流、凭 SpecLabOS 签发的 `execution_grant` 受控执行，再取回 trace 与证据包。工具面**没有任何坐标级操作**。

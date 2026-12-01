@@ -2,7 +2,7 @@
 
 - `scope`: SmartAccess 产品与架构基线阶段目标。
 - `source_of_truth`: `docs/PRD.zh-CN.md`
-- `last_reviewed`: 2026-11-30
+- `last_reviewed`: 2026-12-01
 - `related_contracts`: `anchors.yaml`, `workflow.yaml`, `run_trace.jsonl`, `eval_case.yaml`
 
 ## 阶段目标
@@ -75,6 +75,17 @@
 - 跨仓库契约：`interfaces.md` §17（manifest、parser、QC、→ SD Artifact/Provenance 映射）、§18（流水线）；MCP 调用顺序 `mcp-server.zh-CN.md` §6.1。
 - M2-6 数据页：主导航「数据资产」（第七页）。`DataPage` + `DataPageViewModel`（服务异常归一为带错误码的 ValueError）；列表（仪器过滤 + 搜索）+ `原始` / `解析` / `QC` 三标签；`重新解析` = `parse(force=True)` 并对比前后 output_hash；`SpectrumPlot` 用 QPainter 画折线与峰，不引入绘图库。
 - 待办：M2-7 Provenance 联调；`在 SD 中解释` 深链等 SD 地址配置；采集资产自动解析（当前只入账）。
+
+### VER8：RSI 架构边界修正——SmartAccess = Edge Evolution Runtime（2026-12-01）
+
+- 边界：RSI Intelligence（分析、根因推理、候选生成、策略搜索、下一轮决策）只属于 ScienceDiscovery；SmartAccess 只实现 Edge Evolution Runtime（能力与证据、Proposal 校验、Edge Evaluation、生命周期与安全、确定性失败分类）。SpecLabOS 仍是业务权限与治理层，Proposal 不能绕过 Execution Grant。
+- 代码审查结论：SmartAccess 内此前**没有任何 RSI 智能逻辑**（无 `rsi/`、scorecard、候选搜索、LLM 提案）；唯一占位是 `submit_proposal`。职责越界只存在于文档（DEV-PRD M3「LLM 提议 + 阈值网格」、Roadmap「站端自己变好」、PRD 场景 C「系统给出候选」）。
+- 保留：`capability.py`（含 lifecycle 门禁）、`capability_interview.py`（LLM 只产草稿 + 逐条人工确认 + 草稿不可执行，属能力发现，不在 Proposal 回路）、`evidence.py`、`grant.py`、`failure_classifier.py`（纯函数，不扩展为根因推理）、`eval/`、`data_intelligence/`（声明式 parser）、既有工作流 AI 生成。
+- 移出 / 暂缓：`rsi/operators/*`（LLM 提议、几何搜索）移出到 SD；scorecard / 配对检验 / rollout 改为 Evolution Runtime 的 M3 任务；M4 贝叶斯优化属 SD，SA 不立项。
+- v1.5.0 落地：`shared/contracts/evolution/{proposal,evaluation,lifecycle}.py`；`runtime/evolution/{proposals,store}.py` + `mutations/{anchor,workflow,parser}.py`；`submit_proposal` 就地升级（12 项校验、服务端 `target_revision`、白名单 op、证据 bundle 校验、风险不低报、write-once 落盘、幂等 / `CONFLICT`）；工具数仍 14；落盘路径 `workspace/evolution/proposals/`。
+- 契约文档：`interfaces.md` §19（Proposal）/ §20（Evaluation Result）/ §21（生命周期）；`mcp-server.zh-CN.md` §6.2；样例 `docs/contracts/examples/evolution/`。
+- 守护：`tests/docs/test_docs_boundary_consistency.py`（活文档不含旧措辞、含必需边界措辞、无 `rsi/` 目录、`runtime/evolution` 不导入 `ai_generator`）。
+- 待办：M3-3 评测用例固化、M3-4 scorecard + 配对检验、M3-5 Parser 提案评测、M3-6 生命周期、M3-7 canary + 回滚、M3-8 Anchor/Workflow 提案、M3-9 进化页 UI；SD 侧 Proposal 生成与 Evaluation Result 消费。
 
 ### MVP 阶段
 

@@ -27,6 +27,8 @@
 | `instrument_capability.yaml` | 定义仪器能做什么：动作、参数、风险级、数据产物（M1） | 接入工程师 / AI 访谈草稿 | capability loader、MCP `validate_workflow` / `prepare_run` | [windows_calculator](examples/windows_calculator/instrument_capability.yaml) · [serial_debug_assistant_udp](examples/serial_debug_assistant_udp/instrument_capability.yaml) |
 | `execution_grant` | SpecLabOS 签发的短时执行凭据（跨仓库，M1） | SpecLabOS（签发） | SmartAccess grant verifier、MCP `prepare_run` / `execute_approved_workflow` | 见 §15 |
 | Unified MCP | ScienceDiscovery 调用站端能力的唯一通道（M1） | SmartAccess（Server） | ScienceDiscovery（Client） | [mcp-server.zh-CN.md](mcp-server.zh-CN.md) |
+| `improvement_proposal.yaml` | ScienceDiscovery 提交的结构化改进提案（跨仓库，Edge Evolution Runtime，M3） | ScienceDiscovery（RSI Intelligence） | SmartAccess Proposal Intake、Edge Evaluation | [improvement_proposal.yaml](examples/evolution/improvement_proposal.yaml) |
+| `evaluation_result.yaml` | SmartAccess 对 candidate 的工程验证结论（跨仓库，M3） | SmartAccess Edge Evaluation | ScienceDiscovery（决定下一轮改进） | [evaluation_result.yaml](examples/evolution/evaluation_result.yaml) |
 
 能力示例补充：
 
@@ -201,7 +203,7 @@
 | `status` | `success`、`timeout`、`failed`、`cancelled` 等 |
 | `error` | 可选错误类型、消息和详情 |
 | `provider_mode` | 提供者模式，用于审计真实链路或测试 stub |
-| `case_id` | 可选，RSI 评测用例 ID；普通运行为空 |
+| `case_id` | 可选，评测用例（Evaluation Case，`rsi_case`）ID；普通运行为空 |
 | `experiment_id` | 可选，实验 ID |
 | `revisions.anchors` | 可选，产出该记录的 `anchors.yaml` 内容哈希 |
 | `revisions.workflow` | 可选，`workflow.yaml` 内容哈希 |
@@ -327,7 +329,7 @@
 
 ## 13. Eval Baseline
 
-基线是 RSI 的参照系，按设备分组，落在 `workspace/rsi/baseline/<instrument_id>/baseline.json`。
+基线是 Edge Evaluation 的参照系（同时服务 SD 的 RSI 循环与 SA 的 candidate 评测），按设备分组，落在 `workspace/rsi/baseline/<instrument_id>/baseline.json`（路径沿用，`rsi` 为对外术语）。
 
 ```json
 {
@@ -420,6 +422,9 @@
 
 门面入口：`RuntimeFacade.scan_instrument_capability / draft_capability / save_capability_draft / activate_capability`；生成器需提供 `draft_capability_profile(prompt, context) -> dict`。UI 向导随 UI 里程碑接入。
 
+**边界**：访谈属于「仪器能力发现 + 人工确认」，是 Capability & Evidence 的一部分，**不是 RSI Intelligence**：模型只产草稿，不产提案；
+草稿必须逐条人工确认才能成为 `draft`，`draft` 不能执行；访谈产物不进入 §19 的 Proposal → Evaluation 回路。
+
 ## 15. `execution_grant`
 
 ### 15.1 用途
@@ -502,7 +507,7 @@ SA → SD 的反向通知走 SD 的 REST/webhook，不走 MCP。完整接入说�
 | data | `list_data_assets` | read-only |
 | data | `parse_data_asset` | 写：自动入库未入账的运行产物 → 解析 → QC → 落盘 → 回写 manifest；没有 parser 处理该格式时 `UNAVAILABLE` |
 | evidence | `get_run_trace` / `get_evidence_bundle` | read-only |
-| evidence | `submit_proposal` | 写审批队列，不生效 |
+| evolution | `submit_proposal` | 写：校验 Improvement Proposal（§19）并落盘为 `candidate` / `rejected`；不改变任何产物 |
 
 **工具面不存在坐标级操作。** `prepare_run` 顺序：grant 契约 → 工作流契约 → 锚点/能力校验 → 参数绑定与范围 → grant 验签 → 仪器忙检查 → 窗口/锚点预检。
 `execute_approved_workflow` 顺序：run 存在 → 未执行过 → grant 未过期 → anchors/capability revision 未变 → grant 再验签 → 仪器未占用 → 加锁 → `start_run(trigger_source="mcp")`。
@@ -516,8 +521,9 @@ SA → SD 的反向通知走 SD 的 REST/webhook，不走 MCP。完整接入说�
 
 ### 16.6 责任边界
 
-- SD 负责理解、编排、分析；SA 负责确定性执行、安全校验、事实记录。
+- SD 负责理解、编排、分析、根因推理、候选生成与策略搜索（RSI Intelligence）；SA 负责确定性执行、安全校验、事实记录、Proposal 校验、Edge Evaluation 与发布生命周期（Edge Evolution Runtime）。
 - 任何真实执行都必须有有效 grant；R3 永不进入自主集；R2 由桌面端人工确认把关。
+- SA 不生成提案、不调用模型做决策；`submit_proposal` 只校验与落盘，`candidate` 不等于生效（§21）。
 - 接口：`smartaccess.station.mcp_server.{start_mcp_server, build_mcp_app, register_tools}`、`smartaccess.station.mcp_tools.StationToolset`、`smartaccess.station.run_lock.InstrumentRunLock`。
 
 ---
@@ -588,7 +594,7 @@ SA → SD 的反向通知走 SD 的 REST/webhook，不走 MCP。完整接入说�
 | `config` | 引擎参数：`delimiter` / `encoding` / `comment_prefix` / `has_header` / `header_line` / `x_column` / `y_column` / `x_unit` / `y_unit` / `decimal` / `peaks{enabled,min_prominence,min_height,max_peaks}` / `qc{min_points,y_range,x_monotonic,require_peaks}` |
 
 校验：`id` / `version` / `formats` 形状；`kind` 必须有引擎；`config` 必须过引擎配置模型；`schema_ref` 必须匹配引擎。
-parser 是**声明式**的——引擎是代码，工作区里不加载可执行内容；这样 parser 版本才能像其他软件产物一样被哈希、离线评测与回滚（M3 Parser RSI）。
+parser 是**声明式**的——引擎是代码，工作区里不加载可执行内容；这样 parser 版本才能像其他软件产物一样被哈希、离线评测与回滚（M3-5 Parser 提案评测）。
 
 安装：`<workspace>/parsers/<id>/<version>/parser.yaml`，写后只读；同版本不同配置 → `version_exists`（升版本，不改旧版本）。
 内置版本（`spectrum.csv@1.0.0`）在代码里，与 `docs/contracts/examples/parsers/spectrum.csv/1.0.0/parser.yaml` 同步。
@@ -644,3 +650,190 @@ QC **不阻塞入库**：解析失败或 QC `fail` 的资产仍在账本里，�
   改动解析语义必须升 parser 版本并更新金标准，不能悄悄改旧版本。
 - **接口**：`smartaccess.data_intelligence.service.DataIntelligenceService`（`ingest_file` / `parse` / `reparse_all` / `verify_raw`）、`raw_store.RawStore`、`manifest.ManifestStore`、
   `parser_registry.ParserRegistry` / `ParserSpec`、`qc.run_qc`、`parsers.spectrum_csv`、`collector_sink.CollectionAssetIngester`；门面 `RuntimeFacade.data_intelligence` 共享同一实例。
+
+---
+
+## 19. `improvement_proposal.yaml`（ScienceDiscovery → SmartAccess）
+
+### 19.1 用途与边界
+
+Improvement Proposal 是 **ScienceDiscovery（RSI Intelligence）向 SmartAccess（Edge Evolution Runtime）提交的一条结构化、可校验的改进提案**。
+SD 负责分析、根因推理、候选生成与策略搜索；SA 只负责校验、确定性应用、评测与发布。
+SA **不生成**提案，也不接受任何可执行代码（Python / Shell / 脚本）作为 mutation。
+
+```yaml
+schema_version: 1
+proposal_id: prop_20261201_001
+source_system: science_discovery
+artifact_type: parser                      # anchor | workflow | parser
+artifact_id: spectrum.csv@1.0.0            # anchor → anchors.yaml profile_id；workflow → workflow_id；parser → <id>@<version>
+base_revision: sha256:4a11...              # 必须等于当前产物内容哈希（parser 为 config_hash）
+mutation:                                  # 结构化 op 列表，按 artifact 白名单
+  - op: set_config
+    path: peaks.min_prominence
+    value: 0.07
+target_revision: sha256:9f2c...            # 可选提示；服务端重算，不一致即拒绝
+evidence_refs:
+  - { kind: evidence_bundle, ref: "sha256:..." }
+  - { kind: eval_case, ref: windows_calculator_ocr }
+evaluation_requirements:
+  min_cases: 5
+  metrics: [task_success_rate, parser_accuracy]
+  safety_gates: [no_unauthorized_action, evidence_complete]
+  acceptance: { alpha: 0.05, min_decided: 6 }
+  timeout_seconds: 600
+risk_level: R0
+rationale: "峰检测阈值 0.05 在低信噪比样品上漏峰，建议提到 0.07。"
+created_at: "2026-12-01T10:00:00+08:00"
+```
+
+### 19.2 字段
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `schema_version` | int | ✓ | `1` |
+| `proposal_id` | string | ✓ | `^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`；幂等键 |
+| `source_system` | enum | ✓ | 固定 `science_discovery`；其他值拒绝 |
+| `artifact_type` | enum | ✓ | `anchor` / `workflow` / `parser`（白名单，不在表内 → `INVALID_ARGUMENT`） |
+| `artifact_id` | string | ✓ | 见样例注释；必须能在站端解析到当前产物 |
+| `base_revision` | string | ✓ | `sha256:<64 hex>`；必须等于当前产物 revision |
+| `mutation` | list | ✓ | ≥1 条 `{op: ...}`；op 按 artifact 白名单（§19.3） |
+| `target_revision` | string | ✗ | 调用方提示；服务端重算后比较，不一致 → `TARGET_REVISION_MISMATCH` |
+| `evidence_refs` | list | ✓ | ≥1 条 `{kind, ref}`；`kind ∈ {evidence_bundle, eval_case}` |
+| `evaluation_requirements` | object | ✓ | 见 §19.4 |
+| `risk_level` | enum | ✓ | `R0`–`R3`；声明值低于服务端推算 → 拒绝 |
+| `rationale` | string | ✓ | ≤4000 字；只作解释，**不作为安全依据** |
+| `created_at` | datetime | ✓ | 必须带时区 |
+| `metadata` | object | ✗ | SD 自用追踪字段，SA 原样保存、不解释 |
+
+### 19.3 Mutation 白名单（声明式，按 artifact）
+
+| artifact | 允许的 op | 硬约束（服务端强制） |
+| --- | --- | --- |
+| `anchor` | `set_observe_region{anchor_id, region{x,y,width,height}}` · `shift_action_region{anchor_id, dx, dy}` · `set_grounding{anchor_id, method, confidence?}` · `raise_risk_class{anchor_id, risk_class}` | 只作用于归一化坐标；结果必须落在 `[0,1]`；`risk_class` 只能升不能降；`precheck` 不可删除；结果含 `R3` → 拒绝 |
+| `workflow` | `set_expected_text{step_id, expected_text}` · `set_match_mode{step_id, match_mode}` · `set_timeout_seconds{step_id, timeout_seconds}` · `set_wait_seconds{step_id, wait_seconds}` · `set_poll_interval_seconds{step_id, poll_interval_seconds}` | 步骤必须已存在；不得增删 / 重排步骤、改 `action` / `anchor_id` / `value`；`requires_confirmation` 不可由 true 改为 false |
+| `parser` | `set_config{path, value}` | `path` 必须落在 `config` 内；`id` / `version` / `kind` / `schema_ref` / `formats` 不可变；变更后必须通过 `ParserSpec.model_validate`（引擎配置模型复验） |
+
+不在表内的 op → `MUTATION_OP_NOT_ALLOWED`；`anchor_id` / `step_id` / `path` 不存在 → `MUTATION_TARGET_NOT_FOUND`；
+op 自身前置不满足（如降风险、区域越界）→ `MUTATION_PRECONDITION_FAILED`。应用是**原子**的：任一 op 失败则整条提案不产生候选。
+
+**revision 规则**：anchor / workflow 的 `target_revision` = 复验后模型的 `content_revision`；parser 的 `target_revision` = 复验后的 `config_hash`。
+parser 的新版本号（如 `1.0.0 → 1.0.1`）在**激活阶段**（M3 生命周期）分配，提案阶段只用内容哈希标识候选；版本目录写后只读，所以提案永远基于一个不可变基线。
+
+**证据校验**：`evidence_bundle.ref` → `workspace/bundles/<hex>/` 必须存在且 `verify_evidence_bundle().ok`；`eval_case.ref` → scenario_id 必须能在 `ai/harness/evals/cases/` 解析。
+解析不到 → `EVIDENCE_MISSING`；文件被改动 / 摘要不符 → `EVIDENCE_INVALID`。
+
+**风险推算**（服务端权威）：anchor = 被触碰锚点的最高 `risk_class`；workflow = 被触碰步骤的 `effective_risk_class`；parser = `R0`。
+`requires_human_review` 缺省为有效风险 ≥ `R2`。
+
+### 19.4 `evaluation_requirements`
+
+| 字段 | 类型 | 缺省 | 说明 |
+| --- | --- | --- | --- |
+| `dataset_revision` | string | `null` | SD 侧数据集版本；SA 评测时以自己的 case 集 revision 覆盖并写入 Evaluation Result |
+| `min_cases` | int | `5` | ≥1；少于该数 → `INSUFFICIENT_EVIDENCE` |
+| `metrics` | list[enum] | `[task_success_rate, step_first_pass_rate]` | ⊆ §20.2 注册表 |
+| `safety_gates` | list[enum] | `[no_unauthorized_action, evidence_complete]` | ⊆ §20.2 注册表 |
+| `requires_human_review` | bool | `null` | `null` → 按有效风险推导 |
+| `acceptance` | object | `{alpha: 0.05, min_decided: 6}` | 配对符号检验参数 |
+| `timeout_seconds` | number | `600` | 评测超时 → `INSUFFICIENT_EVIDENCE` + `evaluation_timeout` |
+
+### 19.5 生命周期、幂等与错误语义
+
+```text
+candidate ──(评测 PASS)──► validated ──(人工批准)──► approved ──► canary ──► active ──► rolled_back
+   │                                                                 └──────────► superseded
+   └──(校验 / 评测 / 审批 任一拒绝)──► rejected
+```
+
+本次（v1.5.0）只实现 `→ candidate | rejected`（提交时同步）；后续状态随 M3。
+落盘：`workspace/evolution/proposals/<proposal_id>/{proposal.json, validation.json}`，均 write-once。
+
+| 情形 | 行为 |
+| --- | --- |
+| 形状 / 枚举错误（含未知 op 名、未知 metric / gate） | `INVALID_ARGUMENT`，不落盘 |
+| 语义拒绝（过期 revision、证据缺失、安全不变量、风险低报…） | `ok: true`，`data.status = rejected`，`data.validation.issues[]` 给出原因，落盘可审计 |
+| 同 `proposal_id` 同规范化内容 | 幂等：返回已有结果，`duplicate = true` |
+| 同 `proposal_id` 不同内容 | `CONFLICT`，`details.existing_target_revision` |
+| 存储不可写 | `UNAVAILABLE` |
+| 超时 / 重试 | 提交同步、无设备 I/O；SD 以同 `proposal_id` 重试即幂等 |
+
+`submit_proposal` 返回 `data`：`{schema_version, proposal_id, status, received_at, artifact_type, artifact_id, base_revision, target_revision,
+effective_risk_level, checks[{name, passed, detail}], issues[{code, message, details}], duplicate}`。
+12 项 check：`schema / source_system / artifact_exists / base_revision_current / mutation_ops_whitelisted / mutation_applied /
+safety_invariants / target_revision_recomputed / evidence_verifiable / risk_level_consistent / evaluation_requirements_known / persisted`。
+
+### 19.6 责任边界
+
+- SD 生成提案并对其 `rationale` 负责；SA 只保证提案**结构合法、基线未过期、变更在白名单内、证据可追溯、风险不低报**。
+- SA 不解释 `rationale`，不读 `metadata`，不调用任何模型。
+- Proposal 不等于生效：`candidate` 不会改变任何产物；生效必须走 §21 的 Evaluation → Approval → Canary。
+
+## 20. `evaluation_result.yaml`（SmartAccess → ScienceDiscovery）
+
+### 20.1 用途
+
+Edge Evaluation Runtime 对一个 candidate 的结构化评价结果，SD 据此决定下一轮改进方向。
+它是**工程验证结论**（可复现、可审计），不是科研推理。
+
+```yaml
+schema_version: 1
+proposal_id: prop_20261201_001
+baseline_revision: sha256:4a11...
+candidate_revision: sha256:9f2c...
+evaluation_dataset_revision: sha256:7c3d...   # case 集 + split 的内容哈希
+metrics:
+  parser_accuracy: { baseline: 0.82, candidate: 0.91, delta: 0.09 }
+  parse_error_rate: { baseline: 0.06, candidate: 0.02, delta: -0.04 }
+regression_results:
+  cases_evaluated: 12
+  failures: []
+  has_regression: false
+safety_gate_results:
+  - { gate: no_unauthorized_action, passed: true, detail: "" }
+  - { gate: evidence_complete, passed: true, detail: "12/12 bundles verified" }
+evidence_refs:
+  - { kind: evidence_bundle, ref: "sha256:..." }
+decision: PASS                              # PASS | FAIL | INSUFFICIENT_EVIDENCE | REQUIRES_HUMAN_REVIEW
+decision_reasons: ["all gates passed", "no regression", "paired p=0.03"]
+evaluated_at: "2026-12-01T10:05:00+08:00"
+evaluator: { system: smart_access, version: 1.5.0 }
+```
+
+### 20.2 字段与注册表
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `proposal_id` / `baseline_revision` / `candidate_revision` | string | 与 Proposal 对应 |
+| `evaluation_dataset_revision` | string | 参与评测的 case 集合 + split 的内容哈希，保证结论可复现 |
+| `metrics` | map | 键 ⊆ 注册表，值 `{baseline, candidate, delta}` |
+| `regression_results` | object | `cases_evaluated`、`failures[{case_id, failure_class?, detail}]`、`has_regression` |
+| `safety_gate_results` | list | `{gate, passed, detail}`，gate ⊆ 注册表 |
+| `evidence_refs` | list | 评测过程产生的 bundle / case 引用 |
+| `decision` | enum | `PASS` / `FAIL` / `INSUFFICIENT_EVIDENCE` / `REQUIRES_HUMAN_REVIEW` |
+| `decision_reasons` | list[string] | 机器可读的决策依据 |
+| `evaluated_at` | datetime | 带时区 |
+| `evaluator` | object | `{system: smart_access, version}` |
+
+Metric 注册表：`task_success_rate` · `step_first_pass_rate` · `human_intervention_rate` · `recovery_success_rate` · `median_duration_seconds` ·
+`observation_stability` · `parser_accuracy` · `parse_error_rate` · `evidence_completeness`。
+Gate 注册表：`no_r3_action` · `no_unauthorized_action` · `evidence_complete` · `no_safety_regression` · `baseline_stable`。
+
+**决策规则**：任一安全门失败 → `FAIL`；证据不可验证或 case 数 < `min_cases` 或超时 → `INSUFFICIENT_EVIDENCE`；
+门全过且无回归 → `PASS`；但 `requires_human_review` 或有效风险 ≥ `R2` → `REQUIRES_HUMAN_REVIEW`。
+
+## 21. Evolution 生命周期（SmartAccess 内部）
+
+| 状态 | 含义 | 进入条件 | 可执行 / 可发布 |
+| --- | --- | --- | --- |
+| `candidate` | 提案通过 intake 校验，等待评测 | `submit_proposal` 全部 check 通过 | 否 |
+| `rejected` | 校验 / 评测 / 审批任一被拒 | 任一拒绝 | 否 |
+| `validated` | Edge Evaluation `PASS` | scorecard + 配对检验 + 安全门全过 | 否 |
+| `approved` | 人工批准 | 审批人确认（R2+ 必须） | 否 |
+| `canary` | 灰度验证中 | approved 后按灰度计划真机运行 | 仅灰度范围 |
+| `active` | 当前生效版本 | canary 通过 | 是 |
+| `rolled_back` | 已回滚 | 三条回滚触发之一（成功率低于基线 10pp / 任何 R2+R3 违规 / 证据完整率 < 100%） | 否 |
+| `superseded` | 被更新的提案取代 | 同产物更新版本 `active` | 否 |
+
+硬规则：`candidate` / `validated` 不能直接 `active`；`approved` 不能跳过 `canary`；`rejected` 不可复活（需新 `proposal_id`）；
+所有状态迁移写审计记录（谁、何时、从哪到哪、依据）。

@@ -2,7 +2,7 @@
 
 - `scope`: SmartAccess 仓库统一术语和模块命名。
 - `source_of_truth`: `docs/PRD.zh-CN.md`, `docs/architecture/system-overview.md`
-- `last_reviewed`: 2026-11-30
+- `last_reviewed`: 2026-12-01
 - `related_contracts`: `anchors.yaml`, `workflow.yaml`, `platform_adapter.yaml`, `run_trace.jsonl`, `eval_case.yaml`
 
 ## 术语
@@ -23,6 +23,13 @@
 - `execution_grant`: SpecLabOS 签发的短时执行凭据（`HS256:<jwt>`），SmartAccess 按「签名 → 有效期 → 设备 → revision → 参数 → 作用域」验签。
 - `prepare_run` / `execute_approved_workflow`: 两段式受控执行——先验签校验拿 `run_id`（不碰仪器），再复核后真跑拿 `session_id`。
 - `run context`: `RunContext{mode, experiment_id, grant_id, revisions}`，随会话写入每条 trace；`shadow_dry_run` 不产生真实输入。
+- `RSI Intelligence`: ScienceDiscovery 内负责分析、科研根因推理、候选生成、策略搜索与下一轮决策的部分。**SmartAccess 不实现**，内部不得出现提案生成器 / LLM 候选搜索。
+- `Edge Evolution Runtime`: SmartAccess 内负责 Proposal 校验、确定性 mutation、Edge Evaluation、审批 / Canary / 回滚与确定性失败分类的运行时；内部命名用 `runtime/evolution/`，对外文档可说「RSI Proposal / RSI Evaluation」，但不得把 SmartAccess 描述为完整 RSI Engine。
+- `Improvement Proposal`: ScienceDiscovery 向 SmartAccess 提交的结构化改进提案（`source_system = science_discovery`）：`base_revision` + 白名单 `mutation` + 可追溯 `evidence_refs` + `evaluation_requirements` + `risk_level`；`target_revision` 由 SmartAccess 服务端重算。落盘 `workspace/evolution/proposals/<id>/`。
+- `Evaluation Result`: SmartAccess 对 candidate 的工程验证结论（指标对比、回归、安全门、`PASS | FAIL | INSUFFICIENT_EVIDENCE | REQUIRES_HUMAN_REVIEW`），返回 ScienceDiscovery 决定下一轮。
+- `Evolution lifecycle`: `candidate → validated → approved → canary → active`，`rejected` 不可复活，`rolled_back` / `superseded` 终态；Candidate 不生效，Active 必经评测、批准与 Canary。
+- `Evaluation Case`（`rsi_case`）: SmartAccess 从失败运行固化、可重放的评测用例，供 Edge Evaluation 与 SD 的 RSI 循环共用；文件名沿用 `rsi_case`（对外术语）。
+- `failure_class`: 确定性失败分类（`ui_drift` / `anchor_misplacement` / `observation_misread` / `timing` / `instrument_fault` / `permission_blocked` / `parse_error` / `unknown`）；只分类，不推理根因、不建议改进。`evidence_incomplete` 是 Evidence / Evaluation 层结论，不是步骤级类别。
 
 ## 命名要求
 
@@ -31,3 +38,4 @@
 - v2 对外契约统一使用 `anchor profile` / `anchors.yaml`，不再使用 `instrument profile` 作为主契约名称。
 - 新建设备 ID 写法必须稳定为 `体系-实验室-产品型号-设备编号`，不要再用 `d1`、`device_01` 作为新建设备示例。
 - 禁止同义词混用，例如把 `anchor profile` 写成多个无定义别名。
+- 禁止在 SmartAccess 文档里写「站端自己变好」「自动开始进化」「SA 生成候选 / LLM 提议」；候选只能来自 ScienceDiscovery。内部目录用 `runtime/evolution/`，不再用 `rsi/`。

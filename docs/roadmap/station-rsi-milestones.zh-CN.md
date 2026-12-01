@@ -1,6 +1,6 @@
 # SmartAccess 站端智能：分阶段里程碑与执行步骤
 
-> 版本：v2.0 规划稿 · 2026-11-30
+> 版本：v2.1 规划稿 · 2026-12-01（架构边界修正：SmartAccess = Edge Evolution Runtime，RSI Intelligence 属 ScienceDiscovery）
 > 配套：[总体方案](../architecture/ai-native-station-overview.zh-CN.md) · [产品 PRD](../PRD-station-intelligence.zh-CN.md) · [开发 PRD](../DEV-PRD-station-intelligence.zh-CN.md)
 > **任务明细以开发 PRD 为准**，本文只定顺序、依赖、节奏与验收。
 
@@ -11,8 +11,8 @@
 | M0 可测量底座 | 1 周 | trace 能当证据用 | 同 case 重跑可复现；scorecard 可出 |
 | M1 能力与 MCP | 4–6 周 | SD 能安全操作仪器 | 全链路跑通且工具面无坐标操作 |
 | M2 数据智能 | 4–6 周 | 数据变成可解释资产 | raw → parse → QC → 解释全链路可追溯 |
-| M3 站端进化 | 6–8 周 | 站端自己变好 | 一个产物通过 held-out 配对检验；演示回滚 |
-| M4 编排（门控） | — | 多仪器与贝叶斯优化 | 以 M3 统计证据立项 |
+| M3 Edge Evolution Runtime | 6–8 周（契约 + intake 已落地 v1.5.0） | SD 提案经 SA 验证后安全发布 | 一个 Proposal 走完 candidate→validated→approved→canary→active；held-out 配对检验成立；演示回滚；SA 内无候选生成代码 |
+| M4 编排（SD 主导） | — | 多仪器编排与贝叶斯优化属 ScienceDiscovery | SmartAccess 只提供受控执行与 Edge Evaluation，不立项 |
 
 **关键顺序**：M0 只做 1 周，因为它只补「MCP 必须返回的字段」；M0-7 基线采集与 M1 并行。这样 MCP 在第 2 周就能开工。
 
@@ -25,9 +25,9 @@ M0 契约薄切片（1 周）
  │        │
  │        └─► M2 数据智能（可与 M1 后半段并行）
  │                 │
- │                 └─► M3 站端进化（依赖 M0 的 case + M1 的影子模式 + M2 的 parser）
+ │                 └─► M3 Edge Evolution Runtime（依赖 M0 的 case + M1 的 grant/MCP + M2 的 parser + **SD 的 Proposal 生成**）
  │                          │
- │                          └─► M4 编排（门控）
+ │                          └─► M4 编排（SD 主导；SA 只提供执行）
  └─► M0-7 基线采集（与 M1 并行，需真机）
 ```
 
@@ -35,7 +35,8 @@ M0 契约薄切片（1 周）
 
 - M1 的 `get_instrument_capabilities` 要返回 revision → 依赖 M0-2。
 - M3 的 scorecard 要读 case → 依赖 M0-5 与 M0-7。
-- M3 的 Parser RSI 要有 parser → 依赖 M2-3。
+- M3 的 Parser 提案评测要有 parser → 依赖 M2-3。
+- M3 的全部候选来自 ScienceDiscovery → 依赖 SD 实现 Improvement Proposal 生成与 Evaluation Result 消费（外部依赖，双周联调跟踪）。
 
 ## 2. 每个阶段做什么（摘要）
 
@@ -83,24 +84,28 @@ M0 契约薄切片（1 周）
 
 **当前状态（2026-11-30）**：M2-1 ~ M2-6 落地（v1.4.0），采集文件落盘即入账，桌面端可浏览 / 解析 / 看 QC；下一步 M2-7 Provenance 联调。
 
-### M3 站端进化（6–8 周）
+### M3 Edge Evolution Runtime（6–8 周）
 
-- M3-1 rsi_case + split
-- M3-2 scorecard 引擎
-- M3-3 配对符号检验
-- M3-4 Parser RSI（离线）
-- M3-5 Anchor RSI（截图重放）
-- M3-6 Workflow RSI（影子 + 窗口）
-- M3-7 影子执行器
-- M3-8 审批队列 + 三种 Diff
-- M3-9 canary + 自动回滚
-- M3-10 一次完整进化运行
+> 原名「站端进化」。SmartAccess 不自己生成候选：改进策略由 ScienceDiscovery 提出，SmartAccess 负责校验、评测、审批、灰度与回滚。
 
-退出：至少一个产物 `verdict = established`；演示一次真实回滚。
+- ✅ M3-1 跨仓库契约 `improvement_proposal.yaml` / `evaluation_result.yaml` / 生命周期（v1.5.0）
+- ✅ M3-2 Proposal intake：12 项校验、服务端 `target_revision`、白名单 mutation、证据完整性、幂等落盘；`submit_proposal` 就地升级（v1.5.0）
+- ⏳ M3-3 Evaluation Case 固化与 split（`rsi_case.yaml`，`dataset_revision`）
+- ⏳ M3-4 Scorecard 引擎 + 配对符号检验（产出 `evaluation_result.yaml`）
+- ⏳ M3-5 Parser 提案评测——第一个 Edge Evolution 场景（离线 golden；候选 = 改 `parser.yaml` config；激活时升 patch 版本）
+- ⏳ M3-6 审批与生命周期状态机（`candidate → validated → approved → canary → active`；`rejected` 不可复活；全部迁移写审计）
+- ⏳ M3-7 Canary + 自动回滚（三条触发）
+- ⏳ M3-8 Anchor / Workflow 提案评测（门控：Anchor 必须截图重放，Workflow 必须影子运行；均不得绕过能力校验）
+- ⏳ M3-9 进化页 UI（提案收件 · 校验结果 · Diff · Evaluation Result · 审批 · canary · 回滚；无「生成候选」入口）
+- ⏳ M3-10 一次完整运行：SD 提案 → SA 校验 → 评测 → 批准 → canary → active → 注入回滚
 
-### M4 编排（门控）
+退出：一个 Proposal 走完 `candidate → validated → approved → canary → active`；至少一个产物 `verdict = established`；演示一次真实回滚；`tests/docs` 边界检查通过（SA 内无候选生成代码）。
 
-进入条件：M3 统计证据成立 + ≥2 台仪器完成 M1。内容：多仪器编排、贝叶斯优化、跨设备安全联锁。
+**当前状态（2026-12-01）**：M3-1 / M3-2 落地（v1.5.0）；M3-3 起等 SD 提案能力与排期。
+
+### M4 编排（SD 主导，门控）
+
+进入条件：M3 统计证据成立 + ≥2 台仪器完成 M1。内容：多仪器编排、贝叶斯优化 / Active Learning、跨设备安全联锁——**全部属于 ScienceDiscovery 的 RSI Intelligence**；SmartAccess 只提供受控执行、运行锁与 Edge Evaluation，不立项、不实现。
 
 ## 3. 每周节奏
 
@@ -115,9 +120,9 @@ M0 契约薄切片（1 周）
 
 ## 4. 第一步：今天就能做的三件事
 
-1. 从 `develop` 切 `feat/station-m0-measurement`。
-2. 写 M0-1 的失败测试：先让 `tests/contract/test_contract_examples.py` 因缺 `revision` 而红，再补字段让它绿。
-3. 圈定第一台 demo 仪器（五条标准：Windows 上位机 / 每周 ≥20 次 / 有文件输出 / 无 R3-only 步骤 / 每周能物理接触），写进 M0-7。
+1. M0 / M1 / M2 已完成；当前在 `edge-rsi` 分支完成架构边界修正与 M3-1 / M3-2（v1.5.0）。
+2. 下一步与 ScienceDiscovery 对齐 Proposal 字段与错误语义（`interfaces.md` §19），请其离线产出第一份 Parser 提案。
+3. M3-3 从失败运行固化评测用例，先在计算器 / 串口两个离线 case 上把 split 与 `dataset_revision` 跑通。
 
 ## 5. 风险与应对
 
@@ -126,6 +131,7 @@ M0 契约薄切片（1 周）
 | 真机机时拿不到 | M0-7 / M3-10 延期 | 先用计算器/串口助手验证机制，真机只做基线与 canary |
 | SD 联调排期不确定 | M1-10 阻塞 | 录制 fixture + stub agent 先跑通协议，联调只做最后确认 |
 | grant 接口未就绪 | M1-5 无法端到端 | 降级为本地静态授权，界面标注「未联网授权」 |
-| 工位机算力不足 | RSI 与仪器争抢 | 预算 + 互斥锁 + 仅空闲时段运行 |
-| 归因不准 | 进化错对象 | M0-4 单独验收，7 类各一条用例；上线后每月抽检 |
+| 工位机算力不足 | Edge Evaluation 与仪器争抢 | 预算 + 互斥锁 + 仅空闲时段运行 |
+| 归因不准 | SD 生成错误提案 | M0-4 单独验收，7 类各一条用例；上线后每月抽检；SA 只负责分类不负责推理 |
+| SD 提案排期 / 质量不确定 | M3-5 起阻塞 | 先用 `docs/contracts/examples/evolution/` 样例与 stub 提案跑通 intake；SD 离线产出提案后再联调 |
 | 单仪器样本不足 | 统计功效不够 | 提高 case 信息量；必要时延长采集窗口 |

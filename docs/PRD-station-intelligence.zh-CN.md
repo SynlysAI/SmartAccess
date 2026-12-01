@@ -9,24 +9,24 @@
 
 ### 1.1 一句话
 
-SmartAccess 从「仪器接入与执行工具」升级为**站端智能执行工作台**：它让仪器变得可被 AI 理解、可被安全操作、可被持续优化，并把每一次真实实验变成可追溯的科学资产。
+SmartAccess 从「仪器接入与执行工具」升级为**站端智能执行工作台（Edge Evolution Runtime）**：它让仪器变得可被 AI 理解、可被安全操作，把每一次真实实验变成可追溯的科学资产，并对 ScienceDiscovery 提出的改进提案做**验证与安全发布**。「持续优化」的智能部分（分析、根因推理、候选生成）在 ScienceDiscovery；SmartAccess 负责验证、放行、灰度与回滚。
 
 ### 1.2 在整体产品中的位置
 
 | 层 | 归属 | 用户看到的 |
 | --- | --- | --- |
-| 科研智能 | ScienceDiscovery | 对话、报告、假设、分析 |
-| **站端执行** | **SmartAccess** | **仪器、工作流、执行、数据、进化** |
+| 科研智能 / RSI Intelligence | ScienceDiscovery | 对话、报告、假设、分析、根因推理、改进提案 |
+| **站端执行 / Edge Evolution Runtime** | **SmartAccess** | **仪器、工作流、执行、数据、提案校验、评测、发布与回滚** |
 | 业务治理 | SpecLabOS | 样品、预约、权限、审计 |
 
-SmartAccess 是科研人员与真实仪器之间唯一的界面。ScienceDiscovery 不直接出现在仪器操作路径上。
+SmartAccess 是科研人员与真实仪器之间唯一的界面。ScienceDiscovery 不直接出现在仪器操作路径上，也不能绕过 SmartAccess 的校验直接修改任何站端产物。
 
 ### 1.3 与 v1.3 的关系
 
 不是替代，是加层：
 
 - 保留：锚点、工作流、执行、模板/平台、数据采集的全部既有能力与既有用户资产。
-- 升级：锚点 → 语义化设备能力；数据采集 → 数据智能；新增 → 站端进化。
+- 升级：锚点 → 语义化设备能力；数据采集 → 数据智能；新增 → 提案校验、Edge Evaluation 与发布生命周期。
 - 不变：Windows 优先、非侵入式、OCR 观测闭环、`run_trace.jsonl` 事实源。
 
 ## 2. 用户与场景
@@ -47,11 +47,11 @@ SmartAccess 是科研人员与真实仪器之间唯一的界面。ScienceDiscove
 用户对 ScienceDiscovery 说「测这 3 个样品，4.2V 恒压 2 小时」。SD 生成实验清单与工作流，SmartAccess 校验并展示执行预览；用户确认后执行，数据自动落库、解析、质检，SD 生成报告。
 
 **场景 C：某台仪器最近总是失败**
-管理员打开「进化」，看到系统从近 30 次运行中识别出「启动后状态栏 OCR 首次命中率仅 62%」，并给出 2 个候选：扩大观测区、把 `contains` 改为 `regex`。影子重放显示命中率提升到 91%，配对检验 p=0.03。管理员批准发布，进入 canary。
+管理员打开「进化」，看到 ScienceDiscovery 基于近 30 次运行与 SmartAccess 的失败归因，识别出「启动后状态栏 OCR 首次命中率仅 62%」，并提交了 2 个 Improvement Proposal：扩大观测区、把 `contains` 改为 `regex`。SmartAccess 逐条校验（基线未过期、mutation 在白名单内、证据可追溯），影子重放显示命中率提升到 91%，配对检验 p=0.03。管理员在 SmartAccess 批准发布，进入 canary。**识别与候选生成发生在 ScienceDiscovery；校验、评测、批准与发布发生在 SmartAccess。**
 
 ## 3. 产品原则
 
-1. **AI 只提议，人来放行。** 任何改变设备行为的东西都必须经过审批卡片，且有回滚路径。
+1. **ScienceDiscovery 只提议，SmartAccess 只验证与放行，人来批准。** 任何改变设备行为的东西都必须经过 Edge Evaluation、审批卡片与 canary，且有回滚路径；SmartAccess 自己不生成候选。
 2. **事实先于结论。** 界面上任何「成功率」「改进幅度」都必须能点开看到 case 列表与证据。
 3. **不隐藏风险。** 风险级（R0–R3）在执行预览、审批卡片、运行详情三处一致可见。
 4. **离线可用。** ScienceDiscovery 不在时，SmartAccess 的全部既有功能照常工作。
@@ -68,7 +68,7 @@ SmartAccess 是科研人员与真实仪器之间唯一的界面。ScienceDiscove
 │  工作流 Workflow      对话式生成 · 校验 · 版本 · 审批状态        │
 │  执行 Run             运行控制 · 影子模式 · 实时事实流           │
 │  数据 Data            采集配置 · 数据资产 · 解析 · QC · 解释入口  │
-│  进化 Evolution       候选队列 · Diff · 审批 · Canary · 回滚     │
+│  进化 Evolution       提案收件 · 校验结果 · Diff · 审批 · Canary · 回滚 │
 │  平台 Platform        模板 · 同步 · 补传 · 凭据                  │
 └─────────────────────────────────────────────────────────────┘
 运行概览作为默认落地页（不占导航位），展示今日运行、失败归因分布、进化状态。
@@ -91,15 +91,16 @@ SmartAccess 是科研人员与真实仪器之间唯一的界面。ScienceDiscove
 
 关键设计：③ 的确认发生在 SmartAccess，而不是 SD。因为**执行权威在站端**，确认按钮必须在能真正阻止执行的那一侧。
 
-### 5.2 失败 → 归因 → 进化
+### 5.2 失败 → 归因 → 提案 → 验证 → 发布
 
 ```text
-① 执行失败，trace 记录 failure_class
-② 运行详情页展示归因：observation_misread（OCR 读错）
-③ 进化页出现候选：「扩大 observe_region」
-④ 影子重放：24 个历史 case，命中率 62% → 91%
-⑤ 审批卡片：diff 叠加在截图上 + 逐 case 输赢 + 回滚方案
-⑥ 批准 → canary 5 次真机 → 通过 → 自动生效
+① 执行失败，SmartAccess 把确定性 failure_class 写进 trace
+② 运行详情页展示归因：observation_misread（OCR 读错）；工程师一键固化为评测用例
+③ ScienceDiscovery 读取 trace / 用例 / 证据包，推理根因，提交 Improvement Proposal：「扩大 observe_region」
+④ SmartAccess 校验提案（基线 / 白名单 / 证据 / 风险），通过后成为 candidate
+⑤ Edge Evaluation 影子重放：24 个历史 case，命中率 62% → 91%，配对 p=0.03 → validated
+⑥ 审批卡片：diff 叠加在截图上 + 逐 case 输赢 + 回滚方案 → 批准
+⑦ canary 5 次真机 → 通过 → active；任一回归触发自动回滚
 ```
 
 ## 6. 模块交互设计
@@ -155,9 +156,9 @@ SmartAccess 是科研人员与真实仪器之间唯一的界面。ScienceDiscove
 - 影子模式三档：`关闭` / `重放`（只用历史截图）/ `空跑`（真实校验但不点击）。
 - 主区为步骤时间线，每步显示：动作、期望、实际、匹配结果、耗时、截图缩略图。
 - 右侧为「本次运行」面板：grant 信息、revision 三个哈希、风险级汇总、实时日志。
-- 失败时步骤卡片展开归因区：`failure_class`、证据截图、建议动作、`创建 RSI case` 按钮。
+- 失败时步骤卡片展开归因区：`failure_class`（确定性分类）、证据截图、`创建评测用例` 按钮。SmartAccess 只做确定性分类，不做根因推理；根因分析与改进建议由 ScienceDiscovery 基于 trace 与用例完成。
 
-**关键交互**：失败不是终点。每张失败卡片都有一个「转为评测用例」按钮，一键把当前 trace + 截图固化成 `rsi_case`，这是进化的燃料入口。
+**关键交互**：失败不是终点。每张失败卡片都有一个「转为评测用例」按钮，一键把当前 trace + 截图固化成 `rsi_case`（Evaluation Case），这是 ScienceDiscovery 生成提案与 SmartAccess 做 Edge Evaluation 的共同燃料。
 
 ### 6.4 数据 Data（v1.4.0 已落地：主导航「数据资产」页）
 
@@ -169,13 +170,15 @@ SmartAccess 是科研人员与真实仪器之间唯一的界面。ScienceDiscove
 
 **原则可视化**：原始文件区固定显示「只读 · 内容寻址 · 修改即新版本」，让用户理解为什么不能就地改文件。
 
-### 6.5 进化 Evolution
+### 6.5 进化 Evolution（提案校验 · Edge Evaluation · 发布生命周期）
 
-这是全新页面，也是产品差异化的核心。
+这是全新页面，也是产品差异化的核心。它**不生成候选**：候选全部来自 ScienceDiscovery 提交的 Improvement Proposal；本页负责校验结果、评测证据、审批、灰度与回滚。
 
-**布局**：左侧候选列表（按产物类型分组）· 中央 Diff 视图 · 右侧证据与操作。
+**布局**：左侧提案列表（按产物类型分组）· 中央 Diff 视图 · 右侧校验结果 / 证据与操作。
 
-**候选卡片**：产物类型（锚点/工作流/解析器）、版本、scorecard 分数、状态（待审 / 影子中 / 待发布 / 已生效 / 已回滚）。
+**提案卡片**：产物类型（锚点/工作流/解析器）、来源（ScienceDiscovery）、基线与目标 revision、有效风险级、状态（`candidate` 待评测 / `validated` 评测通过 / `rejected` 已拒绝 / `approved` 待灰度 / `canary` 灰度中 / `active` 已生效 / `rolled_back` 已回滚）。
+
+**校验结果面板**：12 项 check 逐条通过 / 失败（schema、来源、产物存在、基线未过期、mutation 在白名单、可确定性应用、安全不变量、target_revision 已重算、证据可验证、风险未低报、评测要求合法、已落盘）；任一失败即 `rejected`，并给出机器可读原因与当前 revision。
 
 **Diff 视图**（三种产物三种呈现）：
 
@@ -185,11 +188,11 @@ SmartAccess 是科研人员与真实仪器之间唯一的界面。ScienceDiscove
 | 工作流 | 步骤表双栏对比，变更单元格高亮，附耗时变化 |
 | 解析器 | 同一份原始数据的输出 diff（表格级），标注字段级差异 |
 
-**证据面板**：scorecard 明细、case 数（train/gate/test）、配对结果（wins/losses/ties/p/verdict）、风险级。
+**证据面板**：Evaluation Result——scorecard 明细、case 数（train/gate/test）、配对结果（wins/losses/ties/p/verdict）、安全门结果、风险级。
 
-**操作区**：`批准发布` `拒绝` `回滚到此版本`。发布后进入 canary 进度条（5 次真机，实时显示通过数）。
+**操作区**：`批准发布`（仅 `validated` 可用）`拒绝` `回滚到此版本`。发布后进入 canary 进度条（5 次真机，实时显示通过数）。Candidate 未通过评测无法批准；未灰度无法生效。
 
-**空态文案**：「还没有候选。系统会在积累 20 个以上同设备 case 后自动开始第一次进化，你也可以从任意失败运行手动创建。」
+**空态文案**：「还没有提案。ScienceDiscovery 会基于本站积累的评测用例与失败归因生成改进提案；本页负责校验、评测、审批、灰度与回滚。」
 
 ### 6.6 平台 Platform
 
@@ -202,7 +205,7 @@ SmartAccess 是科研人员与真实仪器之间唯一的界面。ScienceDiscove
 
 ### 7.1 审批卡片（全局复用）
 
-三种来源（工作流发布、能力变更、RSI 候选）共用一个组件，四段式：
+三种来源（工作流发布、能力变更、ScienceDiscovery 的 Improvement Proposal）共用一个组件，四段式：
 
 1. **变更**：结构化 diff，不显示整份文件。
 2. **证据**：scorecard delta、逐 case 输赢、影响范围。
@@ -233,7 +236,7 @@ SmartAccess 是科研人员与真实仪器之间唯一的界面。ScienceDiscove
 | 离线 | SD 不在时既有功能 100% 可用 |
 | 可追溯 | 任一报告结论可回溯到 run → step → 截图 → 原始数据 |
 | 审计 | 每次执行记录 grant_id 与三处 revision |
-| 资源 | RSI 作业 idle 优先，仪器运行时暂停 |
+| 资源 | Edge Evaluation 作业 idle 优先，仪器运行时暂停 |
 
 ## 9. 成功指标
 
@@ -243,11 +246,14 @@ SmartAccess 是科研人员与真实仪器之间唯一的界面。ScienceDiscove
 | 任务成功率 | 未系统统计 | 建立基线并逐季提升 ≥ 10pp |
 | 人工介入率 | 未统计 | 逐季下降，可量化 |
 | 数据可追溯率 | 部分 | 报告结论 → 原始数据 100% |
-| RSI 周期 | 不存在 | 从候选到 canary 完成 ≤ 3 天 |
+| Proposal 周期（SA 侧） | 不存在 | 从提案校验到 canary 完成 ≤ 3 天 |
 
 ## 10. 明确不做
 
 - 不在 SmartAccess 内实现 Agent 对话、假设生成、报告撰写。
+- 不在 SmartAccess 内实现 RSI Intelligence：不做候选生成、策略搜索、科研根因推理，不训练模型，不自主触发「进化」；这些属于 ScienceDiscovery。
+- 不接受任何以 Python / Shell / 可执行代码形式提交的 mutation；Proposal 只接受声明式 op。
+- 不允许 Candidate 未通过 Edge Evaluation 直接批准，或未经 Canary 直接生效。
 - 不提供任何坐标级点击工具给 ScienceDiscovery。
 - 不做 R3 动作的自主执行，包括校准的执行与判定。
 - 不做跨仪器实时编排（进入 v3 评估）。
@@ -257,4 +263,5 @@ SmartAccess 是科研人员与真实仪器之间唯一的界面。ScienceDiscove
 
 - SpecLabOS 需提供 grant 签发接口；若短期不可用，降级为本地静态授权并在界面标注「未联网授权」。
 - ScienceDiscovery 需支持 custom MCP（HTTP）；联调前用录制 fixture 代替。
+- ScienceDiscovery 需实现 Improvement Proposal 生成与 Evaluation Result 消费；这是 M3 的外部依赖，不是 SmartAccess 的交付物。
 - 第一台 demo 仪器需满足：有 Windows 上位机、流程可重复 ≥ 20 次/周、有文件输出、无 R3-only 步骤。

@@ -9,7 +9,9 @@
 - **按里程碑组织**：每个阶段是一个可交付增量，读完一节就能开工，不需要先读完后面。
 - **每节固定五段**：目标 / 交付物 / 任务分解 / 接口变更 / 测试与退出标准。
 - **字段级契约放在附录**：正文只写「这一阶段要新增哪些字段」，查字段去附录 A。
-- **顺序**：M0（1 周薄切片）→ M1 MCP（4–6 周）→ M2 数据（4–6 周）→ M3 RSI（6–8 周）→ M4（门控）。
+- **顺序**：M0（1 周薄切片）→ M1 MCP（4–6 周）→ M2 数据（4–6 周）→ M3 Edge Evolution Runtime（6–8 周）→ M4（SD 主导，SA 提供执行）。
+
+**边界（贯穿全文）**：RSI Intelligence（分析、根因推理、候选生成、策略搜索、下一轮决策）属于 ScienceDiscovery；SmartAccess 只实现 Edge Evolution Runtime——Proposal 校验、确定性 mutation、Edge Evaluation、审批 / Canary / 回滚、确定性失败分类。下文凡是「提案 / 候选」均指 SD 提交的 Improvement Proposal，SmartAccess 不生成它们。
 
 **为什么 MCP 排在第一个大阶段**：MCP 是 SD 与 SA 之间唯一的通道，早一天通，后面每个阶段都能拿到真实反馈；而且 MCP 的工具面一旦定型，契约就被迫稳定，反过来约束后面的设计。
 
@@ -39,13 +41,11 @@ src/smartaccess/
 │   ├── grant.py                      # execution_grant 验签
 │   ├── evidence.py                   # evidence bundle 打包
 │   └── config_store.py               # station_config 版本库 + golden baseline
-├── rsi/                              # 站端进化层
-│   ├── cases.py                      # rsi_case 存储与 split
-│   ├── scorecard.py                  # scorecard 冻结、归一化、veto
-│   ├── acceptance.py                 # 配对符号检验
-│   ├── shadow.py                     # 影子模式执行器
-│   ├── rollout.py                    # 审批 → canary → 生效 → 回滚
-│   └── operators/                    # anchor / workflow / parser 算子
+├── runtime/evolution/                # Edge Evolution Runtime（不是 RSI Intelligence）
+│   ├── proposals.py                  # Proposal intake：12 项 check、服务端 target_revision、落盘  ✅ v1.5.0
+│   ├── store.py                      # workspace/evolution/proposals 写后只读存储         ✅ v1.5.0
+│   └── mutations/                    # 按 artifact 白名单的确定性 op 应用（anchor / workflow / parser） ✅ v1.5.0
+│   （后续：cases.py 评测用例固化与 split · evaluation/ scorecard + 配对检验 · lifecycle/ 审批状态机 · rollout/ canary + 回滚）
 ├── data_intelligence/                # 数据智能层
 │   ├── manifest.py                   # data_asset_manifest
 │   ├── raw_store.py                  # 内容寻址只读原始库
@@ -64,9 +64,9 @@ src/smartaccess/
 └── shared/contracts/
     ├── capability.py                 # 新增
     ├── data_asset.py                 # 新增
-    ├── rsi_case.py                   # 新增
     ├── grant.py                      # 新增
-    └── revision.py                   # 内容哈希
+    ├── revision.py                   # 内容哈希
+    └── evolution/                    # 跨仓库契约：improvement_proposal / evaluation_result / lifecycle  ✅ v1.5.0
 ```
 
 **改造既有文件**
@@ -80,7 +80,7 @@ src/smartaccess/
 | `runtime/application/run_session_service.py` | trace writer 写 revisions | M0 |
 | `runtime/application/facade.py` | 暴露 MCP 所需入口 | M1 |
 | `bootstrap/runtime.py` | 装配 MCP server | M1 |
-| `shared/config/settings.py` | mcp / grant / rsi 配置 | M1 |
+| `shared/config/settings.py` | mcp / grant 配置（evolution 当前无独立配置，走工作区目录） | M1 |
 | `desktop/pages/` | 进化页、仪器页能力标签、数据页资产视图 | M2 + M3 |
 
 ---
@@ -273,69 +273,85 @@ src/smartaccess/
 
 ---
 
-## 6. M3 站端进化（6–8 周）
+## 6. M3 Edge Evolution Runtime（6–8 周）
+
+> 原标题「站端进化」已废弃。SmartAccess 不自己「变好」：改进策略由 ScienceDiscovery 生成，SmartAccess 负责验证、放行、灰度与回滚。
 
 ### 6.1 目标
 
-用历史证据改进站端产物，并用统计检验证明改进是真的。
+把 ScienceDiscovery 提交的 Improvement Proposal 变成**可验证、可审批、可回滚**的站端产物版本，并用可复现的 Edge Evaluation 证明它比基线好。
 
 ### 6.2 交付物
 
-- `rsi_case` 存储与 split 策略
-- Scorecard 引擎（冻结、归一化、veto）
-- 配对符号检验
-- Parser / Anchor / Workflow 三套算子
-- 影子模式执行器
+- 跨仓库契约 `improvement_proposal.yaml` / `evaluation_result.yaml`（✅ v1.5.0）
+- Proposal intake：12 项校验、服务端 `target_revision`、白名单 mutation、证据完整性、幂等落盘（✅ v1.5.0）
+- Evaluation Case 固化与 split（`rsi_case.yaml`，`dataset_revision`）
+- Scorecard 引擎（冻结、归一化、veto）+ 配对符号检验
+- 影子模式执行器（replay / dry_run）
 - 审批队列 + 三种 Diff 视图
 - Canary + 自动回滚
-- 一次完整进化运行报告
+- 一次完整的「SD 提案 → SA 评测 → 批准 → canary → active」运行报告
 
 ### 6.3 任务分解
 
-| 编号 | 任务 | 文件 | 做法 | 验收 |
-| --- | --- | --- | --- | --- |
-| M3-1 | case 存储 | `shared/contracts/rsi_case.py`、`rsi/cases.py` | split 按 sample/批次/日期分组 | 断言无泄漏 |
-| M3-2 | scorecard | `rsi/scorecard.py` | 权重、归一化、`-inf` veto、冻结哈希 | 与 SD 的 golden 数值交叉验证 |
-| M3-3 | acceptance | `rsi/acceptance.py` | α=0.05，decided<6 判 insufficient | 移植 SD 测试矩阵，结果一致 |
-| M3-4 | Parser RSI | `rsi/operators/parser.py` | golden 集离线；LLM 提议 + 阈值网格 | 一次进化跑通，产出候选与配对结果 |
-| M3-5 | Anchor RSI | `rsi/operators/anchor.py` | 截图重放；shift/resize/reframe/retune | scorecard 随 ROI 变化单调可解释 |
-| M3-6 | Workflow RSI | `rsi/operators/workflow.py` | 影子重放 + 窗口期真机 | 影子运行产出可评分 trace |
-| M3-7 | 影子执行器 | `rsi/shadow.py` | 三种模式（live/replay/dry_run） | 不占运行锁；fake automation 调用数为 0 |
-| M3-8 | 审批与 Diff | `desktop/pages/evolution_page.py` | 锚点框叠加 / 步骤双栏 / 解析字段级 | 每种 1 组件测试 + 1 快照 |
-| M3-9 | canary 回滚 | `rsi/rollout.py` | 状态机 + 三条回滚触发 | 注入回归 → 自动回滚 |
-| M3-10 | 完整进化 | 真机 | 候选→影子→审批→canary→生效 | 报告含 wins/losses/ties/p/verdict |
+| 编号 | 任务 | 文件 | 做法 | 验收 | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| M3-1 | 跨仓库契约 | `shared/contracts/evolution/{proposal,evaluation,lifecycle}.py`、`docs/contracts/interfaces.md` §19–§21、`docs/contracts/examples/evolution/` | Proposal 字段、按 artifact 的 op 白名单、Evaluation Result 与 decision、生命周期枚举 | 样例可加载；未知 op / metric / gate / `source_system` 被拒 | ✅ v1.5.0 |
+| M3-2 | Proposal intake | `runtime/evolution/{proposals,store}.py`、`runtime/evolution/mutations/{anchor,workflow,parser}.py`、`station/mcp_tools.py::submit_proposal` | 12 项 check；`base_revision` 对当前产物；mutation 在字典投影上原子应用后用既有契约复验；服务端重算 `target_revision`；证据 bundle 校验；风险不低报；write-once 落盘；同 id 同内容幂等、不同内容 `CONFLICT` | 三类 artifact 正常通过；过期基线 / 越白名单 / 证据缺失或篡改 / 安全不变量 / 风险低报各一条负例 | ✅ v1.5.0 |
+| M3-3 | Evaluation Case | `shared/contracts/rsi_case.py`、`runtime/evolution/cases.py` | 从失败运行一键固化；split 按 sample / 批次 / 日期分组；`dataset_revision = compute_revision(case_ids + split)` | 同组不跨 split；`dataset_revision` 稳定 | ⏳ |
+| M3-4 | Scorecard + 配对检验 | `runtime/evolution/evaluation/{scorecard,acceptance}.py` | 权重、归一化、`-inf` veto、冻结哈希；α=0.05，decided<6 判 insufficient；产出 `evaluation_result.yaml` | 与 SD 的 golden 数值交叉验证；合成 win/loss 矩阵 | ⏳ |
+| M3-5 | Parser 提案评测（首个场景） | `runtime/evolution/evaluation/parser_case.py` | 候选 = 改 `parser.yaml` `config`；在 golden 集上离线重算，比对 `output_hash` / 峰表 / QC；激活时自动升 patch 版本 | 一次 SD 提案 → SA 评测 → validated 跑通，产出配对结果 | ⏳ |
+| M3-6 | 审批与生命周期 | `runtime/evolution/lifecycle.py` | `candidate → validated → approved → canary → active`；`rejected` 不可复活；R2+ 必须人工批准；全部迁移写审计 | 每个转移一条测试，含非法转移 | ⏳ |
+| M3-7 | Canary + 回滚 | `runtime/evolution/rollout.py` | 灰度计划、三条回滚触发（成功率低于基线 10pp / 任何 R2+R3 违规 / 证据完整率 < 100%） | 注入回归 → 自动回滚到基线 revision | ⏳ |
+| M3-8 | Anchor / Workflow 提案（门控） | `runtime/evolution/evaluation/{anchor_case,workflow_case}.py` | Anchor 必须截图重放；Workflow 必须影子运行；两者都不得绕过 `validate_workflow_against_capability` | 影子运行产出可评分 trace；fake automation 调用数为 0 | ⏳ |
+| M3-9 | 进化页 UI | `desktop/pages/evolution_page.py` | 提案收件、12 项校验结果、三种 Diff、Evaluation Result、审批、canary 进度、回滚 | 每种 1 组件测试 + 1 快照；无任何「生成候选」入口 | ⏳ |
+| M3-10 | 完整运行 | 真机 | SD 提案 → SA 校验 → 评测 → 批准 → canary → active → 注入回滚 | 报告含 wins/losses/ties/p/verdict 与全部 evidence_refs | ⏳ |
+
+**M3 实施备注（v1.5.0）**
+
+- `submit_proposal` 保持第 14 个工具，组标签改为 `evolution`；同步返回 `status ∈ {candidate, rejected}` 与 `validation.checks[]`，语义拒绝是 `ok: true` 的业务结果，形状错误才是 `INVALID_ARGUMENT`。
+- 提案落盘路径从占位的 `workspace/station/proposals/` 迁到 `workspace/evolution/proposals/<proposal_id>/{proposal.json, validation.json}`；旧路径只有占位产物，不迁移。
+- `target_revision` 改为可选提示，服务端以复验后模型的 `content_revision`（parser 为 `config_hash`）为准。
+- mutation 全部是声明式 op，在 `model_dump()` 投影上按序应用，再走既有加载器复验（自动继承 R3 拒绝、引用闭合、能力对齐等规则）；不存在任何代码执行路径。
+- `runtime/evolution` 不导入 `ai_generator`、不访问网络、不碰设备；这是契约测试断言的硬边界。
+- parser 候选不分配新版本号，只用 `target_revision` 标识；新版本号在 M3-6 激活阶段按 patch 递增分配，保证版本目录写后只读。
 
 ### 6.4 接口变更
 
-- `submit_proposal` MCP 工具上线（M1 占位，此处填充）。
-- 新增内部契约 `rsi_case.yaml`。
+- `submit_proposal` 从 M1 占位升级为完整 intake（✅ v1.5.0）；工具数仍为 14。
+- 新增跨仓库契约 `improvement_proposal.yaml` / `evaluation_result.yaml`（✅ v1.5.0，字段见附录 A.8 / A.9 与 `interfaces.md` §19–§20）。
+- 新增内部契约 `rsi_case.yaml`（⏳ M3-3）。
+- `get_evaluation_result` 只读工具随 M3-4 评测落地时加入（届时工具数 15，需重录 fixture）。
 
 ### 6.5 测试
 
-- 统计：合成 win/loss 矩阵，断言 verdict 与 p 值。
-- 重放：录制截图 → 候选 → OCR 期望。
-- 状态机：每个转移一条测试，含非法转移。
-- 回滚：注入回归，断言 revision 指针回到 golden。
+- 契约：`tests/contract/test_evolution_contracts.py`——样例加载、round-trip、未知 op / metric / gate / `source_system` / 无时区时间被拒、`content_hash` 与键序无关。
+- Intake：`tests/runtime/evolution/test_proposal_intake.py`——三类 artifact 正常通过；`STALE_BASE_REVISION` / `TARGET_REVISION_MISMATCH` / `MUTATION_OP_NOT_ALLOWED` / `MUTATION_TARGET_NOT_FOUND` / `SAFETY_INVARIANT_VIOLATED` / `EVIDENCE_MISSING` / `EVIDENCE_INVALID` / `RISK_LEVEL_UNDERSTATED`；幂等与 `CONFLICT`；write-once。
+- MCP：`tests/station/test_mcp_tools.py`——validated / rejected / `INVALID_ARGUMENT` / `CONFLICT` 四条；工具数仍 14。
+- 边界：`tests/docs/test_docs_boundary_consistency.py`——活文档不含旧措辞、含必需边界措辞；`src/smartaccess` 无 `rsi/` 目录；`runtime/evolution` 不导入 `ai_generator`。
+- 后续（M3-4 起）：统计 win/loss 矩阵、录制截图重放、状态机转移、注入回归回滚。
 
 ### 6.6 退出标准
 
-- 至少一个产物在 held-out 上 `verdict = established`。
+- 一个 Proposal 走完 `candidate → validated → approved → canary → active`，并在 held-out 上 `verdict = established`。
 - 演示一次真实回滚。
 - 报告中每个结论都能点开看到 case 列表与证据。
+- SmartAccess 代码中不存在任何候选生成 / 策略搜索逻辑（由边界测试守护）。
 
 ### 6.7 与其他仓库的联调点
 
-- ScienceDiscovery：scorecard 语义对齐、paired 检验结果互认。
+- ScienceDiscovery：Proposal 字段与错误语义对齐、scorecard 语义对齐、paired 检验结果互认、Evaluation Result 消费。
+- SpecLabOS：审批人与 grant 作用域对齐——Proposal 不能绕过 Execution Grant。
 
 ---
 
-## 7. M4 编排与贝叶斯优化（门控）
+## 7. M4 编排与贝叶斯优化（SD 主导，SA 提供执行）
 
 **进入条件**：M3 统计证据成立，且 ≥2 台仪器完成 M1。
 
-- 多仪器编排：任务拆分、资源互斥、跨设备安全联锁。
-- 贝叶斯优化 / Active Learning：只作用于实验参数，不作用于设备控制逻辑。
-- 评估：跨仪器任务成功率、编排引入的额外耗时。
+- 多仪器编排：任务拆分、资源互斥、跨设备安全联锁——由 ScienceDiscovery 编排，SmartAccess 只提供受控执行与运行锁。
+- 贝叶斯优化 / Active Learning：**属于 ScienceDiscovery 的 RSI Intelligence**，只作用于实验参数，不作用于设备控制逻辑；SmartAccess 不实现、不立项。
+- 评估：跨仪器任务成功率、编排引入的额外耗时——SmartAccess 提供执行事实与 Edge Evaluation，不做科学评估。
 
 ---
 
@@ -345,7 +361,7 @@ src/smartaccess/
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `case_id` | string | RSI 用例 ID；普通运行为 null |
+| `case_id` | string | 评测用例（Evaluation Case）ID；普通运行为 null |
 | `experiment_id` | string | 实验 ID，绑定 sample / protocol |
 | `revisions.anchors` | string | `anchors.yaml` 规范化哈希 |
 | `revisions.workflow` | string | `workflow.yaml` 规范化哈希 |
@@ -448,7 +464,9 @@ derived:
 
 字段全表见 `docs/contracts/interfaces.md` §17；首个 parser 版本样例见 `docs/contracts/examples/parsers/spectrum.csv/1.0.0/parser.yaml`。
 
-### A.5 `rsi_case.yaml`
+### A.5 Evaluation Case（`rsi_case.yaml`）
+
+> 由 SmartAccess 从失败运行固化（M3-3），供 Edge Evaluation 与 ScienceDiscovery 的 RSI 循环共用；文件名沿用 `rsi_case`（对外术语）。
 
 ```yaml
 schema_version: 1
@@ -512,6 +530,38 @@ constraints:                   # veto，不参与加权
 
 归一化：每项转成 `[0,1]` 且越大越好，`minimize` 取 `1 - x`；违规记 `-inf`（不是 0，避免并列抹平排序信号）。
 
+### A.8 `improvement_proposal.yaml`（ScienceDiscovery → SmartAccess，✅ v1.5.0）
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `schema_version` | int | ✓ | `1` |
+| `proposal_id` | string | ✓ | `^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`；幂等键 |
+| `source_system` | enum | ✓ | 固定 `science_discovery` |
+| `artifact_type` | enum | ✓ | `anchor` / `workflow` / `parser` |
+| `artifact_id` | string | ✓ | anchor → profile_id；workflow → workflow_id；parser → `<id>@<version>` |
+| `base_revision` | string | ✓ | 必须等于当前产物 revision（parser 为 `config_hash`） |
+| `mutation` | list[op] | ✓ | ≥1；op 按 artifact 白名单（见 `interfaces.md` §19.3） |
+| `target_revision` | string | ✗ | 提示；服务端重算，不一致即拒绝 |
+| `evidence_refs` | list | ✓ | ≥1；`{kind: evidence_bundle\|eval_case, ref}`，逐条可解析可校验 |
+| `evaluation_requirements` | object | ✓ | `min_cases` / `metrics` / `safety_gates` / `acceptance` / `timeout_seconds` / `requires_human_review?` / `dataset_revision?` |
+| `risk_level` | enum | ✓ | `R0`–`R3`；低于服务端推算即拒绝 |
+| `rationale` | string | ✓ | ≤4000 字；仅解释 |
+| `created_at` | datetime | ✓ | 带时区 |
+| `metadata` | object | ✗ | SD 自用 |
+
+### A.9 `evaluation_result.yaml`（SmartAccess → ScienceDiscovery，契约 ✅ v1.5.0，引擎 ⏳ M3-4）
+
+| 字段 | 说明 |
+| --- | --- |
+| `proposal_id` / `baseline_revision` / `candidate_revision` | 与 Proposal 对应 |
+| `evaluation_dataset_revision` | case 集 + split 的内容哈希 |
+| `metrics` | `{metric: {baseline, candidate, delta}}`，metric ⊆ 注册表 |
+| `regression_results` | `cases_evaluated` / `failures[]` / `has_regression` |
+| `safety_gate_results` | `[{gate, passed, detail}]`，gate ⊆ 注册表 |
+| `evidence_refs` | 评测过程产生的 bundle / case 引用 |
+| `decision` | `PASS` / `FAIL` / `INSUFFICIENT_EVIDENCE` / `REQUIRES_HUMAN_REVIEW` |
+| `decision_reasons` / `evaluated_at` / `evaluator` | 决策依据、时间、`{system: smart_access, version}` |
+
 ## 9. 附录 B：MCP 工具全表
 
 | 组 | 工具 | 输入 | 输出 | 副作用 |
@@ -529,7 +579,7 @@ constraints:                   # veto，不参与加权
 | data | `parse_data_asset` | `asset_id`, `parser_id?`, `version?` | 解析结果 + QC | 写 |
 | evidence | `get_run_trace` | `session_id`, `after_seq?`, `limit?` | `{records[seq…], next_after_seq, has_more, session}` | read-only |
 | evidence | `get_evidence_bundle` | `session_id` | bundle 清单 + 哈希 | read-only |
-| evidence | `submit_proposal` | `proposal` | `proposal_id` + 状态 | 写 |
+| evolution | `submit_proposal` | `proposal`（Improvement Proposal，§19） | `proposal_id` + `status: candidate\|rejected` + 12 项 `checks[]` + `target_revision` + `effective_risk_level` | 写（校验并落盘，不改变任何产物） |
 
 **统一响应**
 
@@ -545,15 +595,15 @@ constraints:                   # veto，不参与加权
 | failure_class | 判定依据 | 典型处置 |
 | --- | --- | --- |
 | `ui_drift` | 窗口签名匹配但锚点定位失败率突增 | 重校准 / 重做能力描述 |
-| `anchor_misplacement` | 动作成功但 postcondition 不成立，目标不在框内 | Anchor RSI |
-| `observation_misread` | 动作成功、语义一致但字面不符 | 放宽 match / 扩观测区 |
-| `timing` | 超时前状态已变但未捕获 | 调等待/轮询 |
+| `anchor_misplacement` | 动作成功但 postcondition 不成立，目标不在框内 | SD 生成 Anchor 提案（需截图重放评测） |
+| `observation_misread` | 动作成功、语义一致但字面不符 | SD 生成 Anchor / Workflow 提案（放宽 match / 扩观测区） |
+| `timing` | 超时前状态已变但未捕获 | SD 生成 Workflow 提案（调等待/轮询） |
 | `instrument_fault` | 设备报错或状态异常 | 转人工 |
 | `permission_blocked` | grant 缺失/过期/越界 | 走审批 |
-| `parse_error` | 文件存在但解析失败 | Parser RSI |
-| `unknown` | 证据不足，或记录为成功/主动取消 | 不进入 RSI 候选 |
+| `parse_error` | 文件存在但解析失败 | SD 生成 Parser 提案（离线 golden 评测） |
+| `unknown` | 证据不足，或记录为成功/主动取消 | 不进入任何提案 |
 
-归因器必须是纯函数，输入 trace 记录 + `IncidentType` + 执行前校验结果 + 超时配置，输出 `failure_class` + `confidence` + `evidence`。
+归因器是**确定性纯函数**，输入 trace 记录 + `IncidentType` + 执行前校验结果 + 超时配置，输出 `failure_class` + `confidence` + `evidence`。它只做分类，**不做根因推理、不建议改进、不生成候选**——那是 ScienceDiscovery 的工作。`evidence_incomplete` 不是步骤级类别：它是 Evidence Bundle / Evaluation 层在 bundle 校验失败时给出的结论。
 
 判定顺序从具体到泛化，命中即返回：权限/安全 → 解析 → 设备异常 → 窗口/锚点丢失 → 执行前校验失败 → 观测到文本 → 超时过短 → `unknown`。
 
@@ -584,14 +634,17 @@ bundle/
 
 `bundle_hash = sha256(manifest.json)`，写回 trace 的 `evidence_bundle` 字段。
 
-### D.4 RSI 状态机
+### D.4 Evolution 生命周期
 
 ```text
-pending → shadow_running → shadow_passed → approved → canary_running
-        → active ⇄ rolled_back
+candidate ──(评测 PASS)──► validated ──(人工批准)──► approved ──► canary ──► active ──► rolled_back
+   │                                                                 └──────────► superseded
+   └──(校验 / 评测 / 审批 任一拒绝)──► rejected
 ```
 
-自动生效仅限 `risk_class: R1` 的参数类变更（观测区、等待、阈值）；新增动作、改 `requires_confirmation`、R2 相关必须人工批准。
+v1.5.0 实现 `→ candidate | rejected`（提交时同步）；后续状态随 M3-6 / M3-7。硬规则：`candidate` / `validated` 不能直接 `active`；`approved` 不能跳过 `canary`；`rejected` 不可复活（需新 `proposal_id`）；所有迁移写审计。
+
+人工批准对所有提案必需；有效风险 ≥ `R2` 的提案另需审批人具备对应权限（与 SpecLabOS grant 作用域对齐，Proposal 不能绕过 Execution Grant）。
 
 Canary 回滚触发：任务成功率低于 golden baseline 10pp，或出现任何 R2/R3 违规，或证据完整率 < 100%。
 
@@ -602,6 +655,6 @@ Canary 回滚触发：任务成功率低于 golden baseline 10pp，或出现任�
 | M0 | 1 周 | 真机机时 | 先用计算器/串口助手验证机制 |
 | M1 | 4–6 周 | SD 联调排期 | 录制 fixture + stub agent 先跑通协议 |
 | M2 | 3–4 周 | 数据格式不规范 | parser 版本化 + QC 分级 |
-| M3 | 6–8 周 | 样本不足导致统计功效不够 | 提高单 case 信息量；必要时延长采集 |
+| M3 | 6–8 周（其中契约 + intake 已落地 v1.5.0） | 样本不足导致统计功效不够；SD 提案排期与质量 | 提高单 case 信息量；必要时延长采集；SD 侧先离线产出提案 |
 | UI | 3–4 周 | 与既有页面风格冲突 | 复用现有 shell 与三栏布局 |
 | 联调 | 2–3 周 | 跨团队协作 | 双周固定联调窗口 |

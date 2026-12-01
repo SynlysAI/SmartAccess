@@ -55,7 +55,10 @@ SmartAccess 采用“AI 认知 + 工程落地”的双层结构化架构，不�
 - [近期实现更新 2026-06-11](docs/recent-updates-2026-06-11.md)
 - [仓库级 Agent 协作约束](ai/AGENT.md)
 
-### 站端智能（v2.0 规划）
+### 站端智能（v2.0 规划 · SmartAccess = Edge Evolution Runtime）
+
+> 边界：RSI Intelligence（分析、根因推理、候选生成、策略搜索）属于 ScienceDiscovery；SmartAccess 只做能力与证据、Proposal 校验、Edge Evaluation、发布生命周期与确定性失败分类，不建设独立 RSI Engine。
+> v1.5.0：`submit_proposal` 已从占位升级为完整校验（服务端 `target_revision`、mutation 白名单、证据完整性、幂等落盘）。
 
 - [三仓库总体方案：SA × ScienceDiscovery × SpecLabOS](docs/architecture/ai-native-station-overview.zh-CN.md)
 - [站端智能产品 PRD](docs/PRD-station-intelligence.zh-CN.md)
@@ -387,7 +390,7 @@ smartaccess-edge
 # 运行全部 eval case（离线，不依赖真机）
 smartaccess-eval run --all
 
-# 采集基线（按设备分组，输出到 workspace/rsi/baseline）
+# 采集基线（按设备分组，输出到 workspace/rsi/baseline；Edge Evaluation 的参照系）
 smartaccess-eval baseline ai/harness/evals/cases/07-windows-calculator-ocr.yaml --repeat 5
 
 # 开启 Unified MCP（默认关闭；token 写入 workspace/station/mcp_token）

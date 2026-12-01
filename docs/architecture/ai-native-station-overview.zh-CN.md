@@ -1,6 +1,7 @@
 # AI-Native Scientific Station：三仓库总体方案
 
 > 本文档定义 SmartAccess、ScienceDiscovery、SpecLabOS 三个仓库在「站端 RSI」产品中的职责、权威边界、接口与协作方式。
+> **核心边界**：RSI Intelligence（分析、根因推理、候选生成、策略搜索）只属于 ScienceDiscovery；SmartAccess 只实现 **Edge Evolution Runtime**（能力与证据、Proposal 校验、Edge Evaluation、生命周期与安全、确定性失败分类），不建设独立 RSI Intelligence Engine。
 > SmartAccess 侧的产品与开发细节分别见 [产品 PRD](../PRD-station-intelligence.zh-CN.md) 与 [开发 PRD](../DEV-PRD-station-intelligence.zh-CN.md)。
 
 ## 1. 一句话定位
@@ -11,8 +12,8 @@
 
 | 仓库 | 角色 | 一句话职责 |
 | --- | --- | --- |
-| ScienceDiscovery | 科研智能层 | 理解意图、设计实验、解释数据、运行 RSI |
-| SmartAccess | 站端能力与执行层 | 描述设备能力、受控执行、采集数据、记录事实 |
+| ScienceDiscovery | 科研智能层（RSI Intelligence） | 理解意图、设计实验、解释数据；分析失败、推理根因、搜索并生成 Improvement Proposal；根据 Evaluation Result 决定下一轮改进 |
+| SmartAccess | 站端能力与执行层（Edge Evolution Runtime） | 描述设备能力、受控执行、采集数据、记录事实；校验 Proposal、确定性应用 mutation、Edge Evaluation、审批 / Canary / 回滚 |
 | SpecLabOS | 业务与治理层 | 用户、样品、预约、权限、审计、任务与模板治理 |
 
 ## 2. 职责与权威边界
@@ -25,15 +26,19 @@
 | --- | --- | --- |
 | 科研会话、假设、分析报告、RSI 搜索过程 | ScienceDiscovery | SmartAccess 提供事实与执行结果，不解释科学 |
 | 仪器能力描述、锚点、工作流、执行事实 | SmartAccess | ScienceDiscovery 只能读取 capability 与 trace，不能直接改 |
+| 改进策略、候选 mutation 的生成 | ScienceDiscovery | SmartAccess 只校验提案是否合法、安全、未过期，不替它搜索 |
+| Proposal 校验结论、Evaluation Result、产物发布与回滚 | SmartAccess | ScienceDiscovery 依据 Evaluation Result 决定下一轮提案，不能跳过校验直接改产物 |
 | 用户、项目、样品、预约、ACL、审计 | SpecLabOS | 两者都校验其签发的凭据，不自建账号体系 |
 | 原始数据文件 | SmartAccess（站端只读原始库） | SpecLabOS 保留归档副本，ScienceDiscovery 通过 manifest 引用 |
 | 模板与任务下发 | SpecLabOS | SmartAccess 执行；ScienceDiscovery 不参与平台任务回路 |
 
-### 2.2 三条不可越界的硬约束
+### 2.2 五条不可越界的硬约束
 
 1. **SmartAccess 不做 Agent。** 设备 Agent、数据 Agent、工作流 Agent 一律是 ScienceDiscovery 的 Specialist（角色 + 技能 + 工具域）。SmartAccess 保持确定性、可审计、可回滚。
 2. **ScienceDiscovery 不碰坐标。** 工具面不提供任何「按坐标点击」的能力；只有 `resolve_anchor` 返回候选与置信度，执行必须走 `execute_approved_workflow`。
 3. **SpecLabOS 不进高频回路。** 它签发执行凭据、回收事实，不参与 RSI 迭代。RSI 的延迟预算里不允许出现一次跨广域网调用。
+4. **SmartAccess 不做 RSI Intelligence。** 不实现候选生成、策略搜索、科研根因推理，不训练模型，不让 LLM 直接修改仪器控制代码。SmartAccess 内部不出现任何「提案生成器」；LLM 只在「AI 能力访谈」里产能力草稿，且必须逐条人工确认、草稿不可执行，不属于 Proposal 回路。
+5. **Proposal 不等于生效。** Candidate 未通过 Edge Evaluation 不得 `approved`，未经 Canary 不得 `active`；确定性安全规则优先于任何提案。
 
 ### 2.3 通用性约束（三方共同遵守）
 
@@ -60,12 +65,15 @@ ScienceDiscovery 与 SmartAccess **同机双开**在仪器工位机上，SpecLab
 │                                                                              │
 │  ┌────────────────────────────────────┐    ┌──────────────────────────────┐  │
 │  │ ScienceDiscovery (Electron/Node)    │    │ SmartAccess (PyQt，单实例)     │  │
+│  │  RSI Intelligence                   │    │  Edge Evolution Runtime      │  │
 │  │                                      │    │                              │  │
 │  │ Research / Instrument / Data Agent  │    │ Unified MCP Server (:7010)   │  │
 │  │ Specialist · Skill · Memory          │◄──►│ Capability Store             │  │
-│  │ Evolve · Artifact · Provenance       │MCP │ Anchor / Workflow Runtime    │  │
+│  │ 分析 · 根因 · 候选生成 · Proposal     │MCP │ Proposal Intake · Validation │  │
+│  │ Artifact · Provenance                │    │ Anchor / Workflow Runtime    │  │
 │  │                                      │    │ Executor · Observer          │  │
 │  │                                      │    │ Data Collector · Parser      │  │
+│  │                                      │    │ Edge Evaluation · Lifecycle  │  │
 │  │                                      │    │ Trace & Evidence Bundle      │  │
 │  └────────────────────────────────────┘    │ Grant Verifier               │  │
 │                                            └──────────────┬───────────────┘  │
@@ -103,7 +111,8 @@ ScienceDiscovery 与 SmartAccess **同机双开**在仪器工位机上，SpecLab
 | 接口 | 调用方向 | 服务提供方 | 协议 | 频率 |
 | --- | --- | --- | --- | --- |
 | Unified MCP（能力调用） | SD → SA | SmartAccess | MCP Streamable-HTTP（loopback） | 高频 |
-| RSI Proposal（提交提案） | SD → SA | SmartAccess | MCP tool `submit_proposal` | 低频 |
+| Improvement Proposal（提交改进提案） | SD → SA | SmartAccess | MCP tool `submit_proposal`（同步返回 12 项校验结果） | 低频 |
+| Evaluation Result（返回工程验证结论） | SA → SD | SmartAccess | 随 `submit_proposal` 同步返回 intake 结论；M3 评测结果经只读工具取回 | 低频 |
 | 进化请求 / 运行通知 | SA → SD | ScienceDiscovery | SD REST API 或 webhook，**不是 MCP** | 低频 |
 | Execution Grant | SpecLabOS → SA | SpecLabOS（签发）/ SmartAccess（校验） | HTTP + 签名凭据 | 每次执行 |
 | 任务 / 模板 / 状态 / trace / 数据归档 | SA ↔ SpecLabOS | SpecLabOS | 现有 REST + RabbitMQ + DataHub | 中频 |
@@ -113,7 +122,7 @@ ScienceDiscovery 与 SmartAccess **同机双开**在仪器工位机上，SpecLab
 **SmartAccess 是唯一的 MCP Server，ScienceDiscovery 是唯一的 MCP Client。** 两个接口的调用方向都是 SD → SA，这不是笔误，原因是：
 
 1. **ScienceDiscovery 的产品形态是 MCP Client。** 它的能力模型是「连接外部 MCP server」，不是「对外暴露 MCP server」。让它反向做 server，等于在它里面再造一个工具平台。
-2. **RSI 的循环发生在 SD 侧。** 搜索、变异、评分提案都由 SD 发起；SA 只是接收提案、做影子评测、走审批。所以是 SD 调 SA。
+2. **RSI 的循环发生在 SD 侧。** 分析、根因推理、候选搜索、提案生成、下一轮决策都由 SD 发起；SA 只接收提案、校验、做 Edge Evaluation、走审批与发布。所以是 SD 调 SA。
 3. **一个 server、一个 token、一套错误模型。** 双 MCP server 会带来双份鉴权、双份版本协商、双份可观测性，收益却很低。
 
 **反向通道确实存在，但不用 MCP。** SA 需要「请求进化」或「通知运行完成」时，走 ScienceDiscovery 现成的 REST API（`POST /api/sessions/:id/runs`）或一个 webhook。这条通道是低频、松耦合的，失败不应阻塞站端执行。
@@ -122,36 +131,37 @@ ScienceDiscovery 与 SmartAccess **同机双开**在仪器工位机上，SpecLab
 
 - 传输：Streamable-HTTP，绑定 `127.0.0.1:7010`，不监听外网。
 - 鉴权：本地随机 token，首次启动写入 `workspace/station/mcp_token`，ScienceDiscovery 配置时读取。
-- 工具面：14 个工具，分 instrument / workflow / data / evidence 四组，字段级规格见开发 PRD。
+- 工具面：14 个工具，分 instrument / workflow / data / evidence / evolution 五组，字段级规格见开发 PRD 与 `interfaces.md` §16、§19。
 - 副作用标注：每个工具声明 `readOnlyHint` / `destructiveHint` / `idempotentHint`，让 SD 的治理层无需定制代码即可套用权限策略。
 - 版本：`schema_version` 从 1 开始，同一大版本内只允许加字段，不允许改语义。
 
-### 4.5 RSI Proposal（SD 提交，SA 审批）
+### 4.5 Improvement Proposal（SD 提交，SA 校验）
 
-调用方向仍是 SD → SA，但语义与能力调用不同：这是**提案入队**，不是**能力调用**。
-
-RSI 产生的候选不是「配置文件」，而是带证据的提案：
+调用方向仍是 SD → SA，但语义与能力调用不同：这是**提案校验与入队**，不是**能力调用**。
+候选不是「配置文件」，而是带证据、带基线、带白名单 mutation 的提案（字段全表见 `interfaces.md` §19）：
 
 ```yaml
 proposal_id: prop_20261130_001
-artifact: anchor            # anchor | workflow | parser
-target_revision: sha256:9f2c...
-base_revision: sha256:4a11...
-mutation:                   # 结构化 diff，不是整份文件
-  - op: shift_region
-    anchor_id: start_run
-    observe_region: { dx: 0.004, dy: -0.002 }
-evidence:
-  scorecard: scorecard.station_v1@sha256:...
-  cases: { train: 24, gate: 8, test: 8 }
-  paired: { wins: 9, losses: 1, ties: 6, p: 0.021, verdict: established }
-risk_class: R1
-rollback_to: sha256:4a11...
+source_system: science_discovery
+artifact_type: anchor            # anchor | workflow | parser（白名单）
+artifact_id: 氟基-2236实验室-元能极片电阻仪-01
+base_revision: sha256:4a11...    # 必须等于当前产物内容哈希
+mutation:                       # 结构化 op 列表，按 artifact 白名单；不接受整份 YAML，更不接受代码
+  - { op: set_observe_region, anchor_id: start_run, region: { x: 0.31, y: 0.42, width: 0.08, height: 0.04 } }
+target_revision: sha256:9f2c...  # 可选提示；服务端重算，不一致即拒绝
+evidence_refs:                   # 每条都必须能在站端解析并校验
+  - { kind: evidence_bundle, ref: "sha256:..." }
+  - { kind: eval_case, ref: windows_calculator_ocr }
+evaluation_requirements: { min_cases: 5, metrics: [task_success_rate], safety_gates: [evidence_complete] }
+risk_level: R1                   # 低于服务端推算即拒绝
+rationale: "观测区在 1920×1080 下漏掉状态栏右侧。"
+created_at: "2026-11-30T10:00:00+08:00"
 ```
 
-SmartAccess 只接受结构化 mutation，不接受「整份 YAML 覆盖」。这样 diff 可审、可回滚、可追溯。
+SmartAccess 服务端做四件事，缺一不可：**校验 schema 与白名单 → 核对 base_revision 未过期 → 确定性应用 mutation 并重算 target_revision → 逐条验证证据可追溯**。
+`rationale` 只作解释，不作为任何安全判断的依据；`risk_level` 以服务端推算为准。
 
-**提案不等于生效。** `submit_proposal` 只把它放进审批队列；真正生效要经过影子评测、人工批准、canary 三道关（见开发 PRD 的 RSI 状态机）。
+**提案不等于生效。** `submit_proposal` 只把提案落盘为 `candidate`（或 `rejected`）；真正生效要经过 Edge Evaluation、人工批准、canary 三道关（见 `interfaces.md` §21）。
 
 ### 4.6 Execution Grant（SpecLabOS → SA）
 
@@ -217,9 +227,9 @@ SD 会话（科研意图）
 
 | 消费者 | 用途 | 读取方式 |
 | --- | --- | --- |
-| ScienceDiscovery | 分析、RSI 评分 | MCP `get_run_trace` / `get_evidence_bundle` |
+| ScienceDiscovery | 分析、根因推理、生成 Improvement Proposal、依据 Evaluation Result 决定下一轮 | MCP `get_run_trace` / `get_evidence_bundle` / `submit_proposal` |
 | SpecLabOS | 审计、报表 | 现有补传链路 |
-| SmartAccess 自身 | 失败归因、基线对比 | 本地直读 |
+| SmartAccess 自身 | 确定性失败归因、基线采集、Proposal 校验、Edge Evaluation | 本地直读 |
 
 ## 6. 版本与兼容
 
@@ -229,7 +239,8 @@ SD 会话（科研意图）
 | `instrument_capability.yaml` | `schema_version` | 同上 |
 | `anchors.yaml` / `workflow.yaml` | 内容哈希 `revision` | 只做加法，旧文件必须能加载 |
 | `run_trace.jsonl` | 字段级 additive | 旧行可解析，新字段缺省为 `null` |
-| 提案 mutation | 结构化 op 列表 | 新增 op 需同时提供 ignore 规则，旧版本遇到未知 op 必须拒绝而不是跳过 |
+| Improvement Proposal / Evaluation Result | `schema_version` | 同上；新增字段可选，语义不变 |
+| 提案 mutation | 结构化 op 列表，按 artifact 白名单 | 新增 op 必须同时提供白名单条目；旧版本遇到未知 op 必须**拒绝**而不是跳过 |
 
 契约测试是唯一闸门：SmartAccess 的契约测试必须加载 `docs/contracts/examples/` 全部样例；ScienceDiscovery 侧的 MCP client 测试必须使用录制的 fixture，禁止对着未冻结的 schema 写断言。
 
@@ -259,6 +270,9 @@ SD 会话（科研意图）
 - 校准的执行与判定（涉及计量合规与保修），即使厂商提供自动化接口，v1 也只做「记录与提醒」。
 - 任何绕过 `execute_approved_workflow` 的执行入口。
 - 任何在线修改 `R2`/`R3` 动作定义的通路。
+- SmartAccess 内任何形式的候选生成、LLM 提案、策略搜索或「自动开始进化」；RSI Intelligence 只在 ScienceDiscovery。
+- 任何以 Python / Shell / 可执行代码形式提交的 mutation；Proposal 只接受声明式 op。
+- Candidate 未通过 Edge Evaluation 直接 `approved`，或未经 Canary 直接 `active`。
 
 ### 8.3 审计
 
@@ -284,6 +298,11 @@ SD 会话（科研意图）
 | Experiment Manifest | 一次实验的完整绑定：样品 × 设备 × 协议版本 × 参数 × 验收标准 |
 | Evidence Bundle | 一次运行的全部证据（trace、截图、OCR 裁剪、解析结果）的内容寻址包 |
 | Execution Grant | 业务系统签发的短时执行凭据 |
-| RSI Case | 可重放的评测用例，含种子证据与期望结果 |
+| Edge Evolution Runtime | SmartAccess 内负责 Proposal 校验、Edge Evaluation、生命周期与安全发布的运行时；不是 RSI Intelligence |
+| RSI Intelligence | ScienceDiscovery 内负责分析、根因推理、候选生成与策略搜索的部分；SmartAccess 不实现 |
+| Improvement Proposal | SD 向 SA 提交的结构化改进提案：基线 revision + 白名单 mutation + 可追溯证据 + 评测要求 |
+| Evaluation Result | SA 对 candidate 的工程验证结论：指标对比、回归、安全门、`PASS/FAIL/INSUFFICIENT_EVIDENCE/REQUIRES_HUMAN_REVIEW` |
+| Candidate / Validated / Approved / Canary / Active | Evolution 生命周期状态；Candidate 不生效，Active 必须经过 Evaluation、批准与 Canary |
+| RSI Case（Evaluation Case） | 可重放的评测用例，含种子证据与期望结果；由 SA 从真实运行固化，供 Edge Evaluation 与 SD 的 RSI 循环共用 |
 | Shadow Run | 不产生真实动作的运行，用于评分与回归 |
 | Canary | 小样本真机验证，通过后才全量生效 |

@@ -1,8 +1,8 @@
 # Unified MCP Server（ScienceDiscovery → SmartAccess）
 
-> 版本：schema_version 1 · 对应 SmartAccess v1.4.0 · 2026-11-30
+> 版本：schema_version 1 · 对应 SmartAccess v1.5.0 · 2026-12-01
 > 上游：[三仓库总体方案](../architecture/ai-native-station-overview.zh-CN.md) · [开发 PRD §4](../DEV-PRD-station-intelligence.zh-CN.md)
-> 字段级契约：[interfaces.md](interfaces.md) §14–§17
+> 字段级契约：[interfaces.md](interfaces.md) §14–§21
 
 本文是 ScienceDiscovery（下称 SD）接入 SmartAccess 站端能力的**唯一**接口说明。
 读完应能配好连接、发对请求、读懂每个错误码。
@@ -16,8 +16,9 @@
 | 监听哪 | `127.0.0.1:7010/mcp`，**只绑 loopback**。配置成外网地址会拒绝启动。 |
 | 传输 | MCP Streamable-HTTP（stateless，JSON 响应）。 |
 | 鉴权 | 静态 Bearer token，首次启动生成到 `<workspace>/station/mcp_token`（0600）。 |
-| 能做什么 | 发现设备、读能力、看状态/截图/锚点、校验与准备工作流、**受控执行**、取 trace/证据、提交 RSI 提案。 |
+| 能做什么 | 发现设备、读能力、看状态/截图/锚点、校验与准备工作流、**受控执行**、取 trace/证据、提交 Improvement Proposal（RSI 提案）并同步拿到校验结果。 |
 | 不能做什么 | **没有任何坐标级工具**（无 click/type/press）。能执行的最小单位是一个通过校验、持有有效 grant 的工作流。 |
+| 谁生成提案 | **ScienceDiscovery**。SmartAccess 只校验、评测、审批、灰度、回滚；站端没有任何候选生成 / 策略搜索逻辑。 |
 | 反向通道 | SA → SD（进化请求、运行完成通知）**不走 MCP**，用 SD 的 REST/webhook。 |
 
 ## 2. 启动与配置
@@ -102,7 +103,7 @@ SD 侧 custom MCP 配置（示意，字段名以 SD 的配置 schema 为准）�
 | data | `parse_data_asset` | `asset_id`, `parser_id?`, `version?` | `raw{sha256,…}`、`parser{id,version,key,config_hash}`、`schema_ref`、`output_hash`、`qc`、`output`、`provenance{raw_path,output_path,cached}`；未入库的运行产物先自动入库 | ✗ | ✗（只写数据资产，不碰仪器） |
 | evidence | `get_run_trace` | `session_id`, `after_seq?`, `limit?` | `records[]`（含 `seq`）、`next_after_seq`、`has_more`、`session` | ✓ | ✗ |
 | evidence | `get_evidence_bundle` | `session_id` | `bundle_hash`、`path`、`file_count`、`total_bytes`、`manifest` | ✓ | ✗ |
-| evidence | `submit_proposal` | `proposal` | `proposal_id`、`status: pending`、`path` | ✗ | ✗（只入队） |
+| evolution | `submit_proposal` | `proposal`（Improvement Proposal，见 §6.2 与 [interfaces.md §19](interfaces.md)） | `proposal_id`、`status: candidate\|rejected`、`target_revision`、`effective_risk_level`、`checks[]`（12 项）、`issues[]`、`duplicate` | ✗ | ✗（只校验并落盘，不改变任何产物） |
 
 ## 6. 执行协议
 
@@ -143,6 +144,24 @@ parse_data_asset(asset_id, parser_id?, version?)
 没有 parser 处理该格式 → `UNAVAILABLE`（`details.available` 列出已注册版本）；文件不符合 parser 预期 → `PRECONDITION_FAILED`（`details.reason`）。
 资产、原始库、parser 版本与 QC 的完整契约见 [interfaces.md §17–§18](interfaces.md)。
 
+### 6.2 改进提案：ScienceDiscovery → SmartAccess
+
+```text
+SD：分析 trace / 失败归因 / 评测用例 → 生成 Improvement Proposal（source_system = science_discovery）
+      ↓ submit_proposal(proposal)
+SA：schema 与白名单 → 产物存在 → base_revision 未过期 → mutation 可确定性应用并复验
+    → 服务端重算 target_revision → 证据逐条可验证 → 风险未低报 → 落盘
+      ← status: candidate（等待 Edge Evaluation）| rejected（issues[] 给原因）
+      ← 同 proposal_id 同内容：duplicate = true（幂等重试）；同 id 不同内容：CONFLICT
+```
+
+- `base_revision` 必须等于当前产物 revision（anchor / workflow 为 `content_revision`，parser 为 `config_hash`）；过期 → `rejected` + `STALE_BASE_REVISION`，`details.current_revision` 告诉你当前值，SD rebase 后用**新 `proposal_id`** 重提。
+- `target_revision` 可不填；填了必须与服务端重算一致，否则 `TARGET_REVISION_MISMATCH`。
+- `mutation` 只接受 [interfaces.md §19.3](interfaces.md) 的白名单 op；不接受整份 YAML，更不接受代码。
+- `evidence_refs` 至少一条；bundle 必须在 `workspace/bundles/` 可校验，case 必须是站内已存在的 scenario_id。
+- 语义拒绝（过期、越界、证据缺失、风险低报）是 **`ok: true` 的业务结果**（`status: rejected`），不是传输错误；只有形状 / 枚举错误才是 `INVALID_ARGUMENT`。
+- `candidate` 不生效：要经过 Edge Evaluation → 人工批准 → canary 才会 `active`；评测结果（`evaluation_result.yaml`）在 M3-4 后经只读工具取回。
+
 ## 7. 授权模型：`execution_grant`
 
 字段见 [interfaces.md §15](interfaces.md)。要点：
@@ -171,7 +190,8 @@ parse_data_asset(asset_id, parser_id?, version?)
 | R2 | 动作 `requires_confirmation: true` 时，工作流步骤必须同样声明；运行时由桌面端人工确认栅栏把关。 |
 | 互斥 | 按 `instrument_id` 加锁；UI 发起的活跃会话也会让 MCP 的 prepare/execute 返回 `CONFLICT`。 |
 | 可追溯 | 每条 trace 带 `grant_id`、`mode`、`revisions`、`experiment_id`，随证据包固化。 |
-| 提案不生效 | `submit_proposal` 只写 `workspace/station/proposals/<id>.json`（`status: pending`）。 |
+| 提案不生效 | `submit_proposal` 只校验并写 `workspace/evolution/proposals/<id>/{proposal,validation}.json`（`status: candidate` 或 `rejected`）；不修改 anchors / workflow / parser，不执行任何动作。 |
+| 提案不越权 | Proposal 不能绕过 Execution Grant：任何由提案产生的版本在真机运行时仍需有效 grant；`requires_confirmation` 不可由 true 改为 false；风险只能升不能降。 |
 
 ## 10. 断连与补齐
 
@@ -183,6 +203,8 @@ parse_data_asset(asset_id, parser_id?, version?)
 - `schema_version` 从 1 开始；同一大版本内**只加字段**，不改语义、不删字段。
 - 工具的 `inputSchema` 由显式函数签名生成；新增可选参数不破坏旧调用。
 - `instrument_capability.yaml` 的 `schema_version` 同理。
+- `submit_proposal` 在 v1.5.0 由占位升级为完整校验：`target_revision` 改为可选、`status` 由 `pending` 改为 `candidate | rejected`、落盘路径迁移；M1-10 尚未联调，无在线消费者。
+- Improvement Proposal / Evaluation Result 的 `schema_version` 同理；新增 op 必须同时进入白名单，旧版本遇到未知 op **拒绝**而不是跳过。
 
 ## 12. 联调脚本与录制 fixture（M1-10 前置）
 
