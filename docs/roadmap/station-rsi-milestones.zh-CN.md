@@ -61,13 +61,13 @@ M0 契约薄切片（1 周）
 - ✅ M1-5 workflow 组 4 工具（prepare/execute 两段式，运行锁）
 - ✅ M1-6 data + evidence 组 5 工具（`parse_data_asset` 在 M2 前为 `UNAVAILABLE`，v1.4.0 已由 M2 填充实现）
 - ✅ M1-7 运行时改造（`RunContext` 写 trace；非 live 模式零真实输入）
-- ✅ M1-8 AI 访谈引擎（扫描 / 归一化 / 逐条确认 / 落盘 / 激活；`lifecycle` 门禁）；⏳ 确认向导 UI 随 UI 里程碑
+- ✅ M1-8 AI 访谈引擎（扫描 / 归一化 / 逐条确认 / 落盘 / 激活；`lifecycle` 门禁）；✅ 三阶段确认向导 UI（v1.5.0 M-UI UI-2）
 - ✅ M1-9 MCP 协议测试（直打 toolset + 真连 Streamable-HTTP）
 - ⏳ M1-10 与 SD 联调（接入文档 + 脚本化全链路 `smartaccess-mcp-rehearsal` + 录制 fixture 已就绪，等 SD 排期）
 
 退出：SD 完成「发现 → 校验 → 准备 → 执行 → 取证」；关闭开关时行为与 v1.3.1 一致。
 
-**当前状态（2026-11-30）**：M1-1 ~ M1-9 全部落地（M1-8 为引擎，UI 待接）；SD 联调待排期。
+**当前状态（2026-12-01）**：M1-1 ~ M1-9 全部落地（M1-8 引擎 + 向导 UI 均已落地）；SD 联调待排期。
 
 ### M2 数据智能（4–6 周）
 
@@ -103,6 +103,19 @@ M0 契约薄切片（1 周）
 
 **当前状态（2026-12-01）**：M3-1 / M3-2 落地（v1.5.0）；M3-3 起等 SD 提案能力与排期。
 
+### M-UI 站端智能可见化（跨 M0–M2 的产品化，v1.5.0 已落地）
+
+不加导航页、不加标签页；把已有引擎做成看得见、点得动、能追溯的界面。**不是**把 RSI Intelligence 搬进 SA。
+
+- ✅ UI-0 后端薄层：`McpServerHandle` 由 Facade 持有（`mcp_status / apply_mcp_settings / regenerate_mcp_token`）、`station/mcp_call_log.py` 调用元数据日志、trace 新增 `failure_confidence / failure_reason / failure_evidence`、`export_session_bundle` 共用打包、`start_shadow_dry_run / failure_attributions / run_context_summary`
+- ✅ UI-1 AI 接管：系统设置「AI 接管（Unified MCP）」分组（启停 / 地址 / token / 调用记录，保存即生效）+ 顶栏状态点 + 右侧面板一行
+- ✅ UI-2 仪器认知：「能力访谈」三阶段向导（扫描 → 逐条确认 → 保存草稿 / 激活）+ 能力详情 + 设备列表能力徽标
+- ✅ UI-3 运行可信度：「空跑」+ 会话审计「运行上下文」「失败归因」+「导出证据包」
+- ✅ UI-4 可度量 / 数据资产：运行概览「离线评测」卡（运行全部 / 采集基线 5 次 / 已有基线）+ 数据资产页「复算校验」（只读）
+- ✅ UI-5 文档：产品 PRD §4 / §6.1 / §6.3 / §6.4 / §6.7、开发 PRD「M-UI」节与附录、MCP 文档、interfaces、本路线图、CHANGELOG、memory
+
+退出：桌面端可启停 MCP 并看到真实状态与调用记录；能力访谈从扫描到激活全程在 UI 完成；空跑零真实输入且归因详情可追溯；离线评测结果来自真实 Runner；复算校验只读。✅
+
 ### M4 编排（SD 主导，门控）
 
 进入条件：M3 统计证据成立 + ≥2 台仪器完成 M1。内容：多仪器编排、贝叶斯优化 / Active Learning、跨设备安全联锁——**全部属于 ScienceDiscovery 的 RSI Intelligence**；SmartAccess 只提供受控执行、运行锁与 Edge Evaluation，不立项、不实现。
@@ -120,7 +133,7 @@ M0 契约薄切片（1 周）
 
 ## 4. 第一步：今天就能做的三件事
 
-1. M0 / M1 / M2 已完成；当前在 `edge-rsi` 分支完成架构边界修正与 M3-1 / M3-2（v1.5.0）。
+1. M0 / M1 / M2 / M-UI 已完成；当前在 `edge-rsi` 分支完成架构边界修正、M3-1 / M3-2 与 M-UI（v1.5.0）。
 2. 下一步与 ScienceDiscovery 对齐 Proposal 字段与错误语义（`interfaces.md` §19），请其离线产出第一份 Parser 提案。
 3. M3-3 从失败运行固化评测用例，先在计算器 / 串口两个离线 case 上把 split 与 `dataset_revision` 跑通。
 

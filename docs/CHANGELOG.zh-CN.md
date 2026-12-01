@@ -1,5 +1,35 @@
 # SmartAccess 功能更新日志
 
+## 2026-12-01 v1.5.0 M-UI 站端智能可见化：AI 接管 · 仪器认知 · 运行可信度 · 可度量 · 数据资产
+
+把 M0–M2 已有的站端智能能力落到桌面界面，让用户能看见、操作、验证和追溯。**不新增导航页、不新增标签页**，沿用现有卡片 / `PageHint` / `Secondary` / `TableToolbarButton` 设计语言；界面里没有任何 RSI 智能（策略搜索、候选生成、根因推理仍只在 ScienceDiscovery）。
+
+### AI 接管（Unified MCP）
+
+- `McpServerHandle` 由 `RuntimeFacade` 持有（`bootstrap.run_desktop` 不再丢弃句柄）；`facade.mcp_status()` 返回 `running / stopped / error` + `reason`，`apply_mcp_settings()` 保存即生效（写用户配置 → 改进程配置 → 停旧起新），非 loopback 拒绝，端口冲突进入 `error` 并可改配置恢复，`regenerate_mcp_token()` 轮换工作区 token 文件并重启生效（env 提供的 token 拒绝并提示），进程环境变量覆盖界面设置时给出 `warning`。`AppSettings.from_env(workspace_dir=...)` 支持按已知工作区读用户配置。
+- 新增 `station/mcp_call_log.py`：`_envelope()` 每次工具调用只记 `tool / ok / error_code / trace_id / duration_ms / timestamp`（环形 200 条 + `station/mcp_calls.jsonl`，5 MB 轮转，损坏行跳过，加锁）；参数、结果、token、grant 一律不落盘。`mcp_preflight()` 收口启动前置检查；启动失败时让 uvicorn 线程退出。
+- 系统设置新增「AI 接管（Unified MCP）」分组：启用、loopback 地址 / 端口、token（掩码 / 留空自动生成 / 重新生成）、状态徽标 + 地址 + 原因、最近 10 次调用；全局「保存配置」同步应用，「恢复 .env 默认」按 `.env` 重启服务但不落用户配置。顶栏新增「AI 接管 · 运行中 / 已停止 / 异常」状态点（点击进设置，2 s 低频刷新），右侧系统状态面板加 MCP 一行；真正退出时才停服务，关闭到托盘不打断。
+
+### 仪器认知
+
+- 新增 `desktop/widgets/capability_dialogs.py`：`CapabilityInterviewDialog` 三阶段向导（扫描 → 逐条确认 → 保存草稿 / 激活）与 `CapabilityDetailDialog`，全部复用 `facade.scan_instrument_capability / draft_capability / save_capability_draft / activate_capability`，不重做能力生成。
+- 扫描页展示窗口 / 尺寸 / 锚点数 / UIA 可用性 / 当前 AI 与扫描 warnings；无锚点或 AI 多模态未配置时「下一步」不可用并说明降级原因。确认页用 `to_confirm_table()` 渲染，处理列映射 接受 / 修改… / 拒绝 / 排除 → `ActionDecision`，未处理完不能进入保存；修改走 `ActionEditDialog`（说明 / 风险 R0–R2 / 需确认 / 可撤销），交给 `apply_decisions` 重新安全复核，违规直接拒绝。「接受全部高置信度（≥0.6）」只处理可信项。
+- 「保存并激活」前弹人工确认，明确「系统不自动统计 3 次回归」；保存后显示 lifecycle / revision，共享 `CapabilityStore` 已重载。校准页工具栏新增「能力访谈」，设备列表显示「能力 active / draft / 未编写」徽标，右键「能力详情…」。
+
+### 运行可信度
+
+- `RunTraceRecord` 新增可选 `failure_confidence / failure_reason / failure_evidence`，编排器把归因那一刻的完整结论写进 trace（旧 trace 仍可加载）。
+- 运行监控页新增「空跑」（`RunContext(mode="shadow_dry_run")`：不执行真实输入、不进人工确认，wait / OCR 仍真实读取界面）；会话审计区新增「运行上下文」（模式 / 触发来源 / 实验 ID / grant / revisions / 执行方式）与「失败归因」（类别 · 置信度 · 理由 · 证据，旧记录标「旧记录」不重推断）；日志面板新增「导出证据包」，与 MCP `get_evidence_bundle` 共用 `station/evidence.export_session_bundle()`。
+
+### 可度量与数据资产
+
+- 运行概览新增「离线评测」卡：「运行全部」（每场景一次）、「采集基线（5 次）」、「查看明细」；明确标注为离线评测（结构校验 + 脚本化 OCR 的 stub 运行），结果来自真实 Runner / Baseline；基线按 case 所属配置的设备分组写入 `workspace/rsi/baseline/<id>/baseline.json`，无基线显示「尚无离线评测基线」。
+- 数据资产页新增「复算校验」：后台调用 `reparse_all(verify_objects=True, repair=False)`，显示资产 / 解析记录 / 可复现 / 不一致 / 解析异常 / 原始对象损坏，只读不修复不覆盖，有问题时给出只读明细。
+
+### 文档
+
+- 产品 PRD §4（v1.5.0 落地的信息架构）/ §6.1 / §6.3 / §6.4 / 新增 §6.7；开发 PRD §2 代码结构、M1-8 状态、M1 实施备注、附录 A.1 / B / D.3、新增「M-UI」节、工作量；路线图新增「M-UI」节；`mcp-server.zh-CN.md` 桌面管理与调用记录；`interfaces.md` §8.2 / §16；memory VER9；README。
+
 ## 2026-12-01 v1.5.0 架构边界修正：SmartAccess = Edge Evolution Runtime，Proposal 契约与 intake
 
 本版修正 RSI 的职责边界：**RSI Intelligence（分析、根因推理、候选生成、策略搜索、下一轮决策）只属于 ScienceDiscovery；SmartAccess 只实现 Edge Evolution Runtime**——能力与证据、Proposal 校验、Edge Evaluation、生命周期与安全、确定性失败分类。SpecLabOS 仍是业务权限与治理层，Proposal 不能绕过 Execution Grant。代码审查确认 SmartAccess 内此前**没有任何 RSI 智能逻辑**，唯一占位是 `submit_proposal`；职责越界只存在于文档，本版一并修正。

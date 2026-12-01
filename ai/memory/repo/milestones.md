@@ -87,6 +87,17 @@
 - 守护：`tests/docs/test_docs_boundary_consistency.py`（活文档不含旧措辞、含必需边界措辞、无 `rsi/` 目录、`runtime/evolution` 不导入 `ai_generator`）。
 - 待办：M3-3 评测用例固化、M3-4 scorecard + 配对检验、M3-5 Parser 提案评测、M3-6 生命周期、M3-7 canary + 回滚、M3-8 Anchor/Workflow 提案、M3-9 进化页 UI；SD 侧 Proposal 生成与 Evaluation Result 消费。
 
+### VER9：M-UI 站端智能可见化——AI 接管 · 仪器认知 · 运行可信度 · 可度量 · 数据资产（2026-12-01）
+
+- 原则：不加导航页、不加标签页；把已有引擎做成看得见、点得动、能追溯的界面；界面里没有 RSI 智能。离线评测只叫离线评测，激活能力是人工确认（系统不自动统计 3 次回归）。
+- UI-0 后端薄层：`McpServerHandle` 由 `RuntimeFacade` 持有（`bootstrap.run_desktop` → `facade.start_mcp_server()`）；`mcp_status / apply_mcp_settings（保存即生效）/ stop / restart / regenerate_mcp_token / mcp_recent_calls`；`station/mcp_call_log.py` 只记元数据（环形 200 + `station/mcp_calls.jsonl` 5 MB 轮转）；trace 新增可选 `failure_confidence / failure_reason / failure_evidence`，编排器把归因那一刻的完整结论落盘；`station.evidence.export_session_bundle` 为 MCP 与桌面共用；`AppSettings.from_env(workspace_dir=...)`。
+- UI-1 AI 接管：系统设置「AI 接管（Unified MCP）」分组 + 顶栏 `StatusPill`（2 s 刷新）+ 右侧面板一行；非 loopback 拒绝时直接展示原因；env 覆盖给 warning；退出才停服务。
+- UI-2 仪器认知：`desktop/widgets/capability_dialogs.py` 三阶段向导（扫描 → 逐条确认 接受 / 修改 / 拒绝 / 排除 → 保存草稿 / 激活）+ 能力详情；校准页「能力访谈」入口、设备列表能力徽标、右键「能力详情…」；修改后的动作经 `apply_decisions` 安全复核。
+- UI-3 运行可信度：运行监控页「空跑」（`shadow_dry_run`，零真实输入）、「运行上下文」、「失败归因」（类别 · 置信度 · 理由 · 证据，旧记录标「旧记录」）、「导出证据包」。
+- UI-4 可度量 / 数据资产：运行概览「离线评测」卡（运行全部 / 采集基线 5 次 / 已有基线 `workspace/rsi/baseline/<id>/baseline.json`，结果来自真实 Runner）；数据资产页「复算校验」（`reparse_all(verify_objects=True, repair=False)`，只读）。
+- 测试：`tests/station/test_mcp_call_log.py`、`tests/integration/test_facade_mcp.py`、`tests/integration/test_failure_attribution.py`、`tests/desktop/{test_settings_mcp,test_capability_dialogs,test_monitoring_page,test_dashboard_eval,test_data_page}.py`。
+- 待办：M1-10 / M2-7 与 SD 联调；真机基线；M3-3 起 Edge Evaluation；UIA 读取真机验证；`validated_runs` 运行器累加（当前如实显示人工确认）。
+
 ### MVP 阶段
 
 - 打通 1 到 3 类 Windows 仪器接入。

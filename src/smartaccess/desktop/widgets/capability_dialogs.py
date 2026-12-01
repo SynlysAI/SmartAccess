@@ -698,7 +698,7 @@ class CapabilityDetailDialog(QDialog):
         excluded = capability.safety.excluded_actions if capability.safety else []
         self._extra.setText(
             ("排除在自主集之外：" + "、".join(excluded) if excluded else "没有显式排除的动作")
-            + f"\n验证次数来自 ActionEvidence.validated_runs，当前没有运行器自动累加。"
+            + "\n验证次数来自 ActionEvidence.validated_runs，当前没有运行器自动累加。"
         )
         self._activate_btn.setEnabled(capability.lifecycle == "draft")
 

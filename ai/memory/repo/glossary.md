@@ -28,6 +28,10 @@
 - `Improvement Proposal`: ScienceDiscovery 向 SmartAccess 提交的结构化改进提案（`source_system = science_discovery`）：`base_revision` + 白名单 `mutation` + 可追溯 `evidence_refs` + `evaluation_requirements` + `risk_level`；`target_revision` 由 SmartAccess 服务端重算。落盘 `workspace/evolution/proposals/<id>/`。
 - `Evaluation Result`: SmartAccess 对 candidate 的工程验证结论（指标对比、回归、安全门、`PASS | FAIL | INSUFFICIENT_EVIDENCE | REQUIRES_HUMAN_REVIEW`），返回 ScienceDiscovery 决定下一轮。
 - `Evolution lifecycle`: `candidate → validated → approved → canary → active`，`rejected` 不可复活，`rolled_back` / `superseded` 终态；Candidate 不生效，Active 必经评测、批准与 Canary。
+- `M-UI`: 站端智能可见化（v1.5.0）——把已有引擎落到桌面界面：不加导航页 / 标签页，落在顶栏、系统设置、设备接入与校准、运行监控、运行概览、数据资产页；不是 RSI Intelligence 的界面化。
+- `AI 接管`: 桌面端对 Unified MCP 的管理入口（系统设置分组 + 顶栏状态点）：启停、loopback 地址 / 端口、token 轮换、最近工具调用元数据；状态 `running / stopped / error`，保存即生效。
+- `MCP call log`: `station/mcp_calls.jsonl`，每次工具调用的元数据（tool / ok / error_code / trace_id / duration_ms）；不含参数、结果、token。
+- `shadow_dry_run` / `空跑`: 复用编排器非 live 路径的运行模式：跳过执行器与人工确认，只做动作前校验与动作后观测（wait / OCR 仍真实读取界面）；trace `mode = shadow_dry_run`、动作步骤 `provider_mode = dry_run`。
 - `Evaluation Case`（`rsi_case`）: SmartAccess 从失败运行固化、可重放的评测用例，供 Edge Evaluation 与 SD 的 RSI 循环共用；文件名沿用 `rsi_case`（对外术语）。
 - `failure_class`: 确定性失败分类（`ui_drift` / `anchor_misplacement` / `observation_misread` / `timing` / `instrument_fault` / `permission_blocked` / `parse_error` / `unknown`）；只分类，不推理根因、不建议改进。`evidence_incomplete` 是 Evidence / Evaluation 层结论，不是步骤级类别。
 

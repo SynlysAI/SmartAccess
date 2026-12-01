@@ -59,6 +59,7 @@ SmartAccess 采用“AI 认知 + 工程落地”的双层结构化架构，不�
 
 > 边界：RSI Intelligence（分析、根因推理、候选生成、策略搜索）属于 ScienceDiscovery；SmartAccess 只做能力与证据、Proposal 校验、Edge Evaluation、发布生命周期与确定性失败分类，不建设独立 RSI Engine。
 > v1.5.0：`submit_proposal` 已从占位升级为完整校验（服务端 `target_revision`、mutation 白名单、证据完整性、幂等落盘）。
+> v1.5.0 M-UI：站端智能已在桌面可见——顶栏「AI 接管」状态点与系统设置 MCP 分组（启停 / token 轮换 / 调用记录，保存即生效）、校准页「能力访谈」向导与能力徽标、运行监控「空跑 / 运行上下文 / 失败归因 / 导出证据包」、运行概览「离线评测」卡、数据资产页「复算校验」；不新增导航页与标签页，界面内无 RSI 智能。
 
 - [三仓库总体方案：SA × ScienceDiscovery × SpecLabOS](docs/architecture/ai-native-station-overview.zh-CN.md)
 - [站端智能产品 PRD](docs/PRD-station-intelligence.zh-CN.md)

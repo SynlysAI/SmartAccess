@@ -35,6 +35,7 @@
 src/smartaccess/
 ├── station/                          # 站端能力层
 │   ├── mcp_server.py                 # MCP 端点生命周期
+│   ├── mcp_call_log.py               # 工具调用元数据日志（环形 200 + JSONL）   ✅ v1.5.0 M-UI
 │   ├── mcp_tools.py                  # 14 个工具的注册、schema、错误映射
 │   ├── capability.py                 # 能力描述：模型、加载、校验
 │   ├── capability_interview.py       # AI 访谈：扫描 → 草稿 → 人工确认
@@ -54,6 +55,14 @@ src/smartaccess/
 │   ├── service.py                    # 入库 → 解析 → QC → 回写 manifest；reparse_all 全量重建
 │   ├── collector_sink.py             # 数据采集监听器 → 自动入账（asset_sink）
 │   └── parsers/                      # 声明式 parser 的引擎（spectrum_csv）
+├── desktop/                          # 桌面端（M-UI 站端智能可见化：不加导航页 / 标签页）
+│   ├── shell/main_window.py          # 顶栏「AI 接管」状态点 + 右侧面板 MCP 一行       ✅ v1.5.0
+│   ├── pages/settings_page.py        # 「AI 接管（Unified MCP）」分组：启停 / 地址 / token / 调用记录  ✅ v1.5.0
+│   ├── pages/calibration_page.py     # 「能力访谈」入口 + 设备能力徽标 / 「能力详情…」  ✅ v1.5.0
+│   ├── pages/monitoring_page.py      # 空跑 / 运行上下文 / 失败归因 / 导出证据包        ✅ v1.5.0
+│   ├── pages/dashboard_page.py       # 离线评测卡：运行全部 / 采集基线 / 已有基线       ✅ v1.5.0
+│   ├── pages/data_page.py            # 复算校验（只读）                                 ✅ v1.5.0
+│   └── widgets/capability_dialogs.py # 能力访谈三阶段向导 + 能力详情 QDialog             ✅ v1.5.0
 ├── eval/                             # 可执行评测
 │   ├── runner.py                    # 加载 case、真跑工作流、汇总结果
 │   ├── criteria.py                  # pass_criteria -> 检查函数
@@ -78,10 +87,11 @@ src/smartaccess/
 | `shared/contracts/workflow.py` | `metadata` 加 `revision` / `experiment_id` / `failure_policy` | M0 |
 | `runtime/orchestration/orchestrator.py` | 支持 `mode`、写新字段、失败归因 | M0 + M1 |
 | `runtime/application/run_session_service.py` | trace writer 写 revisions | M0 |
-| `runtime/application/facade.py` | 暴露 MCP 所需入口 | M1 |
-| `bootstrap/runtime.py` | 装配 MCP server | M1 |
+| `runtime/application/facade.py` | 暴露 MCP 所需入口；持有 McpServerHandle，`mcp_status / apply_mcp_settings / regenerate_mcp_token / mcp_recent_calls`；`start_shadow_dry_run / failure_attributions / run_context_summary / export_evidence_bundle` | M1 + M-UI |
+| `bootstrap/__init__.py` | `facade.start_mcp_server()`，不再丢弃句柄 | M-UI |
+| `runtime/orchestration/orchestrator.py` | 归因那一刻的 `failure_confidence / failure_reason / failure_evidence` 一并写进 trace | M-UI |
 | `shared/config/settings.py` | mcp / grant 配置（evolution 当前无独立配置，走工作区目录） | M1 |
-| `desktop/pages/` | 进化页、仪器页能力标签、数据页资产视图 | M2 + M3 |
+| `desktop/pages/` | M-UI：设置页 MCP 分组、校准页能力访谈、监控页空跑 / 归因 / 证据包、概览离线评测、数据页复算校验 | M2 + M-UI；进化页随 M3 |
 
 ---
 
@@ -160,7 +170,7 @@ src/smartaccess/
 | M1-5 | workflow 组 | 同上 | 4 个工具；`execute` 校验 grant/过期/占用/revision | 无 grant 执行 → `PERMISSION_DENIED` 且零 UI 动作 | ✅ v1.4.0 |
 | M1-6 | data + evidence 组 | 同上 | 2 + 3 个工具；`parse_data_asset` 在 M2 前固定 `UNAVAILABLE` | `get_run_trace` 支持游标 | ✅ v1.4.0 |
 | M1-7 | 运行时改造 | `orchestrator.py`、`run_session_service.py`、`domain/run_session.py` | `RunContext`（mode / experiment_id / grant_id / revisions）写进 trace；按仪器加锁；非 `live` 模式跳过执行器与确认栅栏 | 影子干跑不产生真实输入事件 | ✅ v1.4.0 |
-| M1-8 | AI 访谈 | `station/capability_interview.py` | 扫描→截图→UIA→草稿→逐条确认 | 草稿可存为 Draft | ✅ 引擎 v1.4.0（扫描 / 归一化 / 逐条确认 / 落盘 / 激活）；⏳ 确认向导 UI 随 UI 里程碑 |
+| M1-8 | AI 访谈 | `station/capability_interview.py`；向导 UI `desktop/widgets/capability_dialogs.py` | 扫描→截图→UIA→草稿→逐条确认→保存草稿 / 激活 | 草稿可存为 Draft | ✅ 引擎 v1.4.0（扫描 / 归一化 / 逐条确认 / 落盘 / 激活）；✅ 三阶段向导 UI v1.5.0（M-UI UI-2，见「M-UI」节） |
 | M1-9 | 协议测试 | `tests/station/test_mcp_tools.py`、`tests/station/test_mcp_server.py` | 直打 toolset + `mcp` client 真连 Streamable-HTTP | 每工具 1 正例 + 1 错误码；工具面无坐标工具 | ✅ v1.4.0 |
 | M1-10 | SD 联调 | 双方 | 配 custom MCP → 全链路 | 端到端录像；断连重连可补齐 | ⏳ 等 SD 排期；**前置就绪**：`smartaccess-mcp-rehearsal` 真实 transport 全链路 31 步 + 录制 fixture `docs/contracts/fixtures/mcp_rehearsal.json`（含断连补齐、cancel 两种语义、草稿拒绝、CONFLICT/NOT_FOUND/isError） |
 
@@ -174,6 +184,7 @@ src/smartaccess/
 - 能力描述新增 `lifecycle: active|draft|deprecated`（缺省 `active` 兼容旧文件）。AI 访谈产出的草稿是 `draft`，`prepare_run` / `execute` 一律 `PRECONDITION_FAILED`；`validate_workflow` 只在 `warnings` 提示。`activate_capability` 做状态流转，「跑通 3 次回归才能激活」是产品层门禁，由 UI / 治理流程把关。
 - 访谈引擎是四个纯函数 + 门面入口：`scan_instrument`（锚点表 + 整窗截图 + 裁剪 + 观测区 OCR + 可选 UIA，任何一步失败只降级）、`normalize_capability_draft`（丢未知锚点、夹紧风险级、修参数形状、补置信度，所有修正写进 rationale）、`apply_decisions`（`accept / modify / reject / exclude`，未全部处理不能保存，修改违反安全规则直接拒绝）、`save_capability` / `activate_capability`。UIA 读取基于可选的 `pywinauto`，**未在真机验证**。
 - 联调前置（`station/mcp_rehearsal.py`）：同一套脚本既能起内嵌 stub 站点录制 fixture，也能用 `--url/--token-file/--grant-secret` 打真实桌面端；联调当天只剩「换 token 跑一遍」。
+- MCP 生命周期（v1.5.0 M-UI）：`bootstrap.run_desktop` 不再丢弃 `McpServerHandle`，统一由 `facade.start_mcp_server()` 持有；`facade.mcp_status()` 返回 `running / stopped / error` + `reason`，`apply_mcp_settings()` 保存即生效（写用户配置 → 改进程配置 → 停旧起新），非 loopback 直接拒绝，端口冲突进入 `error` 并可改端口恢复，`regenerate_mcp_token()` 轮换工作区 token 文件并重启生效；进程环境变量覆盖界面设置时在 `warning` 里明示。每次工具调用经 `_envelope()` 记入 `station/mcp_call_log.py`（只记 tool / ok / error_code / trace_id / 耗时，不记参数、结果、token）。
 
 ### 4.4 接口变更
 
@@ -355,6 +366,34 @@ src/smartaccess/
 
 ---
 
+## M-UI. 站端智能可见化（v1.5.0 已落地）
+
+**定位**：把 SmartAccess 已有的站端智能能力（MCP、能力访谈、空跑 / 归因 / 证据、离线评测 / 基线、数据复算）落到桌面界面，让用户能看见、操作、验证、追溯。**不是**把 RSI Intelligence 搬进 SmartAccess：界面里没有任何策略搜索、候选生成或科研根因推理；离线评测只叫「离线评测」，不包装成真实仪器评测。
+
+**信息架构约束**：不增加导航页、不增加产品标签页；沿用 `create_card` / `PageHint` / `Secondary` / `TableToolbarButton` / `BackgroundTask` / `AiBusyOverlay` / `rich_text`，新增一个共用的 `StatusPill`（running 绿 / error 红 / warning 琥珀）。
+
+| 能力 | 落点 | 用户看到 / 能做 | 数据来源（不复制服务层逻辑） |
+| --- | --- | --- | --- |
+| AI 接管 | 顶栏 `StatusPill`（点击跳设置）· 系统设置「AI 接管（Unified MCP）」分组 · 右侧系统状态一行 | 启停、loopback 地址 / 端口、token（掩码 / 留空自动生成 / 重新生成）、状态 + 原因、最近 10 次调用元数据 | `facade.mcp_status()`（`McpServerHandle.alive`）、`apply_mcp_settings()`、`regenerate_mcp_token()`、`mcp_recent_calls()` ← `station/mcp_call_log.py` |
+| 仪器认知 | 设备接入与校准页：工具栏「能力访谈」、设备列表「能力 active / draft / 未编写」徽标、右键「能力详情…」 | 三阶段向导（扫描 → 逐条确认 → 保存草稿 / 激活）、详情（lifecycle / revision / 动作 / 数据产物 / 排除项） | `facade.scan_instrument_capability / draft_capability / save_capability_draft / activate_capability`；`CapabilityDraft.to_confirm_table()`；`ActionDecision` |
+| 运行可信度 | 运行监控页：头部「空跑」、会话审计区「运行上下文」「失败归因」、日志面板「导出证据包」 | 空跑不执行真实输入；看到模式 / 触发来源 / grant / revisions / provider_mode；归因类别 · 置信度 · 理由 · 证据；导出内容寻址证据包 | `RunContext(mode="shadow_dry_run")`；trace 新字段 `failure_confidence / failure_reason / failure_evidence`；`facade.run_context_summary / failure_attributions / export_evidence_bundle` |
+| 可度量 | 运行概览「离线评测」卡 | 运行全部（每场景一次）、采集基线（5 次）、最近一次通过 / 失败 / 耗时、已有基线（设备分组 · repeat · 稳定性）、明细表 | `eval.runner.run_all_cases()`、`eval.baseline.collect_baseline()` → `workspace/rsi/baseline/<id>/baseline.json` |
+| 数据资产 | 数据资产页头部「复算校验」 | 资产 / 解析记录 / 可复现 / 不一致 / 解析异常 / 原始对象损坏；只读明细 | `DataIntelligenceService.reparse_all(verify_objects=True, repair=False)` → `ReparseReport.to_dict()` |
+
+**状态语义**
+
+- `McpStatus.state`：`running`（线程存活且端口已绑定）/ `stopped`（未启用或已停止）/ `error`（依赖缺失、非 loopback、端口占用 / 启动超时）；`reason` 说原因，`warning` 只用于「界面设置已生效、但进程环境变量重启后会覆盖」。
+- `McpCallRecord`：`ok=false` 时带 `error_code`（与信封一致）。
+- 能力 `lifecycle`：`draft` → 人工确认后 `active`；激活提示明确「系统不自动统计 3 次回归」，`validated_runs` 当前没有运行器累加，界面如实显示。
+- `RunTraceRecord` 新字段全部可选：旧 trace 可加载，UI 把缺少归因详情的记录标为「旧记录」，不重新推断。
+- `ReparseReport`：只读；`repair=False` 时永远不会改写已有解析结果。
+
+**必须遵守**：MCP 只允许 loopback；token / grant_secret 不进界面明文、日志与调用记录；空跑仍真实执行 `wait` / `ocr`；离线评测结果来自 Runner 真实返回，不硬编码通过率；基线分组是 case 所属配置的设备，不代表真实设备已连接运行。
+
+**测试**：`tests/station/test_mcp_call_log.py`、`tests/integration/test_facade_mcp.py`、`tests/integration/test_failure_attribution.py`、`tests/desktop/test_settings_mcp.py`、`tests/desktop/test_capability_dialogs.py`、`tests/desktop/test_monitoring_page.py`、`tests/desktop/test_dashboard_eval.py`、`tests/desktop/test_data_page.py`。
+
+---
+
 ## 8. 附录 A：契约字段全表
 
 ### A.1 `run_trace.jsonl` 扩展（全部可选）
@@ -367,6 +406,9 @@ src/smartaccess/
 | `revisions.workflow` | string | `workflow.yaml` 规范化哈希 |
 | `revisions.parser` | string | parser 版本标识 |
 | `failure_class` | enum | 见附录 C |
+| `failure_confidence` | enum | 归因那一刻的置信度 `high` / `medium` / `low`（v1.5.0 M-UI 新增，可选；旧 trace 为 null） |
+| `failure_reason` | string | 归因理由原文（可选） |
+| `failure_evidence` | object | 归因依据：status / error_type / incident_type / matched / attempts / actual_text_present / ocr_confidence / timeout_seconds / precheck_passed（可选） |
 | `evidence_bundle` | string | bundle 哈希 |
 | `mode` | enum | `live` / `shadow_replay` / `shadow_dry_run` |
 
@@ -590,6 +632,8 @@ constraints:                   # veto，不参与加权
 
 **错误码**：`INVALID_ARGUMENT` / `NOT_FOUND` / `PRECONDITION_FAILED` / `PERMISSION_DENIED` / `CONFLICT` / `UNAVAILABLE` / `INTERNAL`
 
+**调用记录（v1.5.0 M-UI）**：每次工具调用无论成败都在 `_envelope()` 记一条元数据到 `station/mcp_call_log.py`：内存环形缓冲 200 条 + `<workspace>/station/mcp_calls.jsonl`（5 MB 轮转为 `.1`，损坏行跳过，写入加锁）。字段只有 `timestamp / tool / ok / error_code / trace_id / duration_ms`；请求体、响应体、token、grant 一律不落盘。桌面「AI 接管」面板读取最近 10 条。
+
 ## 10. 附录 C：失败归因词表
 
 | failure_class | 判定依据 | 典型处置 |
@@ -632,7 +676,7 @@ bundle/
 └── derived/*.json
 ```
 
-`bundle_hash = sha256(manifest.json)`，写回 trace 的 `evidence_bundle` 字段。
+`bundle_hash` 是 manifest 规范化投影（不含 `bundle_hash` / `created_at` / `stats`）的 sha256，目录为 `<workspace>/bundles/<hash>/`。打包只复制、不改工作区任何文件，**不回写** trace（`evidence_bundle` 字段预留给后续发布链路）。MCP `get_evidence_bundle` 与桌面「导出证据包」共用 `station/evidence.export_session_bundle()`。
 
 ### D.4 Evolution 生命周期
 
@@ -657,4 +701,5 @@ Canary 回滚触发：任务成功率低于 golden baseline 10pp，或出现任�
 | M2 | 3–4 周 | 数据格式不规范 | parser 版本化 + QC 分级 |
 | M3 | 6–8 周（其中契约 + intake 已落地 v1.5.0） | 样本不足导致统计功效不够；SD 提案排期与质量 | 提高单 case 信息量；必要时延长采集；SD 侧先离线产出提案 |
 | UI | 3–4 周 | 与既有页面风格冲突 | 复用现有 shell 与三栏布局 |
+| M-UI（v1.5.0 已落地） | ≈ 2 周（UI-0 后端薄层 1.5 天 · UI 页面 5 天 · 联调回归 2 天 · 文档 1 天） | 为 UI 复制服务层逻辑；把离线评测说成真机；MCP 启停出现双实例 / 端口冲突 | 一律走 Facade；句柄只由 Facade 持有；状态如实返回 `error` 并可恢复 |
 | 联调 | 2–3 周 | 跨团队协作 | 双周固定联调窗口 |

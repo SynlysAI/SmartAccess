@@ -209,6 +209,9 @@
 | `revisions.workflow` | 可选，`workflow.yaml` 内容哈希 |
 | `revisions.parser` | 可选，解析器版本标识（如 `eis.csv@1.2.0`） |
 | `failure_class` | 可选，失败归因：`ui_drift` / `anchor_misplacement` / `observation_misread` / `timing` / `instrument_fault` / `permission_blocked` / `parse_error` / `unknown`；成功与主动取消为空 |
+| `failure_confidence` | 可选（v1.5.0），归因那一刻的置信度 `high` / `medium` / `low`；旧记录为空，UI 标为「旧记录」而不是重新推断 |
+| `failure_reason` | 可选（v1.5.0），归因理由原文 |
+| `failure_evidence` | 可选（v1.5.0），归因依据：`status` / `error_type` / `incident_type` / `matched` / `attempts` / `actual_text_present` / `ocr_confidence` / `timeout_seconds` / `precheck_passed` |
 | `evidence_bundle` | 可选，证据包哈希 |
 | `mode` | 可选，`live` / `shadow_replay` / `shadow_dry_run`；旧记录缺省按 `live` 解释 |
 | `grant_id` | 可选，授权本次执行的 `execution_grant.grant_id`；UI 发起的运行为空 |
@@ -485,6 +488,8 @@ SA → SD 的反向通知走 SD 的 REST/webhook，不走 MCP。完整接入说�
 | 鉴权 | `Authorization: Bearer <token>`；token 来自 `SMARTACCESS_MCP_TOKEN` 或 `<workspace>/station/mcp_token`（0600） |
 | 开关 | `SMARTACCESS_MCP_ENABLED`，默认 `false`；关闭时零开销 |
 | 依赖 | `smartaccess[mcp]`；缺失时 warning 并跳过 |
+| 桌面管理（v1.5.0） | 「系统设置 → AI 接管」可启停 / 改地址端口 / 轮换 token，保存即生效；状态 `running` / `stopped` / `error` + `reason`，端口冲突进入 `error` 并可改配置恢复 |
+| 调用记录（v1.5.0） | 每次工具调用写一条元数据到 `<workspace>/station/mcp_calls.jsonl`（`tool / ok / error_code / trace_id / duration_ms / timestamp`，5 MB 轮转）；不含参数、结果、token |
 
 ### 16.3 统一响应
 
@@ -524,7 +529,7 @@ SA → SD 的反向通知走 SD 的 REST/webhook，不走 MCP。完整接入说�
 - SD 负责理解、编排、分析、根因推理、候选生成与策略搜索（RSI Intelligence）；SA 负责确定性执行、安全校验、事实记录、Proposal 校验、Edge Evaluation 与发布生命周期（Edge Evolution Runtime）。
 - 任何真实执行都必须有有效 grant；R3 永不进入自主集；R2 由桌面端人工确认把关。
 - SA 不生成提案、不调用模型做决策；`submit_proposal` 只校验与落盘，`candidate` 不等于生效（§21）。
-- 接口：`smartaccess.station.mcp_server.{start_mcp_server, build_mcp_app, register_tools}`、`smartaccess.station.mcp_tools.StationToolset`、`smartaccess.station.run_lock.InstrumentRunLock`。
+- 接口：`smartaccess.station.mcp_server.{mcp_preflight, start_mcp_server, build_mcp_app, register_tools, McpServerHandle}`、`smartaccess.station.mcp_tools.StationToolset`、`smartaccess.station.mcp_call_log.McpCallLog`、`smartaccess.station.run_lock.InstrumentRunLock`；桌面侧由 `RuntimeFacade.{start_mcp_server, mcp_status, apply_mcp_settings, regenerate_mcp_token, mcp_recent_calls}` 管理。
 
 ---
 

@@ -38,6 +38,13 @@
 
 启动成功日志：`Unified MCP 已启动: http://127.0.0.1:7010/mcp（token: <workspace>/station/mcp_token）`。
 
+**桌面端管理（v1.5.0 M-UI）**：服务句柄由 `RuntimeFacade` 持有（`bootstrap.run_desktop` → `facade.start_mcp_server()`），「系统设置 → AI 接管（Unified MCP）」分组可以启停、改 loopback 地址 / 端口、填或轮换 token，**保存即生效，不需要重启软件**（先停旧服务再按新配置启动，调用记录跨重启保留）。
+
+- 状态只有三种：`running`（线程存活且端口已绑定）/ `stopped` / `error`（未安装 `mcp`/`uvicorn`、非 loopback、端口被占用或启动超时），并带 `reason`；改回合法配置即可恢复。
+- 「重新生成」只对工作区 token 文件有效：写入新 token（0600）并重启服务，旧 token 立即 401；token 来自 `SMARTACCESS_MCP_TOKEN` 时拒绝并提示到 `.env` 轮换。
+- 进程环境变量优先级高于界面设置：若本次设置被 env 覆盖，界面会提示「本次已立即生效，但重启后恢复为环境变量的值」。
+- 每次工具调用（无论成败）都会写一条元数据到 `<workspace>/station/mcp_calls.jsonl`（内存保留 200 条，5 MB 轮转）：`timestamp / tool / ok / error_code / trace_id / duration_ms`。**不记录参数、结果、token、grant**。SD 排障时只需给出 `trace_id`，SA 侧即可对应到这一次调用。
+
 ## 3. 连接
 
 ```bash

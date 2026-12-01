@@ -10,7 +10,7 @@ from PyQt6.QtCore import pyqtSignal
 
 from smartaccess.desktop.viewmodels.base import EventRelay, ViewModel
 from smartaccess.eval.baseline import BaselineCollection, collect_baseline
-from smartaccess.eval.runner import CASES_DIR, EvalResult, iter_case_paths, run_all_cases
+from smartaccess.eval.runner import EvalResult, iter_case_paths, run_all_cases
 from smartaccess.runtime.application.workspace_service import DashboardProjection
 
 EVAL_HINT = "离线评测 · 结构校验 + 脚本化 OCR 的 stub 运行，不代表真实仪器能力"
