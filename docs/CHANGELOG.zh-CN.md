@@ -30,6 +30,16 @@
 
 - 产品 PRD §4（v1.5.0 落地的信息架构）/ §6.1 / §6.3 / §6.4 / 新增 §6.7；开发 PRD §2 代码结构、M1-8 状态、M1 实施备注、附录 A.1 / B / D.3、新增「M-UI」节、工作量；路线图新增「M-UI」节；`mcp-server.zh-CN.md` 桌面管理与调用记录；`interfaces.md` §8.2 / §16；memory VER9；README。
 
+### 审查修复（同日）
+
+- token 轮换判定：`token_source` 区分 `env`（进程环境变量）/ `config`（设置页显式填写）/ `file` / `none`；只有 env 来源拒绝轮换，界面配置的 token 轮换后让位给新文件 token，设置页提示按真实来源显示。
+- 「保存配置」不再无故重启 MCP：`apply_mcp_settings()` 值未变且服务已在目标状态时只持久化、不动服务（ScienceDiscovery 不会因改日志级别而断连）；「已启用但未运行」时点「应用」视为重试。
+- 离线评测：非仓库 / 打包环境找不到 `ai/harness/evals/cases` 时显示「未找到场景」并禁用按钮，不再出现「0 通过 / 0 失败 · 全部通过」。
+- `eval/runner.py` 临时 facade 显式 `ocr_mode="stub"`，桌面端跑离线评测不再向应用日志打 PaddleOCR 缺失的 ERROR traceback。
+- 向导第 3 步按钮在保存前显示「关闭」（取消），保存成功后才显示「完成」；`_run()` 未真正启动时不进入 busy 态。
+- `facade.start_mcp_server()` 在依赖缺失 / 非 loopback / 端口冲突时写 warning/error 日志，排障不必进设置页。
+- UX：顶栏「AI 接管」状态点跳设置后自动滚到 MCP 分组；校准页「能力访谈」在表单设备 ID 为空时回退到列表选中项，`on_show` 重载 `CapabilityStore` 让徽标反映外部写入的能力文件；能力详情的 `instrument` 按字段可读展示；确认页显示模型建议显示名与模型说明；空跑失败的通知标题改为「空跑失败」并注明未执行真实输入；全局保存后若 MCP 为 `error`，状态行明确写「AI 接管配置未应用」。
+
 ## 2026-12-01 v1.5.0 架构边界修正：SmartAccess = Edge Evolution Runtime，Proposal 契约与 intake
 
 本版修正 RSI 的职责边界：**RSI Intelligence（分析、根因推理、候选生成、策略搜索、下一轮决策）只属于 ScienceDiscovery；SmartAccess 只实现 Edge Evolution Runtime**——能力与证据、Proposal 校验、Edge Evaluation、生命周期与安全、确定性失败分类。SpecLabOS 仍是业务权限与治理层，Proposal 不能绕过 Execution Grant。代码审查确认 SmartAccess 内此前**没有任何 RSI 智能逻辑**，唯一占位是 `submit_proposal`；职责越界只存在于文档，本版一并修正。

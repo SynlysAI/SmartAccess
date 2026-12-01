@@ -304,7 +304,8 @@ class CapabilityInterviewDialog(QDialog):
         self._back_btn.setEnabled(index > 0)
         self._rescan_btn.setEnabled(index == 0)
         self._next_btn.setVisible(index < 2)
-        self._close_btn.setText("关闭" if index < 2 else "完成")
+        # 未保存前关闭就是取消；保存成功后才改成「完成」（accept，让页面刷新列表）
+        self._close_btn.setText("完成" if self.saved is not None else "关闭")
 
     def _go_back(self) -> None:
         if self._stack.currentIndex() > 0:
@@ -324,15 +325,18 @@ class CapabilityInterviewDialog(QDialog):
         self._rescan_btn.setEnabled(not busy and self._stack.currentIndex() == 0)
         self._prompt.setEnabled(not busy)
 
-    def _run(self, task, on_done, on_error) -> None:
+    def _run(self, task, on_done, on_error) -> bool:
         if self._task is not None and self._task.isRunning():
-            return
+            return False
         self._task = BackgroundTask(task, self)
         self._task.done.connect(on_done)
         self._task.error.connect(on_error)
         self._task.start()
+        return True
 
     def _start_scan(self) -> None:
+        if self._task is not None and self._task.isRunning():
+            return
         self._show_step(0)
         self._scan = None
         self._draft = None
@@ -340,11 +344,12 @@ class CapabilityInterviewDialog(QDialog):
         self._overrides.clear()
         self._status.setText("")
         self._set_busy(True, "正在扫描：窗口截图、锚点裁剪、观测区 OCR 与 UIA 控件树（失败会自动降级）…")
-        self._run(
+        if not self._run(
             lambda: self._facade.scan_instrument_capability(self._device_id),
             self._on_scan_done,
             self._on_task_error,
-        )
+        ):
+            self._set_busy(False, "")
 
     def _on_scan_done(self, scan: InterviewScan) -> None:
         self._scan = scan
@@ -397,11 +402,12 @@ class CapabilityInterviewDialog(QDialog):
             return
         prompt = self._prompt.toPlainText().strip()
         self._set_busy(True, "AI 正在根据扫描结果生成能力草稿…")
-        self._run(
+        if not self._run(
             lambda: self._facade.draft_capability(self._scan, prompt),
             self._on_draft_done,
             self._on_task_error,
-        )
+        ):
+            self._set_busy(False, "")
 
     def _on_draft_done(self, draft: CapabilityDraft) -> None:
         self._draft = draft
@@ -411,8 +417,12 @@ class CapabilityInterviewDialog(QDialog):
         self._fill_confirm_table(draft)
         self._show_step(1)
         notes = list(draft.warnings)
+        if draft.display_name:
+            notes.insert(0, f"模型建议的显示名：{draft.display_name}")
         if draft.excluded_actions:
             notes.append("模型已排除：" + "、".join(draft.excluded_actions))
+        if draft.model_reasoning:
+            notes.append(f"模型说明：{draft.model_reasoning.strip()}")
         self._draft_warnings.setText("\n".join(f"· {item}" for item in notes))
         if not draft.actions:
             self._status.setText("草稿没有可确认的动作（模型未识别到可用动作）。")
@@ -669,10 +679,15 @@ class CapabilityDetailDialog(QDialog):
             self._activate_btn.setEnabled(False)
             return
         _lifecycle_pill(self._pill, capability.lifecycle)
+        info = (
+            capability.instrument.model_dump(exclude_none=True)
+            if capability.instrument is not None
+            else {}
+        )
         self._meta.setText(
             f"{capability.display_name or capability.instrument_id}\n"
             f"revision: {capability.revision or '-'}\n"
-            f"instrument: {capability.instrument.model_dump(exclude_none=True) if capability.instrument else '-'}"
+            f"仪器: {format_instrument_info(info)}"
         )
         self._actions.setRowCount(len(capability.actions))
         for row_index, action in enumerate(capability.actions):
@@ -718,3 +733,28 @@ class CapabilityDetailDialog(QDialog):
             f"lifecycle=active\nrevision={self.activated.revision}\n\n"
             "MCP 工具面已可见。激活是人工确认，不代表系统已自动完成 3 次回归。",
         )
+
+
+def format_instrument_info(info: dict[str, Any]) -> str:
+    """把 ``InstrumentInfo`` 渲染成可读的一行（而不是原始 JSON）。"""
+
+    labels = {
+        "vendor": "厂商",
+        "model": "型号",
+        "serial": "序列号",
+        "software": "上位机",
+        "software_version": "上位机版本",
+        "firmware": "固件",
+        "category": "类别",
+    }
+    parts: list[str] = []
+    for key, value in info.items():
+        if value in (None, "", [], {}):
+            continue
+        if isinstance(value, dict):
+            inner = format_instrument_info(value)
+            if inner != "-":
+                parts.append(f"{labels.get(key, key)}（{inner}）")
+            continue
+        parts.append(f"{labels.get(key, key)}: {value}")
+    return "、".join(parts) if parts else "-"

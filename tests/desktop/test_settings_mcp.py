@@ -146,3 +146,58 @@ def test_regenerate_token_button_rotates_the_file_token(tmp_path: Path, monkeypa
     assert token_path.read_text(encoding="utf-8").strip() != old
     assert page._mcp_state.text() == "运行中"
     assert "已轮换" in page._mcp_reason.text()
+
+
+def test_token_source_hint_distinguishes_config_file_and_env(tmp_path: Path, monkeypatch) -> None:
+    _app()
+    monkeypatch.delenv("SMARTACCESS_MCP_TOKEN", raising=False)
+    monkeypatch.setattr(QMessageBox, "information", lambda *args, **kwargs: None)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args, **kwargs: None)
+    facade = _facade(tmp_path)
+    page = SystemSettingsPage(facade)
+
+    assert "尚未生成 token" in page._mcp_reason.text()  # none
+
+    page._mcp_enabled.setChecked(True)
+    page._mcp_token.setText("ui_tok")
+    page._apply_mcp(quiet=True)
+    assert "界面显式配置" in page._mcp_reason.text()  # config
+    assert facade.mcp_status().token_source == "config"
+
+    page._mcp_token.setText("")
+    page._apply_mcp(quiet=True)
+    assert "token 文件：" in page._mcp_reason.text()  # file
+
+    monkeypatch.setenv("SMARTACCESS_MCP_TOKEN", "env_tok")
+    page._mcp_token.setText("env_tok")
+    page._apply_mcp(quiet=True)
+    assert "环境变量" in page._mcp_reason.text()  # env
+
+
+def test_show_mcp_section_scrolls_to_the_group(tmp_path: Path) -> None:
+    _app()
+    facade = _facade(tmp_path)
+    page = SystemSettingsPage(facade)
+    page.resize(1000, 400)
+    page.show()
+    QApplication.processEvents()
+
+    page.show_mcp_section()
+    QApplication.processEvents()
+
+    # 滚动后 MCP 状态行应落在可视区域内
+    visible = page._scroll.viewport().rect()
+    top_left = page._mcp_state.mapTo(page._scroll.viewport(), page._mcp_state.rect().topLeft())
+    assert visible.contains(top_left)
+
+
+def test_failure_title_marks_dry_runs() -> None:
+    from types import SimpleNamespace
+
+    from smartaccess.desktop.shell.main_window import MainWindow
+
+    live = SimpleNamespace(context=SimpleNamespace(mode="live"))
+    dry = SimpleNamespace(context=SimpleNamespace(mode="shadow_dry_run"))
+    assert MainWindow._failure_title(live) == "运行失败"
+    assert MainWindow._failure_title(dry) == "空跑失败"
+    assert MainWindow._failure_title(SimpleNamespace()) == "运行失败"

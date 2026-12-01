@@ -120,7 +120,11 @@ def _run_workflow(ctx: EvalContext, ocr_script: Mapping[str, str]) -> None:
     from smartaccess.shared.config.settings import AppSettings
 
     with tempfile.TemporaryDirectory() as tmp:
-        facade = build_runtime_facade(AppSettings(workspace_dir=Path(tmp)))
+        # 评测只走脚本化 OCR 的 stub 站点；显式 stub 避免默认 local 模式去初始化
+        # PaddleOCR 失败后往桌面端日志里打 ERROR traceback。
+        facade = build_runtime_facade(
+            AppSettings(workspace_dir=Path(tmp), ocr_mode="stub")
+        )
         facade.save_instrument(ctx.anchors)
 
         automation = facade.providers().get("automation")

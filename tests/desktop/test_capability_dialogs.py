@@ -18,6 +18,7 @@ from smartaccess.desktop.widgets.capability_dialogs import (  # noqa: E402
     _CHOICES,
     CapabilityDetailDialog,
     CapabilityInterviewDialog,
+    format_instrument_info,
 )
 from smartaccess.runtime.application.ports import OcrReading  # noqa: E402
 from smartaccess.shared.config.settings import AppSettings  # noqa: E402
@@ -157,10 +158,12 @@ def test_wizard_scans_then_generates_draft_and_requires_every_decision(tmp_path:
     dialog._go_next()
     assert dialog._stack.currentIndex() == 2
     assert "排除: " in dialog._save_summary.text()
+    assert dialog._close_btn.text() == "关闭"  # 未保存前关闭 = 取消
 
     dialog._save(activate=False)
     saved = dialog.saved
     assert saved is not None and saved.lifecycle == "draft"
+    assert dialog._close_btn.text() == "完成"  # 保存成功后关闭 = 完成（accept）
     assert capability_path(tmp_path, SERIAL).exists()
     stored = facade.capabilities.get(SERIAL) if facade.capabilities else None
     assert stored is not None and stored.lifecycle == "draft"
@@ -276,6 +279,8 @@ def test_detail_dialog_shows_contract_fields_and_activates_draft(tmp_path: Path,
     detail = CapabilityDetailDialog(facade, SERIAL)
     assert detail._pill.text() == "草稿"
     assert detail._pill.property("state") == "warning"
+    assert "instrument: {" not in detail._meta.text()
+    assert "仪器: " in detail._meta.text()
     assert detail._actions.rowCount() == 3
     assert detail._actions.item(0, 0).text() == "select_udp_mode"
     assert detail._actions.item(2, 3).text() == "R2"
@@ -287,6 +292,14 @@ def test_detail_dialog_shows_contract_fields_and_activates_draft(tmp_path: Path,
     assert detail.activated is not None and detail.activated.lifecycle == "active"
     assert detail._pill.text() == "已激活"
     assert detail._activate_btn.isEnabled() is False
+
+
+def test_format_instrument_info_is_readable_not_json() -> None:
+    assert format_instrument_info({}) == "-"
+    text = format_instrument_info(
+        {"vendor": "Renishaw", "model": "inVia", "software_version": None, "extra": {"firmware": "1.2"}}
+    )
+    assert text == "厂商: Renishaw、型号: inVia、extra（固件: 1.2）"
 
 
 def test_calibration_page_lists_capability_badge_and_opens_wizard(tmp_path: Path, monkeypatch) -> None:
@@ -319,6 +332,12 @@ def test_calibration_page_lists_capability_badge_and_opens_wizard(tmp_path: Path
     page._device_id.setText(SERIAL)
     page._capability_interview()
     assert opened == [(SERIAL, "RuntimeFacade")]
+
+    # 表单没填设备 ID 时回退到设备列表当前选中项
+    page._device_id.setText("")
+    page._instruments.setCurrentRow(0)
+    page._capability_interview()
+    assert opened[-1] == (SERIAL, "RuntimeFacade")
 
     # 落盘一份 draft 后，列表徽标与颜色随之变化
     scan = facade.scan_instrument_capability(SERIAL, use_uia=False)

@@ -1063,7 +1063,7 @@ class RuntimeFacade:
         )
         token_path: Path | None = None
         if settings.mcp_token:
-            base = replace(base, token_source="env")
+            base = replace(base, token_source=self._mcp_token_source())
         else:
             candidate = self.workspace_dir() / TOKEN_FILE
             token_path = candidate if candidate.exists() else None
@@ -1098,12 +1098,16 @@ class RuntimeFacade:
 
         reason = mcp_preflight(self._settings)
         if reason == "dependency_missing":
+            self._logger.warning("Unified MCP 未启动：未安装 mcp/uvicorn（pip install smartaccess[mcp]）")
             return replace(
                 self.mcp_status(),
                 state="error",
                 reason="未安装 mcp/uvicorn（pip install smartaccess[mcp]）",
             )
         if reason == "non_loopback":
+            self._logger.warning(
+                "Unified MCP 未启动：host=%s 不是 loopback 地址", self._settings.mcp_host
+            )
             return replace(
                 self.mcp_status(),
                 state="error",
@@ -1116,9 +1120,12 @@ class RuntimeFacade:
         self._mcp = handle
         status = self.mcp_status()
         if handle is None:
+            self._logger.error("Unified MCP 启动失败，未拿到服务句柄")
             return replace(status, state="error", reason="MCP 服务启动失败")
         if status.state == "running":
             self._logger.info("Unified MCP 已由门面接管: %s", status.url)
+        else:
+            self._logger.warning("Unified MCP 启动失败：%s", status.reason)
         return status
 
     def stop_mcp_server(self) -> McpStatus:
@@ -1130,7 +1137,8 @@ class RuntimeFacade:
     def restart_mcp_server(self) -> McpStatus:
         """重启 MCP 服务；未启用时等价于停止。"""
 
-        self._stop_mcp_handle()
+        if not self._settings.mcp_enabled:
+            self._stop_mcp_handle()
         return self.start_mcp_server()
 
     def apply_mcp_settings(
@@ -1145,7 +1153,8 @@ class RuntimeFacade:
         """校验、（可选）持久化并立即应用 MCP 配置。
 
         保存即生效：默认先写工作区用户配置（``persist=False`` 时跳过，供「恢复 .env 默认」使用），
-        再改当前进程配置并按需启停服务；
+        再改当前进程配置并按需启停服务——值没有变化且服务已处于目标状态时不重启
+        （避免「保存配置」无故让 ScienceDiscovery 断连），「已启用但未运行」时视为重试；
         最后回读 ``AppSettings.from_env()``，若进程环境变量覆盖了本次设置，
         在 ``warning`` 里说明「重启后会恢复为环境变量的值」。
 
@@ -1193,13 +1202,27 @@ class RuntimeFacade:
                 AppSettings.save_user_overrides(self.workspace_dir(), overrides)
             except OSError as exc:
                 return McpStatus(state="error", host=host, port=port, reason=f"配置写入失败：{exc}")
+        changed = (
+            enabled != self._settings.mcp_enabled
+            or host != self._settings.mcp_host
+            or port != self._settings.mcp_port
+            or token != self._settings.mcp_token
+        )
         self._settings.mcp_enabled = enabled
         self._settings.mcp_host = host
         self._settings.mcp_port = port
         self._settings.mcp_token = token
-        # 未启用时 start 不会启动任何服务，所以先显式停掉运行中的句柄
-        self._stop_mcp_handle()
-        status = self.start_mcp_server()
+        running = self._mcp is not None and self._mcp.alive
+        if changed or enabled != running:
+            # 值有变化，或「已启用但未在跑」（上次启动失败，点应用即重试）才动服务；
+            # start 内部会先停掉旧句柄；未启用时 start 不会启动任何服务，需显式停
+            if enabled:
+                status = self.start_mcp_server()
+            else:
+                self._stop_mcp_handle()
+                status = self.mcp_status()
+        else:
+            status = self.mcp_status()
         overridden = self._mcp_env_overrides(enabled, host, port, token)
         if overridden:
             return replace(
@@ -1216,14 +1239,13 @@ class RuntimeFacade:
         """轮换 token 并重启服务，使其立即使用新凭据。
 
         Returns:
-            应用后的状态；token 由环境变量提供时返回 ``error`` 并说明原因。
+            应用后的状态；token 由进程环境变量提供时拒绝并说明原因，界面配置的 token
+            则让位给新生成的文件 token。
         """
-
-        import os
 
         from smartaccess.station.mcp_server import TOKEN_FILE
 
-        if self._settings.mcp_token:
+        if self._mcp_token_source() == "env":
             return replace(
                 self.mcp_status(),
                 warning=(
@@ -1231,6 +1253,8 @@ class RuntimeFacade:
                     "请修改 .env 或系统环境后重启软件"
                 ),
             )
+        import os
+
         path = self.workspace_dir() / TOKEN_FILE
         token = secrets.token_urlsafe(32)
         try:
@@ -1242,8 +1266,18 @@ class RuntimeFacade:
             AppSettings.save_user_overrides(self.workspace_dir(), overrides)
         except OSError as exc:
             return replace(self.mcp_status(), reason=f"token 写入失败：{exc}")
+        # 界面显式配置的 token 让位给文件 token，重启后服务即使用新凭据
+        self._settings.mcp_token = None
         status = self.start_mcp_server()
         return replace(status, reason=f"token 已轮换，旧凭据立即失效。{status.reason}")
+
+    @staticmethod
+    def _mcp_token_source() -> str:
+        """显式 token 的来源：进程环境变量 ``env``，否则为界面 / 用户配置 ``config``。"""
+
+        import os
+
+        return "env" if os.getenv("SMARTACCESS_MCP_TOKEN") else "config"
 
     def mcp_recent_calls(self, limit: int = 10) -> list[McpCallRecord]:
         """返回最近的工具调用元数据（newest 在前）。"""

@@ -184,7 +184,7 @@ src/smartaccess/
 - 能力描述新增 `lifecycle: active|draft|deprecated`（缺省 `active` 兼容旧文件）。AI 访谈产出的草稿是 `draft`，`prepare_run` / `execute` 一律 `PRECONDITION_FAILED`；`validate_workflow` 只在 `warnings` 提示。`activate_capability` 做状态流转，「跑通 3 次回归才能激活」是产品层门禁，由 UI / 治理流程把关。
 - 访谈引擎是四个纯函数 + 门面入口：`scan_instrument`（锚点表 + 整窗截图 + 裁剪 + 观测区 OCR + 可选 UIA，任何一步失败只降级）、`normalize_capability_draft`（丢未知锚点、夹紧风险级、修参数形状、补置信度，所有修正写进 rationale）、`apply_decisions`（`accept / modify / reject / exclude`，未全部处理不能保存，修改违反安全规则直接拒绝）、`save_capability` / `activate_capability`。UIA 读取基于可选的 `pywinauto`，**未在真机验证**。
 - 联调前置（`station/mcp_rehearsal.py`）：同一套脚本既能起内嵌 stub 站点录制 fixture，也能用 `--url/--token-file/--grant-secret` 打真实桌面端；联调当天只剩「换 token 跑一遍」。
-- MCP 生命周期（v1.5.0 M-UI）：`bootstrap.run_desktop` 不再丢弃 `McpServerHandle`，统一由 `facade.start_mcp_server()` 持有；`facade.mcp_status()` 返回 `running / stopped / error` + `reason`，`apply_mcp_settings()` 保存即生效（写用户配置 → 改进程配置 → 停旧起新），非 loopback 直接拒绝，端口冲突进入 `error` 并可改端口恢复，`regenerate_mcp_token()` 轮换工作区 token 文件并重启生效；进程环境变量覆盖界面设置时在 `warning` 里明示。每次工具调用经 `_envelope()` 记入 `station/mcp_call_log.py`（只记 tool / ok / error_code / trace_id / 耗时，不记参数、结果、token）。
+- MCP 生命周期（v1.5.0 M-UI）：`bootstrap.run_desktop` 不再丢弃 `McpServerHandle`，统一由 `facade.start_mcp_server()` 持有；`facade.mcp_status()` 返回 `running / stopped / error` + `reason`，`apply_mcp_settings()` 保存即生效（写用户配置 → 改进程配置 → 停旧起新；**值未变且服务已在目标状态时不重启**，「已启用但未运行」时应用即重试），非 loopback 直接拒绝，端口冲突进入 `error` 并可改端口恢复（启动失败写 warning/error 日志），`regenerate_mcp_token()` 轮换工作区 token 文件并重启生效（`token_source = env` 时拒绝，`config` 时让位给文件 token）；进程环境变量覆盖界面设置时在 `warning` 里明示。每次工具调用经 `_envelope()` 记入 `station/mcp_call_log.py`（只记 tool / ok / error_code / trace_id / 耗时，不记参数、结果、token）。
 
 ### 4.4 接口变更
 
@@ -382,13 +382,14 @@ src/smartaccess/
 
 **状态语义**
 
-- `McpStatus.state`：`running`（线程存活且端口已绑定）/ `stopped`（未启用或已停止）/ `error`（依赖缺失、非 loopback、端口占用 / 启动超时）；`reason` 说原因，`warning` 只用于「界面设置已生效、但进程环境变量重启后会覆盖」。
+- `McpStatus.state`：`running`（线程存活且端口已绑定）/ `stopped`（未启用或已停止）/ `error`（依赖缺失、非 loopback、端口占用 / 启动超时）；`reason` 说原因，`warning` 只用于「界面设置已生效、但进程环境变量重启后会覆盖」或「token 来自环境变量无法轮换」。
+- `McpStatus.token_source`：`env`（进程环境变量 `SMARTACCESS_MCP_TOKEN`）/ `config`（设置页显式填写）/ `file`（工作区 `station/mcp_token`）/ `none`（尚未生成）。
 - `McpCallRecord`：`ok=false` 时带 `error_code`（与信封一致）。
 - 能力 `lifecycle`：`draft` → 人工确认后 `active`；激活提示明确「系统不自动统计 3 次回归」，`validated_runs` 当前没有运行器累加，界面如实显示。
 - `RunTraceRecord` 新字段全部可选：旧 trace 可加载，UI 把缺少归因详情的记录标为「旧记录」，不重新推断。
 - `ReparseReport`：只读；`repair=False` 时永远不会改写已有解析结果。
 
-**必须遵守**：MCP 只允许 loopback；token / grant_secret 不进界面明文、日志与调用记录；空跑仍真实执行 `wait` / `ocr`；离线评测结果来自 Runner 真实返回，不硬编码通过率；基线分组是 case 所属配置的设备，不代表真实设备已连接运行。
+**必须遵守**：MCP 只允许 loopback；token / grant_secret 不进界面明文、日志与调用记录；空跑仍真实执行 `wait` / `ocr`；离线评测结果来自 Runner 真实返回，不硬编码通过率（找不到 case 目录时如实显示「未找到场景」）；基线分组是 case 所属配置的设备，不代表真实设备已连接运行。
 
 **测试**：`tests/station/test_mcp_call_log.py`、`tests/integration/test_facade_mcp.py`、`tests/integration/test_failure_attribution.py`、`tests/desktop/test_settings_mcp.py`、`tests/desktop/test_capability_dialogs.py`、`tests/desktop/test_monitoring_page.py`、`tests/desktop/test_dashboard_eval.py`、`tests/desktop/test_data_page.py`。
 

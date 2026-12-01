@@ -90,7 +90,10 @@ class DashboardPage(QWidget):
 
         card, layout = create_card(margins=(14, 12, 14, 12), spacing=6)
         head = QHBoxLayout()
-        self._eval_title = QLabel(f"离线评测 · {self._vm.case_count()} 个场景")
+        cases = self._vm.case_count()
+        self._eval_title = QLabel(
+            f"离线评测 · {cases} 个场景" if cases else "离线评测 · 未找到场景"
+        )
         self._eval_title.setObjectName("PageHint")
         font = self._eval_title.font()
         font.setBold(True)
@@ -104,21 +107,27 @@ class DashboardPage(QWidget):
         head.addWidget(self._eval_details_btn)
         self._eval_run_btn = QPushButton("运行全部")
         self._eval_run_btn.setObjectName("Secondary")
+        self._eval_run_btn.setEnabled(cases > 0)
         self._eval_run_btn.clicked.connect(self._run_eval_all)
         head.addWidget(self._eval_run_btn)
         self._eval_baseline_btn = QPushButton("采集基线（5 次）")
         self._eval_baseline_btn.setObjectName("Secondary")
+        self._eval_baseline_btn.setEnabled(cases > 0)
         self._eval_baseline_btn.setToolTip(
             "每个场景重复运行 5 次，按 case 所属配置的设备分组写入 workspace/rsi/baseline"
         )
         self._eval_baseline_btn.clicked.connect(self._collect_baseline)
         head.addWidget(self._eval_baseline_btn)
         layout.addLayout(head)
-        self._eval_hint = QLabel(EVAL_HINT)
+        self._eval_hint = QLabel(
+            EVAL_HINT
+            if cases
+            else "未找到离线评测场景：需要仓库内的 ai/harness/evals/cases/*.yaml（打包环境可能未携带）。"
+        )
         self._eval_hint.setObjectName("PageHint")
         self._eval_hint.setWordWrap(True)
         layout.addWidget(self._eval_hint)
-        self._eval_summary = QLabel("最近一次：尚未运行")
+        self._eval_summary = QLabel("最近一次：尚未运行" if cases else "无法运行：未找到离线评测场景")
         self._eval_summary.setWordWrap(True)
         layout.addWidget(self._eval_summary)
         self._baseline_summary = QLabel("")
@@ -159,6 +168,11 @@ class DashboardPage(QWidget):
     def _on_eval_done(self, results: list) -> None:
         self._last_eval = list(results)
         self._set_eval_busy(False, "")
+        if not results:
+            self._eval_summary.setText("没有可运行的离线评测场景")
+            self._eval_summary.setStyleSheet(f"color: {DANGER};")
+            self._eval_details_btn.setEnabled(False)
+            return
         passed = sum(1 for item in results if item.passed)
         total = sum(item.duration_seconds for item in results)
         stamp = datetime.now().strftime("%H:%M:%S")

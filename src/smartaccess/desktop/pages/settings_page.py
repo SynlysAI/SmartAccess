@@ -69,6 +69,7 @@ class SystemSettingsPage(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._scroll = scroll
         content = QWidget()
         content_layout = QVBoxLayout(content)
         content_layout.setContentsMargins(0, 0, 8, 0)
@@ -99,6 +100,12 @@ class SystemSettingsPage(QWidget):
         self._fill_settings(self._display_settings)
         self._refresh_mcp_state()
         self._refresh_mcp_calls()
+
+    def show_mcp_section(self) -> None:
+        """滚动到「AI 接管（Unified MCP）」分组（顶栏状态点的落点）。"""
+
+        if hasattr(self, "_mcp_state"):
+            self._scroll.ensureWidgetVisible(self._mcp_state, 0, 120)
 
     def _build_mcp_section(self) -> QWidget:
         """构建「AI 接管」：Unified MCP 服务启停、接入地址与工具调用记录。"""
@@ -208,8 +215,8 @@ class SystemSettingsPage(QWidget):
                     "AI 接管配置已生效",
                     (
                         f"状态：{'运行中' if status.state == 'running' else '已停止'}\n"
-                        f"{status.url or ''}\n\n"
-                        "MCP 设置无需重启软件。"
+                        + (f"{status.url}\n" if status.url else "")
+                        + "\nMCP 设置无需重启软件。"
                         + (f"\n\n{status.warning}" if status.warning else "")
                     ),
                 )
@@ -254,10 +261,14 @@ class SystemSettingsPage(QWidget):
         self._mcp_url.setText(status.url or "")
         self._mcp_url.setCursor(Qt.CursorShape.IBeamCursor)
         parts = [status.reason] if status.reason else []
-        if status.token_path is not None:
-            parts.append(f"token 文件：{status.token_path}")
         if status.token_source == "env":
-            parts.append("token 来自环境变量 SMARTACCESS_MCP_TOKEN")
+            parts.append("token 来自环境变量 SMARTACCESS_MCP_TOKEN，不能在界面轮换")
+        elif status.token_source == "config":
+            parts.append("token 为界面显式配置（掩码显示）；「重新生成」会改为文件 token")
+        elif status.token_path is not None:
+            parts.append(f"token 文件：{status.token_path}")
+        elif status.token_source == "none":
+            parts.append("尚未生成 token：启用服务时自动生成到 <工作区>/station/mcp_token")
         if status.warning:
             parts.append(status.warning)
         self._mcp_reason.setText("\n".join(parts))
@@ -621,6 +632,16 @@ class SystemSettingsPage(QWidget):
         self._fill_settings(self._display_settings)
         # 「AI 接管」保存即生效：先停掉旧服务再按新配置启动，不等重启软件
         mcp_status = self._apply_mcp(quiet=True)
+        if mcp_status.state == "error":
+            self._state_label.setText(
+                f"配置已保存：{path}；AI 接管（MCP）配置未应用：{mcp_status.reason}"
+            )
+            QMessageBox.warning(
+                self,
+                "配置已保存，AI 接管未应用",
+                f"其余配置已保存到 {path}，但 MCP 设置未应用：\n{mcp_status.reason}",
+            )
+            return
         self._state_label.setText(
             f"配置已保存：{path}；AI 接管（MCP）已{'运行于 ' + mcp_status.url if mcp_status.url else '停止'}，"
             "其余服务连接配置重启后生效。"

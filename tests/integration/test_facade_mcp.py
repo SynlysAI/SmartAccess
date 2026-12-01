@@ -71,7 +71,7 @@ def test_apply_settings_starts_stops_and_restarts_immediately(tmp_path: Path, mo
     running = facade.apply_mcp_settings(enabled=True, host="127.0.0.1", port=port, token="t_1")
     assert running.state == "running"
     assert running.url == f"http://127.0.0.1:{port}/mcp"
-    assert running.token_source == "env"
+    assert running.token_source == "config"  # 界面显式配置，不是环境变量
     assert _list_tools(running.url, "t_1") == 14
 
     # 保存即生效：改端口并换 token，旧端点应消失，新端点用新凭据
@@ -129,17 +129,90 @@ def test_regenerate_token_rotates_file_token_and_invalidates_old_one(tmp_path: P
         _list_tools(rotated.url, old_token)
 
 
-def test_regenerate_token_is_refused_when_token_comes_from_env(tmp_path: Path) -> None:
+def test_regenerate_token_is_refused_when_token_comes_from_env(tmp_path: Path, monkeypatch) -> None:
     port = _free_port()
+    monkeypatch.setenv("SMARTACCESS_MCP_TOKEN", "env_tok")
     facade = _facade(tmp_path)
     running = facade.apply_mcp_settings(enabled=True, host="127.0.0.1", port=port, token="env_tok")
     assert running.state == "running"
+    assert running.token_source == "env"
 
     refused = facade.regenerate_mcp_token()
 
     assert refused.state == "running"
     assert refused.warning is not None and "环境变量" in refused.warning
     assert facade.settings().mcp_token == "env_tok"
+
+
+def test_regenerate_token_replaces_ui_configured_token(tmp_path: Path) -> None:
+    """设置页自己填的 token 是 config 来源：轮换应成功，旧 token 失效。"""
+
+    port = _free_port()
+    facade = _facade(tmp_path)
+    running = facade.apply_mcp_settings(enabled=True, host="127.0.0.1", port=port, token="ui_tok")
+    assert running.state == "running"
+    assert running.token_source == "config"
+    assert _list_tools(running.url, "ui_tok") == 14
+
+    rotated = facade.regenerate_mcp_token()
+
+    assert rotated.state == "running"
+    assert rotated.token_source == "file"
+    assert "已轮换" in rotated.reason
+    assert facade.settings().mcp_token is None
+    saved = json.loads(AppSettings.user_settings_path(tmp_path).read_text(encoding="utf-8"))
+    assert saved["SMARTACCESS_MCP_TOKEN"] == ""
+    new_token = rotated.token_path.read_text(encoding="utf-8").strip()  # type: ignore[union-attr]
+    assert new_token and new_token != "ui_tok"
+    assert _list_tools(rotated.url, new_token) == 14
+    with pytest.raises(Exception):  # noqa: B017 - 旧凭据必须失效
+        _list_tools(rotated.url, "ui_tok")
+
+
+def test_apply_same_settings_does_not_restart_the_server(tmp_path: Path, monkeypatch) -> None:
+    """「保存配置」不该无故让 ScienceDiscovery 断连：值没变就不重启。"""
+
+    monkeypatch.delenv("SMARTACCESS_MCP_ENABLED", raising=False)
+    port = _free_port()
+    facade = _facade(tmp_path)
+    stops: list[int] = []
+    original_stop = facade._stop_mcp_handle
+    monkeypatch.setattr(
+        facade, "_stop_mcp_handle", lambda: (stops.append(1), original_stop())
+    )
+    first = facade.apply_mcp_settings(enabled=True, host="127.0.0.1", port=port, token="t")
+    handle = facade._mcp
+    assert first.state == "running" and len(stops) == 1
+
+    again = facade.apply_mcp_settings(enabled=True, host="127.0.0.1", port=port, token="t")
+
+    assert again.state == "running"
+    assert len(stops) == 1  # 没有再停
+    assert facade._mcp is handle  # 同一个服务实例
+
+    new_port = _free_port()
+    changed = facade.apply_mcp_settings(
+        enabled=True, host="127.0.0.1", port=new_port, token="t"
+    )
+    assert changed.state == "running" and len(stops) == 2
+    assert changed.url == f"http://127.0.0.1:{new_port}/mcp"
+
+
+def test_apply_retries_when_enabled_but_server_is_not_running(tmp_path: Path) -> None:
+    """上次因端口冲突启动失败：不改任何值再点「应用」也应重试并恢复。"""
+
+    port = _free_port()
+    blocker = _facade(tmp_path / "blocker", mcp_enabled=True, mcp_port=port)
+    assert blocker.start_mcp_server().state == "running"
+    facade = _facade(tmp_path)
+    failed = facade.apply_mcp_settings(enabled=True, host="127.0.0.1", port=port, token=None)
+    assert failed.state == "error"
+
+    blocker.stop_mcp_server()
+    retried = facade.apply_mcp_settings(enabled=True, host="127.0.0.1", port=port, token=None)
+
+    assert retried.state == "running"
+    assert retried.url == f"http://127.0.0.1:{port}/mcp"
 
 
 def test_env_override_is_reported_as_warning(tmp_path: Path, monkeypatch) -> None:

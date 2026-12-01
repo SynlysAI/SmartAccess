@@ -302,8 +302,10 @@ class MainWindow(QMainWindow):
         payload = event.payload
         error = str(payload.get("error") or payload.get("detail") or "-")
         step_id = str(payload.get("step_id") or "-")
+        title = self._failure_title(session)
         self._logger.info(
-            "[运行提醒] 运行失败 | workflow=%s session=%s step=%s error=%s",
+            "[运行提醒] %s | workflow=%s session=%s step=%s error=%s",
+            title,
             session.workflow_id,
             session.session_id,
             step_id,
@@ -314,9 +316,14 @@ class MainWindow(QMainWindow):
 
         box = QMessageBox(self)
         box.setIcon(QMessageBox.Icon.Critical)
-        box.setWindowTitle("运行失败")
+        box.setWindowTitle(title)
+        mode_note = (
+            "（空跑：未执行真实输入，只做校验与观测）\n"
+            if getattr(session.context, "mode", "live") != "live"
+            else ""
+        )
         box.setText(
-            f"工作流 {session.workflow_id} 运行失败。\n\n"
+            f"工作流 {session.workflow_id} {title}。\n{mode_note}\n"
             f"失败步骤: {step_id}\n"
             f"耗时: {elapsed}\n"
             f"会话: {session.session_id}\n\n"
@@ -334,6 +341,13 @@ class MainWindow(QMainWindow):
         box.exec()
         if box.clickedButton() is view_button:
             self._open_monitoring_session(session.session_id)
+
+    @staticmethod
+    def _failure_title(session) -> str:
+        """运行失败提醒的标题：非 live 会话标明是空跑 / 影子回放失败。"""
+
+        mode = getattr(getattr(session, "context", None), "mode", "live")
+        return {"shadow_dry_run": "空跑失败", "shadow_replay": "影子回放失败"}.get(mode, "运行失败")
 
     def _open_monitoring_session(self, session_id: str) -> None:
         """切到运行监控页并选中指定会话。
@@ -472,12 +486,16 @@ class MainWindow(QMainWindow):
         return bar
 
     def _open_settings_page(self) -> None:
-        """切到系统设置页（顶栏「AI 接管」状态点的入口）。"""
+        """切到系统设置页并滚到「AI 接管」分组（顶栏状态点的入口）。"""
 
         for row, (title, _hint) in enumerate(_NAV_ITEMS):
             if title == "系统设置":
                 self._nav.setCurrentRow(row)
                 break
+        page = self._stack.currentWidget()
+        show_mcp = getattr(page, "show_mcp_section", None)
+        if callable(show_mcp):
+            show_mcp()
 
     def _refresh_mcp_indicator(self) -> None:
         """刷新顶栏「AI 接管」状态点与右侧系统状态里的 MCP 一行。"""

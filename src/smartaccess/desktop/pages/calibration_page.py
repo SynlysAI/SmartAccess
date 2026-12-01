@@ -127,6 +127,9 @@ class CalibrationPage(QWidget):
     def on_show(self) -> None:
         """页面显示时刷新设备列表。"""
 
+        if self._facade.capabilities is not None:
+            # 能力文件可能由 MCP / 外部流程写入，先重载共享存储再画徽标
+            self._facade.capabilities.load_all()
         self._refresh_instruments()
 
     def _build_header(self) -> QHBoxLayout:
@@ -1323,19 +1326,32 @@ class CalibrationPage(QWidget):
     def _capability_interview(self) -> None:
         """打开能力访谈向导；只针对已保存锚点配置的设备。"""
 
-        device_id = self._device_id.text().strip()
+        device_id = self._interview_device_id()
         profile = self._vm.get_instrument(device_id) if device_id else None
         if profile is None:
             QMessageBox.warning(
                 self,
                 "能力访谈需要已保存的设备",
-                "请先填写设备 ID、完成锚点配置并保存，再运行能力访谈。",
+                "请在左侧「已保存设备」选中一台设备（或填写已保存的设备 ID）后再运行能力访谈；"
+                "新设备请先完成锚点配置并保存。",
             )
             return
         dialog = CapabilityInterviewDialog(self._facade, profile.profile_id, self)
         dialog.exec()
         if dialog.saved is not None:
             self._refresh_instruments()
+
+    def _interview_device_id(self) -> str | None:
+        """表单里的设备 ID 优先；为空时回退到设备列表当前选中项。"""
+
+        typed = self._device_id.text().strip()
+        if typed:
+            return typed
+        item = self._instruments.currentItem()
+        if item is None:
+            return None
+        device_id = item.data(Qt.ItemDataRole.UserRole)
+        return str(device_id) if device_id else None
 
     def _capability_detail(self, device_id: str) -> None:
         """查看（并在草稿状态下激活）设备能力描述。"""

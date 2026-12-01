@@ -35,6 +35,20 @@ def test_run_single_case_json(capsys) -> None:
     assert payload["results"][0]["scenario_id"] == "windows_calculator_ocr"
 
 
+def test_scripted_ocr_case_runs_on_stub_without_vision_init_noise(caplog) -> None:
+    """桌面端跑离线评测不该往应用日志打 PaddleOCR 缺失的 ERROR traceback。"""
+
+    import logging
+
+    from smartaccess.eval.runner import run_case
+
+    with caplog.at_level(logging.WARNING, logger="smartaccess"):
+        result = run_case(CASE)
+
+    assert result.passed is True
+    assert not any("本地视觉初始化失败" in record.getMessage() for record in caplog.records)
+
+
 def test_run_reports_failure_with_nonzero_exit(tmp_path: Path, capsys) -> None:
     broken = tmp_path / "broken.yaml"
     broken.write_text(
