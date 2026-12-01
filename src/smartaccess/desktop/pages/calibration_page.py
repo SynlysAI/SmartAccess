@@ -6,6 +6,7 @@ import base64
 from pathlib import Path
 
 from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import (
     QFileDialog,
     QFormLayout,
@@ -27,9 +28,14 @@ from smartaccess.desktop.viewmodels.calibration_vm import CalibrationViewModel
 from smartaccess.desktop.widgets.anchor_table import AnchorRow, AnchorTable
 from smartaccess.desktop.widgets.ai_dialogs import AiBusyOverlay, AiPromptDialog
 from smartaccess.desktop.widgets.background_worker import BackgroundTask
+from smartaccess.desktop.widgets.capability_dialogs import (
+    CapabilityDetailDialog,
+    CapabilityInterviewDialog,
+)
 from smartaccess.desktop.widgets.cards import create_card
 from smartaccess.desktop.widgets.roi_canvas import RoiCanvas
 from smartaccess.desktop.widgets.table_style import NoWheelComboBox
+from smartaccess.desktop.shell.theme import WARNING
 from smartaccess.runtime.adapters.window_scanner import (
     capture_error_reason,
     capture_metadata,
@@ -245,6 +251,13 @@ class CalibrationPage(QWidget):
         self._ai_btn.setObjectName("TableToolbarButton")
         self._ai_btn.clicked.connect(self._ai_assist)
         row.addWidget(self._ai_btn)
+        interview_btn = QPushButton("能力访谈")
+        interview_btn.setObjectName("TableToolbarButton")
+        interview_btn.setToolTip(
+            "基于已保存的锚点扫描窗口，让 AI 提出仪器能力草稿，逐条人工确认后保存 / 激活"
+        )
+        interview_btn.clicked.connect(self._capability_interview)
+        row.addWidget(interview_btn)
         preview_btn = QPushButton("校验预览")
         preview_btn.setObjectName("TableToolbarButton")
         preview_btn.clicked.connect(self._preview_current_view_precheck)
@@ -1289,14 +1302,47 @@ class CalibrationPage(QWidget):
         """刷新已保存设备列表。"""
 
         self._instruments.clear()
+        store = self._facade.capabilities
         for profile in self._vm.list_instruments():
+            capability = store.get(profile.profile_id) if store is not None else None
+            badge = (
+                f"  ·  能力 {capability.lifecycle}"
+                if capability is not None
+                else "  ·  能力未编写"
+            )
             item = QListWidgetItem(
-                f"{profile.device_id}  ·  锚点 {len(profile.anchors)}"
+                f"{profile.device_id}  ·  锚点 {len(profile.anchors)}{badge}"
             )
             item.setData(Qt.ItemDataRole.UserRole, profile.device_id)
+            if capability is not None and capability.lifecycle == "draft":
+                item.setForeground(QColor(WARNING))
             self._instruments.addItem(item)
         if self._instruments.count() == 0:
             self._instruments.addItem("暂无已保存设备")
+
+    def _capability_interview(self) -> None:
+        """打开能力访谈向导；只针对已保存锚点配置的设备。"""
+
+        device_id = self._device_id.text().strip()
+        profile = self._vm.get_instrument(device_id) if device_id else None
+        if profile is None:
+            QMessageBox.warning(
+                self,
+                "能力访谈需要已保存的设备",
+                "请先填写设备 ID、完成锚点配置并保存，再运行能力访谈。",
+            )
+            return
+        dialog = CapabilityInterviewDialog(self._facade, profile.profile_id, self)
+        dialog.exec()
+        if dialog.saved is not None:
+            self._refresh_instruments()
+
+    def _capability_detail(self, device_id: str) -> None:
+        """查看（并在草稿状态下激活）设备能力描述。"""
+
+        dialog = CapabilityDetailDialog(self._facade, device_id, self)
+        dialog.exec()
+        self._refresh_instruments()
 
     def _load_instrument(self, item: QListWidgetItem) -> None:
         """加载已保存设备配置。"""
@@ -1487,10 +1533,13 @@ class CalibrationPage(QWidget):
             return
         menu = QMenu(self)
         load_action = menu.addAction("加载")
+        capability_action = menu.addAction("能力详情…")
         delete_action = menu.addAction("删除")
         action = menu.exec(self._instruments.mapToGlobal(pos))
         if action == load_action:
             self._load_instrument(item)
+        elif action == capability_action:
+            self._capability_detail(str(device_id))
         elif action == delete_action:
             self._delete_instrument(str(device_id))
 
