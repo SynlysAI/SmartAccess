@@ -40,7 +40,7 @@ class CaptureErrorReason:
     NO_ACCESS = "无法获取窗口画面：权限不足或被系统保护"
     EMPTY_RECT = "窗口区域无效（尺寸为 0）"
     GDI_FAILED = "GDI 截图失败，窗口可能使用了硬件加速渲染"
-    NOT_WINDOWS = "当前系统不支持 Win32 窗口截图"
+    NOT_WINDOWS = "当前平台不支持 Win32 窗口截图（Linux/X11 请使用 X11 自动化提供者）"
     UNKNOWN = "截图失败：未知错误"
 
     @classmethod

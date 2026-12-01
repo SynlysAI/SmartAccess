@@ -258,6 +258,22 @@ class RuntimeFacade:
             return self._automation.capture_window(hwnds[0])
         return None
 
+    def capture_metadata(self) -> dict[str, int]:
+        """返回当前自动化提供者记录的最近一次截图画布元数据。
+
+        Returns:
+            元数据字典；提供者不支持时为空字典。
+        """
+
+        method = getattr(self._automation, "last_capture_metadata", None)
+        return dict(method()) if callable(method) else {}
+
+    def capture_error_reason(self) -> str:
+        """返回当前自动化提供者记录的最近一次截图失败原因。"""
+
+        method = getattr(self._automation, "last_capture_error", None)
+        return str(method() or "") if callable(method) else ""
+
     def platform_health(self) -> bool:
         """返回平台连接是否可用。"""
 

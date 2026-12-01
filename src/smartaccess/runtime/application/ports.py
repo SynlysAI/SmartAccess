@@ -132,6 +132,12 @@ class AutomationProvider(Protocol):
     def capture_windows(self, hwnds: list[int]) -> bytes | None:
         """按多个窗口的屏幕联合区域截图。"""
 
+    def last_capture_metadata(self) -> dict[str, int]:
+        """返回最近一次截图的画布元数据（原点、偏移、尺寸）。"""
+
+    def last_capture_error(self) -> str:
+        """返回最近一次截图失败原因；无失败时为空字符串。"""
+
 
 class VisionProvider(Protocol):
     """截图视觉识别提供者协议。"""

@@ -9,3 +9,6 @@ pyqt6>=6.0
 opencv-contrib-python>=4.10.0
 paddlepaddle>=3.3.0
 paddleocr>=3.7.0
+# Linux/X11 站端适配：窗口扫描与截图（真实输入另需系统包 xdotool）
+pillow>=10
+python-xlib>=0.33

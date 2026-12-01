@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import platform
 
 import pika
 
@@ -333,14 +335,52 @@ def serve_edge_api(settings: AppSettings | None = None, *, use_udp: bool | None 
     )
 
 
-def _build_automation(settings: AppSettings):
-    """创建自动化 provider。"""
+AUTOMATION_BACKENDS = ("stub", "real", "win32", "x11")
 
-    if settings.automation_provider.lower() == "real":
+
+def _build_automation(settings: AppSettings):
+    """创建自动化 provider。
+
+    ``real`` 按平台分派：Windows → Win32；Linux + DISPLAY → X11。也可用 ``win32`` / ``x11``
+    显式指定；初始化失败（缺依赖、无显示、非对应平台）一律回退 Stub 并记录原因。
+    """
+
+    requested = settings.automation_provider.lower().strip()
+    if requested not in AUTOMATION_BACKENDS or requested == "stub":
+        return StubAutomationProvider()
+    system = platform.system()
+    use_win32 = requested == "win32" or (requested == "real" and system == "Windows")
+    use_x11 = requested == "x11" or (requested == "real" and system == "Linux")
+    if use_win32:
+        if system != "Windows":
+            get_logger().info("自动化提供者 win32 仅限 Windows（当前 %s），使用 Stub", system)
+        else:
+            try:
+                provider = Win32AutomationProvider()
+                get_logger().info("自动化提供者: %s → win32", requested)
+                return provider
+            except Exception:  # noqa: BLE001 - 启动时真实自动化失败可回退 stub
+                get_logger().exception("Win32 自动化初始化失败，已回退 Stub")
+    if use_x11:
         try:
-            return Win32AutomationProvider()
-        except Exception:  # noqa: BLE001 - 启动时真实自动化失败可回退 stub
-            get_logger().exception("Win32 自动化初始化失败，已回退 Stub")
+            from smartaccess.runtime.adapters.x11_automation import (  # noqa: PLC0415 - 仅 Linux 需要
+                X11AutomationProvider,
+            )
+
+            provider = X11AutomationProvider()
+            get_logger().info(
+                "自动化提供者: %s → x11 (display=%s, xdotool=%s)",
+                requested,
+                provider.display_name or os.environ.get("DISPLAY") or "-",
+                "可用" if provider.input_available else "未安装（真实输入不可用）",
+            )
+            return provider
+        except Exception:  # noqa: BLE001 - 缺 python-xlib / 无 X 显示 / 非 Linux
+            get_logger().exception(
+                "X11 自动化初始化失败（需 Linux X11 显示、python-xlib、pillow；"
+                "真实输入另需 xdotool），已回退 Stub",
+            )
+    get_logger().info("自动化提供者: %s 在 %s 上不可用，使用 Stub", requested, system)
     return StubAutomationProvider()
 
 

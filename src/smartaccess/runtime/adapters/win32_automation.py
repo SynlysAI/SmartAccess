@@ -1,18 +1,20 @@
-"""基于 Win32 API 的轻量 UI 自动化适配器。"""
+"""基于 Win32 API 的轻量 UI 自动化适配器。
+
+平台无关的坐标解析与动作分发在 :class:`DesktopAutomationBase`；这里只保留
+Win32 的窗口查找、SendInput 输入、窗口前置与截图钩子。
+"""
 
 from __future__ import annotations
 
 import ctypes
 import time
 from ctypes import wintypes
-from typing import Any
 
-from smartaccess.runtime.application.ports import ActionOutcome, WindowInfo
-from smartaccess.runtime.application.roi_resolver import resolve_anchor_roi
-from smartaccess.shared.contracts.anchors import AnchorDefinition, AnchorView, AnchorsContract
-
+from .desktop_automation_base import DesktopAutomationBase
 from .window_scanner import (
     WindowScanner,
+    capture_error_reason as _capture_error_reason,
+    capture_metadata as _capture_metadata,
     capture_screen_region as _capture_screen_region,
     capture_window as _capture_real_window,
     capture_windows as _capture_real_windows,
@@ -84,160 +86,18 @@ class _Input(ctypes.Structure):
     _fields_ = [("type", wintypes.DWORD), ("u", _InputUnion)]
 
 
-class Win32AutomationProvider:
+class Win32AutomationProvider(DesktopAutomationBase):
     """面向 Windows 桌面软件的真实自动化提供者。"""
 
     def __init__(self) -> None:
         """初始化 Win32 自动化提供者。"""
 
+        super().__init__()
         self._user32 = ctypes.windll.user32
         self._configure_api()
         self._scanner = WindowScanner()
-        self._profile: AnchorsContract | None = None
-        self._view: AnchorView | None = None
-        self._hwnd: int | None = None
 
-    def configure_profile(self, profile: AnchorsContract | None) -> None:
-        """配置当前锚点配置。
-
-        Args:
-            profile: 当前锚点配置。
-        """
-
-        self._profile = profile
-        self._view = None
-        title = profile.window_signature.title_contains if profile else None
-        self._hwnd = self._find_hwnd(title)
-
-    def configure_view(self, view: AnchorView | None) -> None:
-        """配置当前动作使用的视图锚点集合。
-
-        多视图在运行时只用于选择锚点集合，目标窗口始终保持为
-        configure_profile 定位到的主窗口。主窗口关联的模态弹窗会由
-        截图层合并进同一画布。
-        """
-
-        self._view = view
-
-    def window_present(self, title_contains: str | None) -> bool:
-        """判断目标窗口是否存在。"""
-
-        if self._window_alive(self._hwnd):
-            return True
-        self._hwnd = self._find_hwnd(title_contains)
-        return self._hwnd is not None
-
-    def discover_windows(self) -> list[WindowInfo]:
-        """扫描当前桌面窗口。"""
-
-        return [
-            WindowInfo(
-                title=window.title,
-                width=window.width,
-                height=window.height,
-                matched=True,
-                hwnd=window.hwnd,
-            )
-            for window in self._scanner.scan()
-        ]
-
-    @staticmethod
-    def capture_window(hwnd: int) -> bytes | None:
-        """按句柄截取窗口图像。"""
-
-        Win32AutomationProvider._restore_and_focus_window(hwnd)
-        return _capture_real_window(hwnd)
-
-    @staticmethod
-    def capture_windows(hwnds: list[int]) -> bytes | None:
-        """按多个窗口的屏幕联合区域截图。
-
-        Args:
-            hwnds: 窗口句柄列表。
-
-        Returns:
-            PNG 截图字节；失败时返回 None。
-        """
-
-        for hwnd in hwnds:
-            Win32AutomationProvider._restore_and_focus_window(hwnd)
-        return _capture_real_windows(hwnds)
-
-    def locate_anchor(self, anchor_id: str) -> bool:
-        """判断锚点是否存在于当前配置。"""
-
-        return self._anchor(anchor_id) is not None
-
-    def run_action(
-        self,
-        action: str,
-        target: str | None,
-        value: Any | None,
-    ) -> ActionOutcome:
-        """执行一个自动化动作。
-
-        Args:
-            action: 动作名称。
-            target: 目标锚点 ID。
-            value: 动作参数。
-
-        Returns:
-            动作执行结果。
-        """
-
-        anchor = self._anchor(target) if target else None
-        if target and anchor is None:
-            return ActionOutcome(ok=False, detail=f"未找到锚点: {target}")
-        if self._hwnd and not self._uses_screen_canvas():
-            self._focus_interaction_window()
-        try:
-            self._dispatch_action(action, anchor, value)
-        except Exception as exc:  # noqa: BLE001 - 自动化错误需返回给运行层
-            return ActionOutcome(ok=False, detail=str(exc))
-        return ActionOutcome(ok=True, detail=f"{action} {target or ''}".strip())
-
-    def screenshot(self, label: str) -> bytes:
-        """截取当前目标窗口图像。"""
-
-        screen_capture = self._screen_canvas_screenshot()
-        if screen_capture is not None:
-            return screen_capture
-        if self._hwnd is None:
-            return b""
-        self._focus_interaction_window()
-        return _capture_real_window(self._hwnd) or b""
-
-    def _configure_api(self) -> None:
-        """配置 Win32 输入 API。"""
-
-        self._user32.SetCursorPos.argtypes = (ctypes.c_int, ctypes.c_int)
-        self._user32.SetCursorPos.restype = wintypes.BOOL
-        self._user32.mouse_event.argtypes = (
-            wintypes.DWORD,
-            wintypes.DWORD,
-            wintypes.DWORD,
-            wintypes.DWORD,
-            ctypes.c_void_p,
-        )
-        self._user32.keybd_event.argtypes = (
-            wintypes.BYTE,
-            wintypes.BYTE,
-            wintypes.DWORD,
-            ctypes.c_void_p,
-        )
-        self._user32.SendInput.argtypes = (
-            wintypes.UINT,
-            ctypes.POINTER(_Input),
-            ctypes.c_int,
-        )
-        self._user32.SendInput.restype = wintypes.UINT
-        self._user32.MapVirtualKeyW.argtypes = (wintypes.UINT, wintypes.UINT)
-        self._user32.MapVirtualKeyW.restype = wintypes.UINT
-        self._user32.GetWindow.argtypes = (wintypes.HWND, wintypes.UINT)
-        self._user32.GetWindow.restype = wintypes.HWND
-        self._user32.IsWindow.argtypes = (wintypes.HWND,)
-        self._user32.IsWindow.restype = wintypes.BOOL
-
+    # ------------------------------------------------------------------ 钩子：窗口
     def _find_hwnd(self, title_contains: str | None) -> int | None:
         """查找目标窗口句柄。"""
 
@@ -254,32 +114,6 @@ class Win32AutomationProvider:
                 include_disabled=True,
             )
         return windows[0].hwnd if windows else None
-
-    @staticmethod
-    def _restore_and_focus_window(hwnd: int) -> None:
-        """还原并前置指定窗口。
-
-        Args:
-            hwnd: 目标窗口句柄。
-        """
-
-        user32 = ctypes.windll.user32
-        if user32.IsIconic(hwnd):
-            user32.ShowWindow(hwnd, SW_RESTORE)
-            time.sleep(0.05)
-        user32.SetForegroundWindow(hwnd)
-        time.sleep(0.1)
-
-    def _restore_window(self, hwnd: int) -> None:
-        """还原最小化的窗口。
-
-        Args:
-            hwnd: 目标窗口句柄。
-        """
-
-        if self._user32.IsIconic(hwnd):
-            self._user32.ShowWindow(hwnd, SW_RESTORE)
-            time.sleep(0.05)
 
     def _window_alive(self, hwnd: int | None) -> bool:
         """返回缓存的主窗口句柄是否仍可用。
@@ -312,6 +146,32 @@ class Win32AutomationProvider:
         time.sleep(0.1)
         return target_hwnd
 
+    @staticmethod
+    def _restore_and_focus_window(hwnd: int) -> None:
+        """还原并前置指定窗口。
+
+        Args:
+            hwnd: 目标窗口句柄。
+        """
+
+        user32 = ctypes.windll.user32
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, SW_RESTORE)
+            time.sleep(0.05)
+        user32.SetForegroundWindow(hwnd)
+        time.sleep(0.1)
+
+    def _restore_window(self, hwnd: int) -> None:
+        """还原最小化的窗口。
+
+        Args:
+            hwnd: 目标窗口句柄。
+        """
+
+        if self._user32.IsIconic(hwnd):
+            self._user32.ShowWindow(hwnd, SW_RESTORE)
+            time.sleep(0.05)
+
     def _active_popup_hwnd(self, hwnd: int) -> int | None:
         """返回目标窗口当前可用弹窗句柄。
 
@@ -330,144 +190,6 @@ class Win32AutomationProvider:
         if not self._user32.IsWindowEnabled(popup_hwnd):
             return None
         return int(popup_hwnd)
-
-    def _anchor(self, anchor_id: str | None) -> AnchorDefinition | None:
-        """按 ID 查找锚点。"""
-
-        if not anchor_id or self._profile is None:
-            return None
-        anchors = self._view.anchors if self._view is not None else self._profile.anchors
-        return next((anchor for anchor in anchors if anchor.id == anchor_id), None)
-
-    def _dispatch_action(
-        self,
-        action: str,
-        anchor: AnchorDefinition | None,
-        value: Any | None,
-    ) -> None:
-        """分发具体动作。"""
-
-        if action == "click" and anchor is not None:
-            self._click_anchor(anchor)
-        elif action == "double_click" and anchor is not None:
-            self._double_click_anchor(anchor)
-        elif action == "type":
-            self._type_text(str(value or ""))
-        elif action == "hotkey":
-            self._hotkey(str(value or ""))
-        elif action == "press_enter":
-            self._hotkey("enter")
-        elif action == "wait":
-            self._wait(value)
-        else:
-            raise RuntimeError(f"不支持的动作: {action}")
-
-    def _click_anchor(self, anchor: AnchorDefinition) -> None:
-        """点击锚点中心位置。"""
-
-        self._click_anchor_times(anchor, count=1)
-
-    def _double_click_anchor(self, anchor: AnchorDefinition) -> None:
-        """双击锚点中心位置。"""
-
-        self._click_anchor_times(anchor, count=2)
-
-    def _click_anchor_times(self, anchor: AnchorDefinition, *, count: int) -> None:
-        """按指定次数点击锚点中心位置。
-
-        Args:
-            anchor: 待点击的锚点定义。
-            count: 点击次数。
-        """
-
-        if self._uses_screen_canvas():
-            roi = anchor.action_region.pixel
-            left, top = self._screen_canvas_origin()
-            screen_x = int(left + roi.x + roi.width / 2)
-            screen_y = int(top + roi.y + roi.height / 2)
-            self._user32.SetCursorPos(screen_x, screen_y)
-            self._click_current_position(count)
-            return
-        width, height = self._capture_reference_size()
-        roi = resolve_anchor_roi(
-            anchor,
-            self._active_signature(),
-            current_width=width,
-            current_height=height,
-        )
-        if roi is None:
-            raise RuntimeError(f"锚点缺少 ROI 坐标: {anchor.id}")
-        left, top = self._window_origin()
-        rel_x = roi.x + roi.width / 2
-        rel_y = roi.y + roi.height / 2
-        if width:
-            rel_x = min(max(rel_x, 0), max(width - 1, 0))
-        if height:
-            rel_y = min(max(rel_y, 0), max(height - 1, 0))
-        offset_x, offset_y = self._capture_origin_offset()
-        self._user32.SetCursorPos(int(left + rel_x - offset_x), int(top + rel_y - offset_y))
-        self._click_current_position(count)
-
-    def _click_current_position(self, count: int) -> None:
-        """在当前鼠标位置点击指定次数。
-
-        Args:
-            count: 点击次数。
-        """
-
-        for _ in range(max(1, count)):
-            self._user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, None)
-            self._user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, None)
-            time.sleep(0.05)
-
-    def _capture_reference_size(self) -> tuple[int, int]:
-        """返回用于解析锚点坐标的参考截图尺寸。"""
-
-        signature = self._active_signature()
-        if signature and signature.capture_width and signature.capture_height:
-            return signature.capture_width, signature.capture_height
-        return self._window_size()
-
-    def _capture_origin_offset(self) -> tuple[int, int]:
-        """返回校准截图原点相对当前主窗口的偏移。
-
-        Returns:
-            X、Y 方向偏移；无历史元数据时为 0。
-        """
-
-        if not self._profile or not self._hwnd:
-            return 0, 0
-        signature = self._profile.window_signature
-        capture_origin_x = int(getattr(signature, "capture_origin_x", 0) or 0)
-        capture_origin_y = int(getattr(signature, "capture_origin_y", 0) or 0)
-        return capture_origin_x, capture_origin_y
-
-    def _screen_canvas_screenshot(self) -> bytes | None:
-        """按当前视图的屏幕画布坐标截图。"""
-
-        if not self._uses_screen_canvas():
-            return None
-        width, height = self._capture_reference_size()
-        if width <= 0 or height <= 0:
-            return None
-        left, top = self._screen_canvas_origin()
-        return _capture_screen_region(left, top, width, height) or b""
-
-    def _uses_screen_canvas(self) -> bool:
-        """返回当前视图是否使用屏幕画布坐标。"""
-
-        signature = self._active_signature()
-        return getattr(signature, "capture_mode", None) == "screen_canvas"
-
-    def _screen_canvas_origin(self) -> tuple[int, int]:
-        """返回当前屏幕画布左上角坐标。"""
-
-        signature = self._active_signature()
-        if signature is None:
-            return 0, 0
-        x = int(getattr(signature, "capture_screen_origin_x", 0) or 0)
-        y = int(getattr(signature, "capture_screen_origin_y", 0) or 0)
-        return x, y
 
     def _window_size(self) -> tuple[int, int]:
         """返回当前目标窗口尺寸。"""
@@ -489,14 +211,50 @@ class Win32AutomationProvider:
             return 0, 0
         return rect.left, rect.top
 
-    def _active_signature(self):
-        if self._view is not None and self._view.window_signature is not None:
-            return self._view.window_signature
-        return self._profile.window_signature if self._profile is not None else None
+    # ------------------------------------------------------------------ 钩子：截图
+    def _capture_real_window(self, hwnd: int) -> bytes | None:
+        """截取单个窗口（含其可见弹窗）。"""
 
-    def _active_match_mode(self) -> str | None:
-        signature = self._active_signature()
-        return signature.match_mode if signature is not None else None
+        return _capture_real_window(hwnd)
+
+    def _capture_real_windows(self, hwnds: list[int]) -> bytes | None:
+        """截取多个窗口的联合区域。"""
+
+        return _capture_real_windows(hwnds)
+
+    def _capture_screen_region(self, x: int, y: int, width: int, height: int) -> bytes | None:
+        """截取屏幕矩形。"""
+
+        return _capture_screen_region(x, y, width, height)
+
+    def last_capture_metadata(self) -> dict[str, int]:
+        """返回 Win32 扫描器记录的最近一次截图元数据。"""
+
+        return _capture_metadata()
+
+    def last_capture_error(self) -> str:
+        """返回 Win32 扫描器记录的最近一次截图失败原因。"""
+
+        return _capture_error_reason()
+
+    # ------------------------------------------------------------------ 钩子：输入
+    def _click_at(self, screen_x: int, screen_y: int, count: int) -> None:
+        """移动光标到屏幕坐标并点击指定次数。"""
+
+        self._user32.SetCursorPos(int(screen_x), int(screen_y))
+        self._click_current_position(count)
+
+    def _click_current_position(self, count: int) -> None:
+        """在当前鼠标位置点击指定次数。
+
+        Args:
+            count: 点击次数。
+        """
+
+        for _ in range(max(1, count)):
+            self._user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, None)
+            self._user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, None)
+            time.sleep(0.05)
 
     def _type_text(self, text: str) -> None:
         """通过 SendInput 输入 Unicode 文本。"""
@@ -577,12 +335,34 @@ class Win32AutomationProvider:
         if sent != len(events):
             raise RuntimeError(f"键盘输入注入不完整: {sent}/{len(events)}")
 
-    @staticmethod
-    def _wait(value: Any | None) -> None:
-        """执行固定等待。"""
+    # ------------------------------------------------------------------ Win32 API 配置
+    def _configure_api(self) -> None:
+        """配置 Win32 输入 API。"""
 
-        try:
-            duration = float(str(value)) if value is not None else 1.0
-        except (TypeError, ValueError):
-            duration = 1.0
-        time.sleep(max(0.0, duration))
+        self._user32.SetCursorPos.argtypes = (ctypes.c_int, ctypes.c_int)
+        self._user32.SetCursorPos.restype = wintypes.BOOL
+        self._user32.mouse_event.argtypes = (
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+        )
+        self._user32.keybd_event.argtypes = (
+            wintypes.BYTE,
+            wintypes.BYTE,
+            wintypes.DWORD,
+            ctypes.c_void_p,
+        )
+        self._user32.SendInput.argtypes = (
+            wintypes.UINT,
+            ctypes.POINTER(_Input),
+            ctypes.c_int,
+        )
+        self._user32.SendInput.restype = wintypes.UINT
+        self._user32.MapVirtualKeyW.argtypes = (wintypes.UINT, wintypes.UINT)
+        self._user32.MapVirtualKeyW.restype = wintypes.UINT
+        self._user32.GetWindow.argtypes = (wintypes.HWND, wintypes.UINT)
+        self._user32.GetWindow.restype = wintypes.HWND
+        self._user32.IsWindow.argtypes = (wintypes.HWND,)
+        self._user32.IsWindow.restype = wintypes.BOOL

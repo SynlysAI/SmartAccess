@@ -36,6 +36,16 @@ class CalibrationViewModel(ViewModel):
 
         return self._facade.capture_windows(hwnds)
 
+    def capture_metadata(self) -> dict[str, int]:
+        """返回最近一次截图的画布元数据（经门面委托给当前自动化提供者）。"""
+
+        return self._facade.capture_metadata()
+
+    def capture_error_reason(self) -> str:
+        """返回最近一次截图失败原因。"""
+
+        return self._facade.capture_error_reason()
+
     def list_instruments(self) -> list[AnchorsContract]:
         """列出已保存设备。"""
 

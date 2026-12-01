@@ -36,10 +36,6 @@ from smartaccess.desktop.widgets.cards import create_card
 from smartaccess.desktop.widgets.roi_canvas import RoiCanvas
 from smartaccess.desktop.widgets.table_style import NoWheelComboBox
 from smartaccess.desktop.shell.theme import WARNING
-from smartaccess.runtime.adapters.window_scanner import (
-    capture_error_reason,
-    capture_metadata,
-)
 from smartaccess.runtime.application.facade import RuntimeFacade
 from smartaccess.shared.contracts.anchors import (
     AnchorDefinition,
@@ -359,12 +355,12 @@ class CalibrationPage(QWidget):
             return
         self._restore_page_focus()
         if data is None:
-            reason = capture_error_reason()
+            reason = self._vm.capture_error_reason() or "截图失败：未知错误"
             self._canvas.load_placeholder(f"截图失败：{reason}")
             QMessageBox.warning(self, "截图失败", reason)
             return
         self._latest_capture = data
-        self._latest_capture_metadata = capture_metadata()
+        self._latest_capture_metadata = self._vm.capture_metadata()
         self._latest_capture_metadata["capture_mode"] = (
             "screen_canvas" if len(hwnds) > 1 else "window"
         )

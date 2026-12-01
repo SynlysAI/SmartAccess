@@ -100,6 +100,18 @@ class StubAutomationProvider:
         return f"stub-windows-capture:{joined}".encode("utf-8")
 
     @staticmethod
+    def last_capture_metadata() -> dict[str, int]:
+        """Stub 没有真实画布，返回空元数据。"""
+
+        return {}
+
+    @staticmethod
+    def last_capture_error() -> str:
+        """Stub 截图不会失败。"""
+
+        return ""
+
+    @staticmethod
     def locate_anchor(anchor_id: str) -> bool:
         """判断锚点是否可定位。"""
 

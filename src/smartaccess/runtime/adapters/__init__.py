@@ -1,4 +1,8 @@
-"""SmartAccess 运行时适配器。"""
+"""SmartAccess 运行时适配器。
+
+X11 适配器（``x11_automation`` / ``x11_window_scanner``）依赖 python-xlib，有意不在包级导出，
+由 ``bootstrap.runtime._build_automation`` 在 Linux 上按需导入，缺依赖时回退 Stub。
+"""
 
 from .artifact_store import FileArtifactStore, InMemoryArtifactStore
 from .ai_generator import SmartAccessAiGenerator

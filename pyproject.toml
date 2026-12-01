@@ -17,6 +17,8 @@ dependencies = [
   "pika>=1.3,<2",
   "requests>=2.31,<3",
   "watchdog>=4.0,<7",
+  "pillow>=10",
+  "python-xlib>=0.33",
 ]
 
 [project.optional-dependencies]
@@ -56,3 +58,6 @@ path = "src/smartaccess/__init__.py"
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+markers = [
+  "x11: 需要真实 X11 显示与窗口管理器的集成测试（SMARTACCESS_X11_TESTS=1 开启）",
+]

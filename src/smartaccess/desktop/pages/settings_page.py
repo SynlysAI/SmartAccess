@@ -331,7 +331,7 @@ class SystemSettingsPage(QWidget):
         workspace_button.clicked.connect(self._select_workspace)
         workspace_layout.addWidget(workspace_button)
         self._log_level = self._combo(["DEBUG", "INFO", "WARNING", "ERROR"])
-        self._automation_provider = self._combo(["real", "stub"])
+        self._automation_provider = self._combo(["real", "x11", "win32", "stub"])
         self._device_id = QLineEdit()
         form.addRow("工作区", workspace_editor)
         form.addRow("日志级别", self._log_level)

@@ -12,7 +12,8 @@ SMARTACCESS_DEVICE_ID=lab-pc-01
 #   stub  - 桩模式（不执行实际操作，用于测试）
 #   real  - 真实模式（连接真实设备/API）
 
-# 自动化提供者：控制 UI 自动化操作的执行方式
+# 自动化提供者：real 按平台分派（Windows → Win32；Linux/X11 → X11，需 python-xlib、pillow，
+# 真实输入另需 xdotool）；也可显式写 win32 / x11 / stub
 SMARTACCESS_AUTOMATION_PROVIDER=real
 # 平台提供者：控制与 SpecLabOS 平台的联动方式
 SMARTACCESS_PLATFORM_PROVIDER=stub
