@@ -38,9 +38,12 @@ def _facade(tmp_path: Path):
     return build_runtime_facade(AppSettings(workspace_dir=tmp_path, ocr_mode="stub"))
 
 
-def test_settings_page_shows_mcp_section_with_stopped_state(tmp_path: Path) -> None:
+def test_settings_page_shows_mcp_section_with_stopped_state(tmp_path: Path, monkeypatch) -> None:
     _app()
-    page = SystemSettingsPage(_facade(tmp_path))
+    settings = AppSettings(workspace_dir=tmp_path, ocr_mode="stub", mcp_enabled=False)
+    # 页面在 __init__ / on_show 会回读 AppSettings.from_env()；钉住它，避免开发机 .env 影响断言
+    monkeypatch.setattr(AppSettings, "from_env", classmethod(lambda cls, **_kwargs: settings))
+    page = SystemSettingsPage(build_runtime_facade(settings))
 
     assert page._mcp_state.text() == "已停止"
     assert page._mcp_state.property("state") == "neutral"
