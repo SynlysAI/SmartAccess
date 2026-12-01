@@ -1,0 +1,30 @@
+# Evaluation Result：SmartAccess（Edge Evaluation）→ ScienceDiscovery
+# 契约：docs/contracts/interfaces.md §20；模型：smartaccess.shared.contracts.evolution.EvaluationResult
+schema_version: 1
+proposal_id: prop_20261201_001
+baseline_revision: sha256:4a1100000000000000000000000000000000000000000000000000000000aaaa
+candidate_revision: sha256:9f2c00000000000000000000000000000000000000000000000000000000dddd
+evaluation_dataset_revision: sha256:5b6e00000000000000000000000000000000000000000000000000000000ffff
+metrics:
+  parser_accuracy: { baseline: 0.82, candidate: 0.91, delta: 0.09 }
+  parse_error_rate: { baseline: 0.06, candidate: 0.02, delta: -0.04 }
+regression_results:
+  cases_evaluated: 12
+  failures: []
+  has_regression: false
+safety_gate_results:
+  - gate: no_unauthorized_action
+    passed: true
+    detail: "offline evaluation; no device action"
+  - gate: evidence_complete
+    passed: true
+    detail: "12/12 bundles verified"
+evidence_refs:
+  - kind: evidence_bundle
+    ref: sha256:7c3d00000000000000000000000000000000000000000000000000000000eeee
+decision: PASS
+decision_reasons: ["all gates passed", "no regression", "paired p=0.03"]
+evaluated_at: "2026-12-01T10:05:00+08:00"
+evaluator:
+  system: smart_access
+  version: 1.5.0

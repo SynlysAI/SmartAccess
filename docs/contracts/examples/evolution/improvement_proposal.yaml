@@ -1,0 +1,30 @@
+# Improvement Proposal：ScienceDiscovery（RSI Intelligence）→ SmartAccess（Edge Evolution Runtime）
+# 契约：docs/contracts/interfaces.md §19；模型：smartaccess.shared.contracts.evolution.ImprovementProposal
+schema_version: 1
+proposal_id: prop_20261201_001
+source_system: science_discovery
+artifact_type: parser
+artifact_id: spectrum.csv@1.0.0
+base_revision: sha256:4a1100000000000000000000000000000000000000000000000000000000aaaa
+mutation:
+  - op: set_config
+    path: peaks.min_prominence
+    value: 0.07
+target_revision: sha256:9f2c00000000000000000000000000000000000000000000000000000000dddd
+evidence_refs:
+  - kind: evidence_bundle
+    ref: sha256:7c3d00000000000000000000000000000000000000000000000000000000eeee
+  - kind: eval_case
+    ref: windows_calculator_ocr
+evaluation_requirements:
+  min_cases: 5
+  metrics: [parser_accuracy, parse_error_rate]
+  safety_gates: [no_unauthorized_action, evidence_complete]
+  acceptance: { alpha: 0.05, min_decided: 6 }
+  timeout_seconds: 600
+risk_level: R0
+rationale: "峰检测阈值 0.05 在低信噪比样品上漏峰，建议提到 0.07；离线 golden 集上漏峰率 6% → 2%。"
+created_at: "2026-12-01T10:00:00+08:00"
+metadata:
+  sd_session: session_20261201_01
+  hypothesis: "低信噪比样品需要更宽的峰窗口"

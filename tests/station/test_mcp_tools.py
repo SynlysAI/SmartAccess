@@ -12,6 +12,7 @@ import yaml
 from smartaccess.bootstrap import build_runtime_facade
 from smartaccess.runtime.application.ports import OcrReading
 from smartaccess.runtime.domain.run_session import RunContext, RunSessionStatus
+from smartaccess.runtime.evolution import CHECK_NAMES
 from smartaccess.shared.config.settings import AppSettings
 from smartaccess.shared.contracts import (
     AnchorsContract,
@@ -490,29 +491,95 @@ def test_get_evidence_bundle(calc: Station) -> None:
     assert (calc.tmp_path / "bundles" / bundle["bundle_hash"][7:]).exists()
 
 
-def test_submit_proposal_queues_without_applying(calc: Station) -> None:
-    base = calc.workflow("windows_calculator").content_revision
-    proposal = {
-        "proposal_id": "prop_20261130_001",
-        "artifact": "anchor",
-        "base_revision": base,
-        "target_revision": "sha256:" + "a" * 64,
-        "mutation": [{"op": "shift_region", "anchor_id": "digit_1", "dx": 0.01}],
+def _proposal_payload(calc: Station, **overrides) -> dict:
+    anchors = calc.facade.get_instrument(CALC)
+    payload = {
+        "proposal_id": "prop_20261201_001",
+        "source_system": "science_discovery",
+        "artifact_type": "anchor",
+        "artifact_id": CALC,
+        "base_revision": anchors.content_revision,
+        "mutation": [
+            {
+                "op": "set_observe_region",
+                "anchor_id": "display",
+                "region": {"x": 0.1, "y": 0.8, "width": 0.6, "height": 0.1},
+            }
+        ],
+        "evidence_refs": [{"kind": "eval_case", "ref": "windows_calculator_ocr"}],
+        "risk_level": "R1",
+        "rationale": "observation region misses the right edge",
+        "created_at": NOW.isoformat(),
     }
-    result = calc.tools.submit_proposal(proposal)
-    assert result["status"] == "pending"
-    stored = json.loads(Path(result["path"]).read_text("utf-8"))
-    assert stored["status"] == "pending"
-    assert stored["mutation"] == proposal["mutation"]
+    payload.update(overrides)
+    return payload
+
+
+def test_submit_proposal_validates_and_persists_without_applying(calc: Station) -> None:
+    result = calc.tools.submit_proposal(_proposal_payload(calc))
+
+    assert result["status"] == "candidate"
+    assert result["duplicate"] is False
+    assert result["target_revision"] != result["base_revision"]
+    assert result["effective_risk_level"] == "R1"
+    assert [check["name"] for check in result["checks"]] == list(CHECK_NAMES)
+    assert all(check["passed"] for check in result["checks"])
+    stored = json.loads(
+        (calc.tmp_path / "evolution" / "proposals" / "prop_20261201_001" / "validation.json").read_text("utf-8")
+    )
+    assert stored["status"] == "candidate"
+    assert stored["target_revision"] == result["target_revision"]
+    # 当前 anchors.yaml 未被改动。
+    assert calc.facade.get_instrument(CALC).content_revision == result["base_revision"]
+
+
+def test_submit_proposal_rejects_stale_base_without_raising(calc: Station) -> None:
+    result = calc.tools.submit_proposal(
+        _proposal_payload(calc, proposal_id="prop_stale", base_revision="sha256:" + "0" * 64)
+    )
+
+    assert result["status"] == "rejected"
+    assert {issue["code"] for issue in result["issues"]} == {"STALE_BASE_REVISION"}
+    assert result["issues"][0]["details"]["current_revision"] == calc.facade.get_instrument(CALC).content_revision
+
+
+def test_submit_proposal_rejects_missing_evidence(calc: Station) -> None:
+    result = calc.tools.submit_proposal(
+        _proposal_payload(
+            calc,
+            proposal_id="prop_ev",
+            evidence_refs=[{"kind": "eval_case", "ref": "not_a_case"}],
+        )
+    )
+
+    assert result["status"] == "rejected"
+    assert {issue["code"] for issue in result["issues"]} == {"EVIDENCE_MISSING"}
+
+
+def test_submit_proposal_shape_errors_are_invalid_argument(calc: Station) -> None:
     with pytest.raises(StationToolError) as excinfo:
-        calc.tools.submit_proposal(proposal)
+        calc.tools.submit_proposal(_proposal_payload(calc, proposal_id="prop_2", artifact_type="weight"))
+    assert excinfo.value.code == "INVALID_ARGUMENT"
+
+    with pytest.raises(StationToolError) as excinfo:
+        calc.tools.submit_proposal(_proposal_payload(calc, proposal_id="prop_3", mutation=[]))
+    assert excinfo.value.code == "INVALID_ARGUMENT"
+
+    with pytest.raises(StationToolError) as excinfo:
+        calc.tools.submit_proposal("not-an-object")
+    assert excinfo.value.code == "INVALID_ARGUMENT"
+
+
+def test_submit_proposal_is_idempotent_and_conflicts_on_different_content(calc: Station) -> None:
+    first = calc.tools.submit_proposal(_proposal_payload(calc))
+    again = calc.tools.submit_proposal(_proposal_payload(calc))
+    assert again["duplicate"] is True
+    assert again["target_revision"] == first["target_revision"]
+
+    with pytest.raises(StationToolError) as excinfo:
+        calc.tools.submit_proposal(_proposal_payload(calc, risk_level="R2"))
     assert excinfo.value.code == "CONFLICT"
-    with pytest.raises(StationToolError) as excinfo:
-        calc.tools.submit_proposal({**proposal, "proposal_id": "prop_2", "artifact": "weight"})
-    assert excinfo.value.code == "INVALID_ARGUMENT"
-    with pytest.raises(StationToolError) as excinfo:
-        calc.tools.submit_proposal({**proposal, "proposal_id": "prop_3", "mutation": []})
-    assert excinfo.value.code == "INVALID_ARGUMENT"
+    assert excinfo.value.details["existing_target_revision"] == first["target_revision"]
 
 
 # ---------------------------------------------------------------------- lock

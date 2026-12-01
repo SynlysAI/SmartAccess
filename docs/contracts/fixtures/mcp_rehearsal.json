@@ -2,8 +2,8 @@
   "schema_version": 1,
   "kind": "smartaccess_mcp_rehearsal",
   "meta": {
-    "recorded_at": "2026-11-30T07:48:16.935609+00:00",
-    "smartaccess_version": "1.4.0",
+    "recorded_at": "2026-12-01T03:09:51.346542+00:00",
+    "smartaccess_version": "1.5.0",
     "mcp_sdk_version": "1.30.0",
     "transport": "streamable-http",
     "instrument_id": "通用-演示环境-Windows计算器-01",
@@ -39,7 +39,7 @@
           "code": "UNAUTHORIZED",
           "message": "missing or invalid bearer token"
         },
-        "trace_id": "mcp_caa51ee5c066"
+        "trace_id": "mcp_147b0eda7aa4"
       }
     }
   ],
@@ -922,7 +922,7 @@
     },
     {
       "name": "list_data_assets",
-      "description": "[data] List raw run artifacts (screenshots, OCR, collected files) as data assets; cursor-paginated. Raw files are read-only.",
+      "description": "[data] List data assets (run artifacts plus ingested files) with stable asset_id, sha256, QC status and derived parsers; cursor-paginated. Read-only.",
       "inputSchema": {
         "properties": {
           "instrument_id": {
@@ -1036,7 +1036,7 @@
     },
     {
       "name": "parse_data_asset",
-      "description": "[data] Parse a data asset with a versioned parser. Returns UNAVAILABLE until the parser registry (M2) is installed.",
+      "description": "[data] Parse a data asset with a versioned parser (chosen by parser_id, capability data_products or file format); auto-ingests run artifacts; returns output, QC and provenance. UNAVAILABLE when no parser handles the format.",
       "inputSchema": {
         "properties": {
           "asset_id": {
@@ -1353,7 +1353,7 @@
     },
     {
       "name": "submit_proposal",
-      "description": "[evidence] Queue an RSI proposal (structured mutation + evidence) for review. Enqueue only: nothing is applied.",
+      "description": "[evolution] Validate a ScienceDiscovery Improvement Proposal (declared mutation + traceable evidence) and persist it as candidate or rejected with 12 checks. Nothing is applied to any artifact.",
       "inputSchema": {
         "properties": {
           "proposal": {
@@ -1473,7 +1473,7 @@
             ]
           },
           "error": null,
-          "trace_id": "mcp_ec24045d7ea7"
+          "trace_id": "mcp_3bc36bc871da"
         },
         "isError": false
       },
@@ -1640,7 +1640,7 @@
             }
           },
           "error": null,
-          "trace_id": "mcp_2269b35a5137"
+          "trace_id": "mcp_009fd6b3f889"
         },
         "isError": false
       },
@@ -1675,7 +1675,7 @@
             "busy_reason": null
           },
           "error": null,
-          "trace_id": "mcp_3234cb6a6706"
+          "trace_id": "mcp_ee17bcea0e97"
         },
         "isError": false
       },
@@ -1807,13 +1807,13 @@
             "runtime_inputs": []
           },
           "error": null,
-          "trace_id": "mcp_fd9132a06651"
+          "trace_id": "mcp_c1b300d6ab89"
         },
         "isError": false
       },
       "expect": "ok",
       "error_code": null,
-      "elapsed_ms": 6
+      "elapsed_ms": 5
     },
     {
       "name": "prepare_run",
@@ -1821,7 +1821,7 @@
         "tool": "prepare_run",
         "arguments": {
           "grant": {
-            "grant_id": "grant_rehearsal_e77fad",
+            "grant_id": "grant_rehearsal_10c03e",
             "subject": "user:rehearsal",
             "instrument_id": "通用-演示环境-Windows计算器-01",
             "workflow_revision": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e",
@@ -1829,10 +1829,10 @@
             "scope": [
               "execute"
             ],
-            "issued_at": "2026-11-30T07:48:16.988975Z",
-            "expires_at": "2026-11-30T08:48:16.988975Z",
+            "issued_at": "2026-12-01T03:09:51.397308Z",
+            "expires_at": "2026-12-01T04:09:51.397308Z",
             "approver": "user:rehearsal-approver",
-            "signature": "HS256:eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJncmFudF9pZCI6ImdyYW50X3JlaGVhcnNhbF9lNzdmYWQiLCJzdWJqZWN0IjoidXNlcjpyZWhlYXJzYWwiLCJpbnN0cnVtZW50X2lkIjoiXHU5MDFhXHU3NTI4LVx1NmYxNFx1NzkzYVx1NzNhZlx1NTg4My1XaW5kb3dzXHU4YmExXHU3Yjk3XHU1NjY4LTAxIiwid29ya2Zsb3dfcmV2aXNpb24iOiJzaGEyNTY6ZTQwMTY0NmNkNzJiZTBiYWJjYzIyN2I1YTUxMDNiNzdjZjIwZGE3Y2RiN2UzMDRmZGVmMTliMjk3NWI2M2E3ZSIsInBhcmFtZXRlcnMiOnt9LCJzY29wZSI6WyJleGVjdXRlIl0sImFwcHJvdmVyIjoidXNlcjpyZWhlYXJzYWwtYXBwcm92ZXIiLCJpYXQiOjE3OTYwMjQ4OTYsImV4cCI6MTc5NjAyODQ5Nn0.L2AUBXYIJTv-P7GIzXHeYF834p_qh12DKYbUP-4_jEM"
+            "signature": "HS256:eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJncmFudF9pZCI6ImdyYW50X3JlaGVhcnNhbF8xMGMwM2UiLCJzdWJqZWN0IjoidXNlcjpyZWhlYXJzYWwiLCJpbnN0cnVtZW50X2lkIjoiXHU5MDFhXHU3NTI4LVx1NmYxNFx1NzkzYVx1NzNhZlx1NTg4My1XaW5kb3dzXHU4YmExXHU3Yjk3XHU1NjY4LTAxIiwid29ya2Zsb3dfcmV2aXNpb24iOiJzaGEyNTY6ZTQwMTY0NmNkNzJiZTBiYWJjYzIyN2I1YTUxMDNiNzdjZjIwZGE3Y2RiN2UzMDRmZGVmMTliMjk3NWI2M2E3ZSIsInBhcmFtZXRlcnMiOnt9LCJzY29wZSI6WyJleGVjdXRlIl0sImFwcHJvdmVyIjoidXNlcjpyZWhlYXJzYWwtYXBwcm92ZXIiLCJpYXQiOjE3OTYwOTQ1OTEsImV4cCI6MTc5NjA5ODE5MX0.8dEX_IyD7tsUqshjxox-AqkALv1dKAloCqQXzeG2rlw"
           },
           "workflow": {
             "metadata": {
@@ -1939,11 +1939,11 @@
           "ok": true,
           "data": {
             "schema_version": 1,
-            "run_id": "run_5c546a186eb1",
+            "run_id": "run_9d1a4c325841",
             "instrument_id": "通用-演示环境-Windows计算器-01",
             "workflow_id": "wf_calculator_12_plus_34",
             "mode": "live",
-            "grant_id": "grant_rehearsal_e77fad",
+            "grant_id": "grant_rehearsal_10c03e",
             "subject": "user:rehearsal",
             "approver": "user:rehearsal-approver",
             "experiment_id": null,
@@ -1964,24 +1964,24 @@
                 "unresolvable": []
               }
             },
-            "prepared_at": "2026-11-30T07:48:16.990808+00:00",
-            "expires_at": "2026-11-30T08:48:16.988975+00:00"
+            "prepared_at": "2026-12-01T03:09:51.398861+00:00",
+            "expires_at": "2026-12-01T04:09:51.397308+00:00"
           },
           "error": null,
-          "trace_id": "mcp_ab0cf0f43ecc"
+          "trace_id": "mcp_94243e8dd136"
         },
         "isError": false
       },
       "expect": "ok",
       "error_code": null,
-      "elapsed_ms": 7
+      "elapsed_ms": 5
     },
     {
       "name": "execute_approved_workflow",
       "request": {
         "tool": "execute_approved_workflow",
         "arguments": {
-          "run_id": "run_5c546a186eb1"
+          "run_id": "run_9d1a4c325841"
         }
       },
       "response": {
@@ -1989,16 +1989,16 @@
           "ok": true,
           "data": {
             "schema_version": 1,
-            "run_id": "run_5c546a186eb1",
-            "session_id": "run_3fdb1f1cc2e3",
+            "run_id": "run_9d1a4c325841",
+            "session_id": "run_c9249f7b29cf",
             "instrument_id": "通用-演示环境-Windows计算器-01",
             "workflow_id": "wf_calculator_12_plus_34",
             "mode": "live",
-            "grant_id": "grant_rehearsal_e77fad",
+            "grant_id": "grant_rehearsal_10c03e",
             "status": "created"
           },
           "error": null,
-          "trace_id": "mcp_822cbb19da08"
+          "trace_id": "mcp_1bfd4671e5ad"
         },
         "isError": false
       },
@@ -2011,7 +2011,7 @@
       "request": {
         "tool": "execute_approved_workflow",
         "arguments": {
-          "run_id": "run_5c546a186eb1"
+          "run_id": "run_9d1a4c325841"
         }
       },
       "response": {
@@ -2020,19 +2020,19 @@
           "data": null,
           "error": {
             "code": "CONFLICT",
-            "message": "run 'run_5c546a186eb1' was already executed",
+            "message": "run 'run_9d1a4c325841' was already executed",
             "details": {
-              "run_id": "run_5c546a186eb1",
-              "session_id": "run_3fdb1f1cc2e3"
+              "run_id": "run_9d1a4c325841",
+              "session_id": "run_c9249f7b29cf"
             }
           },
-          "trace_id": "mcp_2788f0b68f95"
+          "trace_id": "mcp_e916f23cfb93"
         },
         "isError": false
       },
       "expect": "error CONFLICT",
       "error_code": "CONFLICT",
-      "elapsed_ms": 5
+      "elapsed_ms": 6
     },
     {
       "name": "get_instrument_state_busy",
@@ -2058,7 +2058,7 @@
             "anchors_revision": "sha256:ccdab742ded9a49c857cfe0f9b923197bbf16a65f125b23233b1495ea02238b6",
             "capability_revision": "sha256:a6566ecd0575cfdaeaba38b5012262e680b1ffc0ec762a99237cdba91bf9d306",
             "active_session": {
-              "session_id": "run_3fdb1f1cc2e3",
+              "session_id": "run_c9249f7b29cf",
               "workflow_id": "wf_calculator_12_plus_34",
               "status": "created",
               "mode": "live",
@@ -2066,25 +2066,25 @@
             },
             "busy_reason": {
               "kind": "mcp_run",
-              "run_id": "run_5c546a186eb1",
-              "session_id": "run_3fdb1f1cc2e3"
+              "run_id": "run_9d1a4c325841",
+              "session_id": "run_c9249f7b29cf"
             }
           },
           "error": null,
-          "trace_id": "mcp_fb8fc4f791db"
+          "trace_id": "mcp_f88758d5f354"
         },
         "isError": false
       },
       "expect": "ok",
       "error_code": null,
-      "elapsed_ms": 5
+      "elapsed_ms": 6
     },
     {
       "name": "run_trace_page_1",
       "request": {
         "tool": "get_run_trace",
         "arguments": {
-          "session_id": "run_3fdb1f1cc2e3",
+          "session_id": "run_c9249f7b29cf",
           "limit": 2
         }
       },
@@ -2093,7 +2093,7 @@
           "ok": true,
           "data": {
             "schema_version": 1,
-            "session_id": "run_3fdb1f1cc2e3",
+            "session_id": "run_c9249f7b29cf",
             "session": {
               "status": "running",
               "workflow_id": "wf_calculator_12_plus_34",
@@ -2103,8 +2103,8 @@
             "records": [
               {
                 "seq": 0,
-                "timestamp": "2026-11-30T07:48:18.298598Z",
-                "session_id": "run_3fdb1f1cc2e3",
+                "timestamp": "2026-12-01T03:09:52.705349Z",
+                "session_id": "run_c9249f7b29cf",
                 "workflow_id": "wf_calculator_12_plus_34",
                 "step_id": "input_12",
                 "view_id": "main",
@@ -2118,7 +2118,7 @@
                 },
                 "match_mode": "none",
                 "attempts": 1,
-                "elapsed_seconds": 0.3000659281387925,
+                "elapsed_seconds": 0.3000727267935872,
                 "status": "success",
                 "provider_mode": "real",
                 "revisions": {
@@ -2126,12 +2126,12 @@
                   "workflow": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e"
                 },
                 "mode": "live",
-                "grant_id": "grant_rehearsal_e77fad"
+                "grant_id": "grant_rehearsal_10c03e"
               },
               {
                 "seq": 1,
-                "timestamp": "2026-11-30T07:48:18.599061Z",
-                "session_id": "run_3fdb1f1cc2e3",
+                "timestamp": "2026-12-01T03:09:53.005936Z",
+                "session_id": "run_c9249f7b29cf",
                 "workflow_id": "wf_calculator_12_plus_34",
                 "step_id": "input_12_digit_2",
                 "view_id": "main",
@@ -2145,7 +2145,7 @@
                 },
                 "match_mode": "none",
                 "attempts": 1,
-                "elapsed_seconds": 0.30006993375718594,
+                "elapsed_seconds": 0.3000714620575309,
                 "status": "success",
                 "provider_mode": "real",
                 "revisions": {
@@ -2153,7 +2153,7 @@
                   "workflow": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e"
                 },
                 "mode": "live",
-                "grant_id": "grant_rehearsal_e77fad"
+                "grant_id": "grant_rehearsal_10c03e"
               }
             ],
             "next_after_seq": 2,
@@ -2161,7 +2161,7 @@
             "total": 3
           },
           "error": null,
-          "trace_id": "mcp_c3af25641ca3"
+          "trace_id": "mcp_8858b5b082e2"
         },
         "isError": false
       },
@@ -2174,7 +2174,7 @@
       "request": {
         "tool": "get_run_trace",
         "arguments": {
-          "session_id": "run_3fdb1f1cc2e3",
+          "session_id": "run_c9249f7b29cf",
           "after_seq": 2,
           "limit": 3
         }
@@ -2184,7 +2184,7 @@
           "ok": true,
           "data": {
             "schema_version": 1,
-            "session_id": "run_3fdb1f1cc2e3",
+            "session_id": "run_c9249f7b29cf",
             "session": {
               "status": "running",
               "workflow_id": "wf_calculator_12_plus_34",
@@ -2194,8 +2194,8 @@
             "records": [
               {
                 "seq": 2,
-                "timestamp": "2026-11-30T07:48:18.899420Z",
-                "session_id": "run_3fdb1f1cc2e3",
+                "timestamp": "2026-12-01T03:09:53.306406Z",
+                "session_id": "run_c9249f7b29cf",
                 "workflow_id": "wf_calculator_12_plus_34",
                 "step_id": "press_add",
                 "view_id": "main",
@@ -2209,7 +2209,7 @@
                 },
                 "match_mode": "none",
                 "attempts": 1,
-                "elapsed_seconds": 0.30006379820406437,
+                "elapsed_seconds": 0.3000667840242386,
                 "status": "success",
                 "provider_mode": "real",
                 "revisions": {
@@ -2217,7 +2217,7 @@
                   "workflow": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e"
                 },
                 "mode": "live",
-                "grant_id": "grant_rehearsal_e77fad"
+                "grant_id": "grant_rehearsal_10c03e"
               }
             ],
             "next_after_seq": 3,
@@ -2225,20 +2225,20 @@
             "total": 3
           },
           "error": null,
-          "trace_id": "mcp_11cdc32d3618"
+          "trace_id": "mcp_87fde5870f8c"
         },
         "isError": false
       },
       "expect": "ok",
       "error_code": null,
-      "elapsed_ms": 8
+      "elapsed_ms": 9
     },
     {
       "name": "reconnect_trace_catch_up_2",
       "request": {
         "tool": "get_run_trace",
         "arguments": {
-          "session_id": "run_3fdb1f1cc2e3",
+          "session_id": "run_c9249f7b29cf",
           "after_seq": 3,
           "limit": 3
         }
@@ -2248,7 +2248,7 @@
           "ok": true,
           "data": {
             "schema_version": 1,
-            "session_id": "run_3fdb1f1cc2e3",
+            "session_id": "run_c9249f7b29cf",
             "session": {
               "status": "running",
               "workflow_id": "wf_calculator_12_plus_34",
@@ -2258,8 +2258,8 @@
             "records": [
               {
                 "seq": 3,
-                "timestamp": "2026-11-30T07:48:19.199789Z",
-                "session_id": "run_3fdb1f1cc2e3",
+                "timestamp": "2026-12-01T03:09:53.606872Z",
+                "session_id": "run_c9249f7b29cf",
                 "workflow_id": "wf_calculator_12_plus_34",
                 "step_id": "input_34",
                 "view_id": "main",
@@ -2273,7 +2273,7 @@
                 },
                 "match_mode": "none",
                 "attempts": 1,
-                "elapsed_seconds": 0.30006545782089233,
+                "elapsed_seconds": 0.30010042432695627,
                 "status": "success",
                 "provider_mode": "real",
                 "revisions": {
@@ -2281,12 +2281,12 @@
                   "workflow": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e"
                 },
                 "mode": "live",
-                "grant_id": "grant_rehearsal_e77fad"
+                "grant_id": "grant_rehearsal_10c03e"
               },
               {
                 "seq": 4,
-                "timestamp": "2026-11-30T07:48:19.500134Z",
-                "session_id": "run_3fdb1f1cc2e3",
+                "timestamp": "2026-12-01T03:09:53.907319Z",
+                "session_id": "run_c9249f7b29cf",
                 "workflow_id": "wf_calculator_12_plus_34",
                 "step_id": "input_34_digit_4",
                 "view_id": "main",
@@ -2300,7 +2300,7 @@
                 },
                 "match_mode": "none",
                 "attempts": 1,
-                "elapsed_seconds": 0.30006367433816195,
+                "elapsed_seconds": 0.3000686587765813,
                 "status": "success",
                 "provider_mode": "real",
                 "revisions": {
@@ -2308,7 +2308,7 @@
                   "workflow": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e"
                 },
                 "mode": "live",
-                "grant_id": "grant_rehearsal_e77fad"
+                "grant_id": "grant_rehearsal_10c03e"
               }
             ],
             "next_after_seq": 5,
@@ -2316,7 +2316,7 @@
             "total": 5
           },
           "error": null,
-          "trace_id": "mcp_43973b168f93"
+          "trace_id": "mcp_2af16fe99134"
         },
         "isError": false
       },
@@ -2329,7 +2329,7 @@
       "request": {
         "tool": "get_run_trace",
         "arguments": {
-          "session_id": "run_3fdb1f1cc2e3",
+          "session_id": "run_c9249f7b29cf",
           "after_seq": 5,
           "limit": 3
         }
@@ -2339,7 +2339,7 @@
           "ok": true,
           "data": {
             "schema_version": 1,
-            "session_id": "run_3fdb1f1cc2e3",
+            "session_id": "run_c9249f7b29cf",
             "session": {
               "status": "running",
               "workflow_id": "wf_calculator_12_plus_34",
@@ -2349,8 +2349,8 @@
             "records": [
               {
                 "seq": 5,
-                "timestamp": "2026-11-30T07:48:20.000479Z",
-                "session_id": "run_3fdb1f1cc2e3",
+                "timestamp": "2026-12-01T03:09:54.407764Z",
+                "session_id": "run_c9249f7b29cf",
                 "workflow_id": "wf_calculator_12_plus_34",
                 "step_id": "press_equals",
                 "view_id": "main",
@@ -2364,7 +2364,7 @@
                 },
                 "match_mode": "none",
                 "attempts": 1,
-                "elapsed_seconds": 0.5000658454373479,
+                "elapsed_seconds": 0.5000659311190248,
                 "status": "success",
                 "provider_mode": "real",
                 "revisions": {
@@ -2372,7 +2372,7 @@
                   "workflow": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e"
                 },
                 "mode": "live",
-                "grant_id": "grant_rehearsal_e77fad"
+                "grant_id": "grant_rehearsal_10c03e"
               }
             ],
             "next_after_seq": 6,
@@ -2380,7 +2380,7 @@
             "total": 6
           },
           "error": null,
-          "trace_id": "mcp_4c20a340f796"
+          "trace_id": "mcp_00a31dde4152"
         },
         "isError": false
       },
@@ -2393,7 +2393,7 @@
       "request": {
         "tool": "get_run_trace",
         "arguments": {
-          "session_id": "run_3fdb1f1cc2e3",
+          "session_id": "run_c9249f7b29cf",
           "after_seq": 6,
           "limit": 3
         }
@@ -2403,7 +2403,7 @@
           "ok": true,
           "data": {
             "schema_version": 1,
-            "session_id": "run_3fdb1f1cc2e3",
+            "session_id": "run_c9249f7b29cf",
             "session": {
               "status": "running",
               "workflow_id": "wf_calculator_12_plus_34",
@@ -2416,20 +2416,20 @@
             "total": 6
           },
           "error": null,
-          "trace_id": "mcp_ff1a848546d7"
+          "trace_id": "mcp_713caa9c8ca5"
         },
         "isError": false
       },
       "expect": "ok",
       "error_code": null,
-      "elapsed_ms": 5
+      "elapsed_ms": 7
     },
     {
       "name": "reconnect_trace_catch_up_5",
       "request": {
         "tool": "get_run_trace",
         "arguments": {
-          "session_id": "run_3fdb1f1cc2e3",
+          "session_id": "run_c9249f7b29cf",
           "after_seq": 6,
           "limit": 3
         }
@@ -2439,7 +2439,7 @@
           "ok": true,
           "data": {
             "schema_version": 1,
-            "session_id": "run_3fdb1f1cc2e3",
+            "session_id": "run_c9249f7b29cf",
             "session": {
               "status": "completed",
               "workflow_id": "wf_calculator_12_plus_34",
@@ -2449,8 +2449,8 @@
             "records": [
               {
                 "seq": 6,
-                "timestamp": "2026-11-30T07:48:21.001018Z",
-                "session_id": "run_3fdb1f1cc2e3",
+                "timestamp": "2026-12-01T03:09:55.408480Z",
+                "session_id": "run_c9249f7b29cf",
                 "workflow_id": "wf_calculator_12_plus_34",
                 "step_id": "observe_result",
                 "view_id": "main",
@@ -2470,8 +2470,8 @@
                 "confidence": 0.95,
                 "matched": true,
                 "attempts": 1,
-                "elapsed_seconds": 1.0001862850040197,
-                "screenshot_path": "/tmp/sa-mcp-rehearsal-lppmjm6u/runs/run_3fdb1f1cc2e3/screenshots/observe_result_observe.png",
+                "elapsed_seconds": 1.0003286404535174,
+                "screenshot_path": "/tmp/sa-mcp-rehearsal-it7sxykh/runs/run_c9249f7b29cf/screenshots/observe_result_observe.png",
                 "status": "success",
                 "provider_mode": "real",
                 "revisions": {
@@ -2479,7 +2479,7 @@
                   "workflow": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e"
                 },
                 "mode": "live",
-                "grant_id": "grant_rehearsal_e77fad"
+                "grant_id": "grant_rehearsal_10c03e"
               }
             ],
             "next_after_seq": 7,
@@ -2487,7 +2487,7 @@
             "total": 7
           },
           "error": null,
-          "trace_id": "mcp_579eec0d9fcc"
+          "trace_id": "mcp_4368bd588f85"
         },
         "isError": false
       },
@@ -2500,7 +2500,7 @@
       "request": {
         "tool": "get_evidence_bundle",
         "arguments": {
-          "session_id": "run_3fdb1f1cc2e3"
+          "session_id": "run_c9249f7b29cf"
         }
       },
       "response": {
@@ -2508,16 +2508,16 @@
           "ok": true,
           "data": {
             "schema_version": 1,
-            "session_id": "run_3fdb1f1cc2e3",
-            "bundle_hash": "sha256:ee125c41ffe8ab98caa0f5fbb5b8180ed72d6bdbb283f22c6d163ff6f53c8786",
-            "path": "/tmp/sa-mcp-rehearsal-lppmjm6u/bundles/ee125c41ffe8ab98caa0f5fbb5b8180ed72d6bdbb283f22c6d163ff6f53c8786",
+            "session_id": "run_c9249f7b29cf",
+            "bundle_hash": "sha256:e6f3ce27e0ea9ae5c6a0c077b7a6aaa6acfe407d351643cbd2aa6918f4a2f8a7",
+            "path": "/tmp/sa-mcp-rehearsal-it7sxykh/bundles/e6f3ce27e0ea9ae5c6a0c077b7a6aaa6acfe407d351643cbd2aa6918f4a2f8a7",
             "file_count": 2,
-            "total_bytes": 4544,
+            "total_bytes": 4541,
             "manifest": {
               "schema_version": 1,
-              "bundle_hash": "sha256:ee125c41ffe8ab98caa0f5fbb5b8180ed72d6bdbb283f22c6d163ff6f53c8786",
-              "session_id": "run_3fdb1f1cc2e3",
-              "created_at": "2026-11-30T07:48:21.087961+00:00",
+              "bundle_hash": "sha256:e6f3ce27e0ea9ae5c6a0c077b7a6aaa6acfe407d351643cbd2aa6918f4a2f8a7",
+              "session_id": "run_c9249f7b29cf",
+              "created_at": "2026-12-01T03:09:55.501663+00:00",
               "mode": "live",
               "revisions": {
                 "anchors": "sha256:ccdab742ded9a49c857cfe0f9b923197bbf16a65f125b23233b1495ea02238b6",
@@ -2526,15 +2526,15 @@
               "trace": {
                 "path": "trace.jsonl",
                 "records": 7,
-                "sha256": "a5b320e94bde5bdd8913616ab6fb3c64beb906405997c354cb85c238f1cd06fe",
-                "bytes": 4514
+                "sha256": "f0eedbae577e93c791c3baf4e2b1d3a867b211debe98cc1a918056c35160362a",
+                "bytes": 4511
               },
               "files": [
                 {
                   "path": "trace.jsonl",
                   "kind": "trace",
-                  "sha256": "a5b320e94bde5bdd8913616ab6fb3c64beb906405997c354cb85c238f1cd06fe",
-                  "bytes": 4514
+                  "sha256": "f0eedbae577e93c791c3baf4e2b1d3a867b211debe98cc1a918056c35160362a",
+                  "bytes": 4511
                 },
                 {
                   "path": "screenshots/observe_result_observe.png",
@@ -2545,18 +2545,18 @@
               ],
               "stats": {
                 "file_count": 2,
-                "total_bytes": 4544
+                "total_bytes": 4541
               }
             }
           },
           "error": null,
-          "trace_id": "mcp_32d009e06e6a"
+          "trace_id": "mcp_155233d10a64"
         },
         "isError": false
       },
       "expect": "ok",
       "error_code": null,
-      "elapsed_ms": 6
+      "elapsed_ms": 5
     },
     {
       "name": "get_run_trace_unknown_session",
@@ -2577,7 +2577,7 @@
               "session_id": "run_does_not_exist"
             }
           },
-          "trace_id": "mcp_81923df39309"
+          "trace_id": "mcp_4259a05f3dec"
         },
         "isError": false
       },
@@ -2604,13 +2604,13 @@
               "run_id": "run_does_not_exist"
             }
           },
-          "trace_id": "mcp_3a3a6dfdde50"
+          "trace_id": "mcp_e601b2b6ecab"
         },
         "isError": false
       },
       "expect": "error NOT_FOUND",
       "error_code": "NOT_FOUND",
-      "elapsed_ms": 4
+      "elapsed_ms": 5
     },
     {
       "name": "missing_required_argument",
@@ -2632,7 +2632,7 @@
         "tool": "prepare_run",
         "arguments": {
           "grant": {
-            "grant_id": "grant_rehearsal_7c8d19",
+            "grant_id": "grant_rehearsal_8d4051",
             "subject": "user:rehearsal",
             "instrument_id": "通用-演示环境-Windows计算器-01",
             "workflow_revision": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e",
@@ -2640,10 +2640,10 @@
             "scope": [
               "execute"
             ],
-            "issued_at": "2026-11-30T07:48:21.104582Z",
-            "expires_at": "2026-11-30T08:48:21.104582Z",
+            "issued_at": "2026-12-01T03:09:55.517721Z",
+            "expires_at": "2026-12-01T04:09:55.517721Z",
             "approver": "user:rehearsal-approver",
-            "signature": "HS256:eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJncmFudF9pZCI6ImdyYW50X3JlaGVhcnNhbF83YzhkMTkiLCJzdWJqZWN0IjoidXNlcjpyZWhlYXJzYWwiLCJpbnN0cnVtZW50X2lkIjoiXHU5MDFhXHU3NTI4LVx1NmYxNFx1NzkzYVx1NzNhZlx1NTg4My1XaW5kb3dzXHU4YmExXHU3Yjk3XHU1NjY4LTAxIiwid29ya2Zsb3dfcmV2aXNpb24iOiJzaGEyNTY6ZTQwMTY0NmNkNzJiZTBiYWJjYzIyN2I1YTUxMDNiNzdjZjIwZGE3Y2RiN2UzMDRmZGVmMTliMjk3NWI2M2E3ZSIsInBhcmFtZXRlcnMiOnt9LCJzY29wZSI6WyJleGVjdXRlIl0sImFwcHJvdmVyIjoidXNlcjpyZWhlYXJzYWwtYXBwcm92ZXIiLCJpYXQiOjE3OTYwMjQ5MDEsImV4cCI6MTc5NjAyODUwMX0.-FqPLe2xPONLGmmJxmWk5ISAZ0DL7tsdWP3W01Yc0WI"
+            "signature": "HS256:eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJncmFudF9pZCI6ImdyYW50X3JlaGVhcnNhbF84ZDQwNTEiLCJzdWJqZWN0IjoidXNlcjpyZWhlYXJzYWwiLCJpbnN0cnVtZW50X2lkIjoiXHU5MDFhXHU3NTI4LVx1NmYxNFx1NzkzYVx1NzNhZlx1NTg4My1XaW5kb3dzXHU4YmExXHU3Yjk3XHU1NjY4LTAxIiwid29ya2Zsb3dfcmV2aXNpb24iOiJzaGEyNTY6ZTQwMTY0NmNkNzJiZTBiYWJjYzIyN2I1YTUxMDNiNzdjZjIwZGE3Y2RiN2UzMDRmZGVmMTliMjk3NWI2M2E3ZSIsInBhcmFtZXRlcnMiOnt9LCJzY29wZSI6WyJleGVjdXRlIl0sImFwcHJvdmVyIjoidXNlcjpyZWhlYXJzYWwtYXBwcm92ZXIiLCJpYXQiOjE3OTYwOTQ1OTUsImV4cCI6MTc5NjA5ODE5NX0.rV_0C83qOlsy_rg6j_FJ6bkERRncC5LZnR1k0bmOpRs"
           },
           "workflow": {
             "metadata": {
@@ -2750,11 +2750,11 @@
           "ok": true,
           "data": {
             "schema_version": 1,
-            "run_id": "run_8dd703ad0385",
+            "run_id": "run_bd038b42d937",
             "instrument_id": "通用-演示环境-Windows计算器-01",
             "workflow_id": "wf_calculator_12_plus_34",
             "mode": "live",
-            "grant_id": "grant_rehearsal_7c8d19",
+            "grant_id": "grant_rehearsal_8d4051",
             "subject": "user:rehearsal",
             "approver": "user:rehearsal-approver",
             "experiment_id": null,
@@ -2775,11 +2775,11 @@
                 "unresolvable": []
               }
             },
-            "prepared_at": "2026-11-30T07:48:21.106088+00:00",
-            "expires_at": "2026-11-30T08:48:21.104582+00:00"
+            "prepared_at": "2026-12-01T03:09:55.519314+00:00",
+            "expires_at": "2026-12-01T04:09:55.517721+00:00"
           },
           "error": null,
-          "trace_id": "mcp_2d876c85bb82"
+          "trace_id": "mcp_e009d83e080f"
         },
         "isError": false
       },
@@ -2792,7 +2792,7 @@
       "request": {
         "tool": "cancel_run",
         "arguments": {
-          "run_id": "run_8dd703ad0385"
+          "run_id": "run_bd038b42d937"
         }
       },
       "response": {
@@ -2800,26 +2800,26 @@
           "ok": true,
           "data": {
             "schema_version": 1,
-            "run_id": "run_8dd703ad0385",
+            "run_id": "run_bd038b42d937",
             "session_id": null,
             "cancel_requested": true,
             "note": "run was prepared but never executed; preparation discarded"
           },
           "error": null,
-          "trace_id": "mcp_b3acfbdfdee5"
+          "trace_id": "mcp_b815b61e2ea0"
         },
         "isError": false
       },
       "expect": "ok",
       "error_code": null,
-      "elapsed_ms": 4
+      "elapsed_ms": 5
     },
     {
       "name": "execute_cancelled_prepared_run",
       "request": {
         "tool": "execute_approved_workflow",
         "arguments": {
-          "run_id": "run_8dd703ad0385"
+          "run_id": "run_bd038b42d937"
         }
       },
       "response": {
@@ -2828,12 +2828,12 @@
           "data": null,
           "error": {
             "code": "NOT_FOUND",
-            "message": "run 'run_8dd703ad0385' was not prepared or has expired",
+            "message": "run 'run_bd038b42d937' was not prepared or has expired",
             "details": {
-              "run_id": "run_8dd703ad0385"
+              "run_id": "run_bd038b42d937"
             }
           },
-          "trace_id": "mcp_24bddd8a5373"
+          "trace_id": "mcp_be9bba559ce7"
         },
         "isError": false
       },
@@ -2847,7 +2847,7 @@
         "tool": "prepare_run",
         "arguments": {
           "grant": {
-            "grant_id": "grant_rehearsal_d3a01b",
+            "grant_id": "grant_rehearsal_594c33",
             "subject": "user:rehearsal",
             "instrument_id": "通用-演示环境-Windows计算器-01",
             "workflow_revision": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e",
@@ -2855,10 +2855,10 @@
             "scope": [
               "execute"
             ],
-            "issued_at": "2026-11-30T07:48:21.120317Z",
-            "expires_at": "2026-11-30T08:48:21.120317Z",
+            "issued_at": "2026-12-01T03:09:55.533766Z",
+            "expires_at": "2026-12-01T04:09:55.533766Z",
             "approver": "user:rehearsal-approver",
-            "signature": "HS256:eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJncmFudF9pZCI6ImdyYW50X3JlaGVhcnNhbF9kM2EwMWIiLCJzdWJqZWN0IjoidXNlcjpyZWhlYXJzYWwiLCJpbnN0cnVtZW50X2lkIjoiXHU5MDFhXHU3NTI4LVx1NmYxNFx1NzkzYVx1NzNhZlx1NTg4My1XaW5kb3dzXHU4YmExXHU3Yjk3XHU1NjY4LTAxIiwid29ya2Zsb3dfcmV2aXNpb24iOiJzaGEyNTY6ZTQwMTY0NmNkNzJiZTBiYWJjYzIyN2I1YTUxMDNiNzdjZjIwZGE3Y2RiN2UzMDRmZGVmMTliMjk3NWI2M2E3ZSIsInBhcmFtZXRlcnMiOnt9LCJzY29wZSI6WyJleGVjdXRlIl0sImFwcHJvdmVyIjoidXNlcjpyZWhlYXJzYWwtYXBwcm92ZXIiLCJpYXQiOjE3OTYwMjQ5MDEsImV4cCI6MTc5NjAyODUwMX0.SbSUZbp46etpVTezSI6pvcYU7F7kRPzz5SiilnCNUVU"
+            "signature": "HS256:eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJncmFudF9pZCI6ImdyYW50X3JlaGVhcnNhbF81OTRjMzMiLCJzdWJqZWN0IjoidXNlcjpyZWhlYXJzYWwiLCJpbnN0cnVtZW50X2lkIjoiXHU5MDFhXHU3NTI4LVx1NmYxNFx1NzkzYVx1NzNhZlx1NTg4My1XaW5kb3dzXHU4YmExXHU3Yjk3XHU1NjY4LTAxIiwid29ya2Zsb3dfcmV2aXNpb24iOiJzaGEyNTY6ZTQwMTY0NmNkNzJiZTBiYWJjYzIyN2I1YTUxMDNiNzdjZjIwZGE3Y2RiN2UzMDRmZGVmMTliMjk3NWI2M2E3ZSIsInBhcmFtZXRlcnMiOnt9LCJzY29wZSI6WyJleGVjdXRlIl0sImFwcHJvdmVyIjoidXNlcjpyZWhlYXJzYWwtYXBwcm92ZXIiLCJpYXQiOjE3OTYwOTQ1OTUsImV4cCI6MTc5NjA5ODE5NX0.hAZf_v1akJAbv7hrZu85ERLNhc3_miyHGibdeHZWh0g"
           },
           "workflow": {
             "metadata": {
@@ -2965,11 +2965,11 @@
           "ok": true,
           "data": {
             "schema_version": 1,
-            "run_id": "run_eba2ad8e8235",
+            "run_id": "run_2820d43edb38",
             "instrument_id": "通用-演示环境-Windows计算器-01",
             "workflow_id": "wf_calculator_12_plus_34",
             "mode": "live",
-            "grant_id": "grant_rehearsal_d3a01b",
+            "grant_id": "grant_rehearsal_594c33",
             "subject": "user:rehearsal",
             "approver": "user:rehearsal-approver",
             "experiment_id": null,
@@ -2990,11 +2990,11 @@
                 "unresolvable": []
               }
             },
-            "prepared_at": "2026-11-30T07:48:21.121780+00:00",
-            "expires_at": "2026-11-30T08:48:21.120317+00:00"
+            "prepared_at": "2026-12-01T03:09:55.535288+00:00",
+            "expires_at": "2026-12-01T04:09:55.533766+00:00"
           },
           "error": null,
-          "trace_id": "mcp_11620a741521"
+          "trace_id": "mcp_a9b8569c3fd3"
         },
         "isError": false
       },
@@ -3007,7 +3007,7 @@
       "request": {
         "tool": "execute_approved_workflow",
         "arguments": {
-          "run_id": "run_eba2ad8e8235"
+          "run_id": "run_2820d43edb38"
         }
       },
       "response": {
@@ -3015,16 +3015,16 @@
           "ok": true,
           "data": {
             "schema_version": 1,
-            "run_id": "run_eba2ad8e8235",
-            "session_id": "run_ff9a9864cbe6",
+            "run_id": "run_2820d43edb38",
+            "session_id": "run_6171262adeac",
             "instrument_id": "通用-演示环境-Windows计算器-01",
             "workflow_id": "wf_calculator_12_plus_34",
             "mode": "live",
-            "grant_id": "grant_rehearsal_d3a01b",
+            "grant_id": "grant_rehearsal_594c33",
             "status": "created"
           },
           "error": null,
-          "trace_id": "mcp_cc47e74d6a3c"
+          "trace_id": "mcp_9dbc2cc51436"
         },
         "isError": false
       },
@@ -3037,7 +3037,7 @@
       "request": {
         "tool": "cancel_run",
         "arguments": {
-          "run_id": "run_eba2ad8e8235"
+          "run_id": "run_2820d43edb38"
         }
       },
       "response": {
@@ -3045,12 +3045,12 @@
           "ok": true,
           "data": {
             "schema_version": 1,
-            "run_id": "run_eba2ad8e8235",
-            "session_id": "run_ff9a9864cbe6",
+            "run_id": "run_2820d43edb38",
+            "session_id": "run_6171262adeac",
             "cancel_requested": true
           },
           "error": null,
-          "trace_id": "mcp_eddd7057d38f"
+          "trace_id": "mcp_137aa5dfc8bf"
         },
         "isError": false
       },
@@ -3063,7 +3063,7 @@
       "request": {
         "tool": "get_run_trace",
         "arguments": {
-          "session_id": "run_ff9a9864cbe6",
+          "session_id": "run_6171262adeac",
           "after_seq": 0,
           "limit": 3
         }
@@ -3073,7 +3073,7 @@
           "ok": true,
           "data": {
             "schema_version": 1,
-            "session_id": "run_ff9a9864cbe6",
+            "session_id": "run_6171262adeac",
             "session": {
               "status": "stopping",
               "workflow_id": "wf_calculator_12_plus_34",
@@ -3086,20 +3086,20 @@
             "total": 0
           },
           "error": null,
-          "trace_id": "mcp_a7f6899d8bfd"
+          "trace_id": "mcp_b96b08cc3b3f"
         },
         "isError": false
       },
       "expect": "ok",
       "error_code": null,
-      "elapsed_ms": 5
+      "elapsed_ms": 4
     },
     {
       "name": "cancel_trace_catch_up_2",
       "request": {
         "tool": "get_run_trace",
         "arguments": {
-          "session_id": "run_ff9a9864cbe6",
+          "session_id": "run_6171262adeac",
           "after_seq": 0,
           "limit": 3
         }
@@ -3109,7 +3109,7 @@
           "ok": true,
           "data": {
             "schema_version": 1,
-            "session_id": "run_ff9a9864cbe6",
+            "session_id": "run_6171262adeac",
             "session": {
               "status": "stopping",
               "workflow_id": "wf_calculator_12_plus_34",
@@ -3122,7 +3122,7 @@
             "total": 0
           },
           "error": null,
-          "trace_id": "mcp_0b5326f8d1b8"
+          "trace_id": "mcp_4f139cf15f0d"
         },
         "isError": false
       },
@@ -3135,7 +3135,7 @@
       "request": {
         "tool": "get_run_trace",
         "arguments": {
-          "session_id": "run_ff9a9864cbe6",
+          "session_id": "run_6171262adeac",
           "after_seq": 0,
           "limit": 3
         }
@@ -3145,7 +3145,7 @@
           "ok": true,
           "data": {
             "schema_version": 1,
-            "session_id": "run_ff9a9864cbe6",
+            "session_id": "run_6171262adeac",
             "session": {
               "status": "cancelled",
               "workflow_id": "wf_calculator_12_plus_34",
@@ -3158,13 +3158,13 @@
             "total": 0
           },
           "error": null,
-          "trace_id": "mcp_e41447225741"
+          "trace_id": "mcp_722674b6513d"
         },
         "isError": false
       },
       "expect": "ok",
       "error_code": null,
-      "elapsed_ms": 10
+      "elapsed_ms": 5
     },
     {
       "name": "validate_workflow_draft_capability",
@@ -3292,13 +3292,13 @@
             "runtime_inputs": []
           },
           "error": null,
-          "trace_id": "mcp_567bd7d708c8"
+          "trace_id": "mcp_dbbeaecb34f1"
         },
         "isError": false
       },
       "expect": "ok",
       "error_code": null,
-      "elapsed_ms": 7
+      "elapsed_ms": 5
     },
     {
       "name": "prepare_run_draft_refused",
@@ -3306,7 +3306,7 @@
         "tool": "prepare_run",
         "arguments": {
           "grant": {
-            "grant_id": "grant_rehearsal_a093fb",
+            "grant_id": "grant_rehearsal_ff5732",
             "subject": "user:rehearsal",
             "instrument_id": "通用-演示环境-Windows计算器-01",
             "workflow_revision": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e",
@@ -3314,10 +3314,10 @@
             "scope": [
               "execute"
             ],
-            "issued_at": "2026-11-30T07:48:22.168382Z",
-            "expires_at": "2026-11-30T08:48:22.168382Z",
+            "issued_at": "2026-12-01T03:09:56.575397Z",
+            "expires_at": "2026-12-01T04:09:56.575397Z",
             "approver": "user:rehearsal-approver",
-            "signature": "HS256:eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJncmFudF9pZCI6ImdyYW50X3JlaGVhcnNhbF9hMDkzZmIiLCJzdWJqZWN0IjoidXNlcjpyZWhlYXJzYWwiLCJpbnN0cnVtZW50X2lkIjoiXHU5MDFhXHU3NTI4LVx1NmYxNFx1NzkzYVx1NzNhZlx1NTg4My1XaW5kb3dzXHU4YmExXHU3Yjk3XHU1NjY4LTAxIiwid29ya2Zsb3dfcmV2aXNpb24iOiJzaGEyNTY6ZTQwMTY0NmNkNzJiZTBiYWJjYzIyN2I1YTUxMDNiNzdjZjIwZGE3Y2RiN2UzMDRmZGVmMTliMjk3NWI2M2E3ZSIsInBhcmFtZXRlcnMiOnt9LCJzY29wZSI6WyJleGVjdXRlIl0sImFwcHJvdmVyIjoidXNlcjpyZWhlYXJzYWwtYXBwcm92ZXIiLCJpYXQiOjE3OTYwMjQ5MDIsImV4cCI6MTc5NjAyODUwMn0.0WbA3jIO4TVjvNgmnyK2bW1DzzK_fmb-b5gv4cheJqI"
+            "signature": "HS256:eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJncmFudF9pZCI6ImdyYW50X3JlaGVhcnNhbF9mZjU3MzIiLCJzdWJqZWN0IjoidXNlcjpyZWhlYXJzYWwiLCJpbnN0cnVtZW50X2lkIjoiXHU5MDFhXHU3NTI4LVx1NmYxNFx1NzkzYVx1NzNhZlx1NTg4My1XaW5kb3dzXHU4YmExXHU3Yjk3XHU1NjY4LTAxIiwid29ya2Zsb3dfcmV2aXNpb24iOiJzaGEyNTY6ZTQwMTY0NmNkNzJiZTBiYWJjYzIyN2I1YTUxMDNiNzdjZjIwZGE3Y2RiN2UzMDRmZGVmMTliMjk3NWI2M2E3ZSIsInBhcmFtZXRlcnMiOnt9LCJzY29wZSI6WyJleGVjdXRlIl0sImFwcHJvdmVyIjoidXNlcjpyZWhlYXJzYWwtYXBwcm92ZXIiLCJpYXQiOjE3OTYwOTQ1OTYsImV4cCI6MTc5NjA5ODE5Nn0.mv2aTTVum9dYTbBSAGXr08IPe9HYHww6Yfx6TAjEb00"
           },
           "workflow": {
             "metadata": {
@@ -3432,13 +3432,13 @@
               "capability_revision": "sha256:ac7147691b125330900507a5f1211926f8e668e0f50f92802ceadfebe8fc7bd3"
             }
           },
-          "trace_id": "mcp_0ae8e93c1517"
+          "trace_id": "mcp_337154306f60"
         },
         "isError": false
       },
       "expect": "error PRECONDITION_FAILED",
       "error_code": "PRECONDITION_FAILED",
-      "elapsed_ms": 6
+      "elapsed_ms": 5
     },
     {
       "name": "prepare_run_after_activation",
@@ -3446,7 +3446,7 @@
         "tool": "prepare_run",
         "arguments": {
           "grant": {
-            "grant_id": "grant_rehearsal_e38fad",
+            "grant_id": "grant_rehearsal_5414ba",
             "subject": "user:rehearsal",
             "instrument_id": "通用-演示环境-Windows计算器-01",
             "workflow_revision": "sha256:e401646cd72be0babcc227b5a5103b77cf20da7cdb7e304fdef19b2975b63a7e",
@@ -3454,10 +3454,10 @@
             "scope": [
               "execute"
             ],
-            "issued_at": "2026-11-30T07:48:22.176781Z",
-            "expires_at": "2026-11-30T08:48:22.176781Z",
+            "issued_at": "2026-12-01T03:09:56.582470Z",
+            "expires_at": "2026-12-01T04:09:56.582470Z",
             "approver": "user:rehearsal-approver",
-            "signature": "HS256:eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJncmFudF9pZCI6ImdyYW50X3JlaGVhcnNhbF9lMzhmYWQiLCJzdWJqZWN0IjoidXNlcjpyZWhlYXJzYWwiLCJpbnN0cnVtZW50X2lkIjoiXHU5MDFhXHU3NTI4LVx1NmYxNFx1NzkzYVx1NzNhZlx1NTg4My1XaW5kb3dzXHU4YmExXHU3Yjk3XHU1NjY4LTAxIiwid29ya2Zsb3dfcmV2aXNpb24iOiJzaGEyNTY6ZTQwMTY0NmNkNzJiZTBiYWJjYzIyN2I1YTUxMDNiNzdjZjIwZGE3Y2RiN2UzMDRmZGVmMTliMjk3NWI2M2E3ZSIsInBhcmFtZXRlcnMiOnt9LCJzY29wZSI6WyJleGVjdXRlIl0sImFwcHJvdmVyIjoidXNlcjpyZWhlYXJzYWwtYXBwcm92ZXIiLCJpYXQiOjE3OTYwMjQ5MDIsImV4cCI6MTc5NjAyODUwMn0.XGdImxQgnWtirG-XAKXdAKtGkrpehMlLQVcKWVO6V5s"
+            "signature": "HS256:eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJncmFudF9pZCI6ImdyYW50X3JlaGVhcnNhbF81NDE0YmEiLCJzdWJqZWN0IjoidXNlcjpyZWhlYXJzYWwiLCJpbnN0cnVtZW50X2lkIjoiXHU5MDFhXHU3NTI4LVx1NmYxNFx1NzkzYVx1NzNhZlx1NTg4My1XaW5kb3dzXHU4YmExXHU3Yjk3XHU1NjY4LTAxIiwid29ya2Zsb3dfcmV2aXNpb24iOiJzaGEyNTY6ZTQwMTY0NmNkNzJiZTBiYWJjYzIyN2I1YTUxMDNiNzdjZjIwZGE3Y2RiN2UzMDRmZGVmMTliMjk3NWI2M2E3ZSIsInBhcmFtZXRlcnMiOnt9LCJzY29wZSI6WyJleGVjdXRlIl0sImFwcHJvdmVyIjoidXNlcjpyZWhlYXJzYWwtYXBwcm92ZXIiLCJpYXQiOjE3OTYwOTQ1OTYsImV4cCI6MTc5NjA5ODE5Nn0.nnY2auK4vmCEiQDQeThVBYGDKqzvKvKqiBCuRwNg05c"
           },
           "workflow": {
             "metadata": {
@@ -3564,11 +3564,11 @@
           "ok": true,
           "data": {
             "schema_version": 1,
-            "run_id": "run_56d17c537113",
+            "run_id": "run_22ddb86167e6",
             "instrument_id": "通用-演示环境-Windows计算器-01",
             "workflow_id": "wf_calculator_12_plus_34",
             "mode": "live",
-            "grant_id": "grant_rehearsal_e38fad",
+            "grant_id": "grant_rehearsal_5414ba",
             "subject": "user:rehearsal",
             "approver": "user:rehearsal-approver",
             "experiment_id": null,
@@ -3589,11 +3589,11 @@
                 "unresolvable": []
               }
             },
-            "prepared_at": "2026-11-30T07:48:22.178501+00:00",
-            "expires_at": "2026-11-30T08:48:22.176781+00:00"
+            "prepared_at": "2026-12-01T03:09:56.584479+00:00",
+            "expires_at": "2026-12-01T04:09:56.582470+00:00"
           },
           "error": null,
-          "trace_id": "mcp_9a4ebc6d4ece"
+          "trace_id": "mcp_11add93d55e5"
         },
         "isError": false
       },
@@ -3606,7 +3606,7 @@
       "request": {
         "tool": "cancel_run",
         "arguments": {
-          "run_id": "run_56d17c537113"
+          "run_id": "run_22ddb86167e6"
         }
       },
       "response": {
@@ -3614,13 +3614,13 @@
           "ok": true,
           "data": {
             "schema_version": 1,
-            "run_id": "run_56d17c537113",
+            "run_id": "run_22ddb86167e6",
             "session_id": null,
             "cancel_requested": true,
             "note": "run was prepared but never executed; preparation discarded"
           },
           "error": null,
-          "trace_id": "mcp_eca9beb5b952"
+          "trace_id": "mcp_980ae30a9cdc"
         },
         "isError": false
       },
