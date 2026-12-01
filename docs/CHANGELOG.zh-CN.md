@@ -1,5 +1,30 @@
 # SmartAccess 功能更新日志
 
+## 2026-12-01 v1.5.0 Linux/X11 站端适配 · AI Agent 通用措辞 · 飞书测试案例
+
+### Linux/X11 站端适配（增强）
+
+- 新增 `runtime/adapters/desktop_automation_base.py`：锚点坐标 → 屏幕坐标、动作分发、截图语义的平台无关骨架；`Win32AutomationProvider` 只保留 ctypes 钩子（纯代码搬移，行为不变）。
+- 新增 `x11_window_scanner.py`：python-xlib 枚举 `_NET_CLIENT_LIST`（过滤隐藏 / 空标题 / 非普通窗口 / 小窗），`_NET_ACTIVE_WINDOW` 激活并等待成为活动窗口（source=1 被忽略时 source=2 重试），Pillow 抓取客户区；`capture_metadata / capture_error_reason` 与 Win32 同口径。
+- 新增 `x11_automation.py`：click / type / hotkey / press_enter 经 xdotool；xdotool 未安装时 `run_action` 明确返回不可用，扫描 / 截图不受影响。
+- `_build_automation`：`SMARTACCESS_AUTOMATION_PROVIDER=real` 按平台分派（Windows → Win32，Linux + DISPLAY → X11），显式 `win32` / `x11` 可覆盖，缺依赖回退 Stub 并记录原因；设置页下拉补充 x11 / win32。
+- 门面新增 `capture_metadata() / capture_error_reason()` 委托当前 provider，校准页不再直接读取 Win32 扫描器模块；`CaptureErrorReason.NOT_WINDOWS` 文案平台中立。依赖新增 `pillow`、`python-xlib`（真实输入另需系统包 `xdotool`）。
+- 边界：仅 X11（含 XWayland）；UIA 控件树在 Linux 降级；Electron 应用托盘隐藏后需先从托盘恢复再扫描；live 真实输入仍受运行模式与人工确认栅栏约束，空跑不触碰输入。
+
+### 通用化
+
+- 设置页「AI 接管」、顶栏状态点、MCP 状态原因、`cancel_run` 原因、`submit_proposal` 工具描述改用「AI Agent」措辞（ScienceDiscovery 作为参考实现出现）；`mcp_rehearsal.json` 重录以保持 fixture 与在线工具面一致。
+- AI provider 增加接口形态别名：`responses`（= `codex`，OpenAI Responses API，含 `input_image`）、`chat-vision`（= `qwen`，Chat Completions + `image_url`）；旧名保留，设置页下拉与 `.envexample` 同步（示例：智谱 glm-5.4 走 `https://open.bigmodel.cn/api/v1` 的 Responses 接口）。
+
+### 飞书（Linux/X11）测试案例
+
+- `docs/contracts/examples/feishu_lark/`：基于真实 1850×1053 截图的 8 个锚点（搜索框、左侧导航、页面标题、会话列表、消息输入框、搜索结果区）、`wf_feishu_search_rsi` 工作流、`instrument_capability.yaml`（7 个动作，R0 / R1，Electron 托盘空白截图约束）。
+- 新增离线评测 Case `08-feishu-lark-search`（脚本化 OCR 离线真跑编排器）与通用判据 `final_step_expected_text_observed`（期望文本来自 `inputs.expected_final_text`，并要求 trace 真实观测）；evals 用例数改为按目录推导。
+
+### 文档
+
+- README 平台说明、`software-design.md` 技术选型与待确认项、`ai-native-station-overview` 架构图、产品 PRD 不变项、开发 PRD「M-UI 后续：Linux/X11 站端适配」、路线图 M-UI、`mcp-server.zh-CN.md` 接入方通用说明、memory VER10。
+
 ## 2026-12-01 v1.5.0 M-UI 站端智能可见化：AI 接管 · 仪器认知 · 运行可信度 · 可度量 · 数据资产
 
 把 M0–M2 已有的站端智能能力落到桌面界面，让用户能看见、操作、验证和追溯。**不新增导航页、不新增标签页**，沿用现有卡片 / `PageHint` / `Secondary` / `TableToolbarButton` 设计语言；界面里没有任何 RSI 智能（策略搜索、候选生成、根因推理仍只在 ScienceDiscovery）。

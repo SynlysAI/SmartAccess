@@ -27,7 +27,7 @@ SmartAccess 是一个面向科学仪器上位机软件的非侵入式实验接�
 - 非侵入式接入：尽量不改动现有上位机软件和实验流程。
 - AI 辅助配置：通过单 prompt 对话生成标准工作流，结合已保存锚点和运行时知识库。
 - OCR 观测闭环：截图、裁剪、OCR 读取、文本匹配补齐接口缺口。
-- 真实 UI 自动化：Win32 SendInput/SetCursorPos 驱动点击、输入、快捷键等动作原语。
+- 真实 UI 自动化：Windows 走 Win32 SendInput/SetCursorPos；Linux/X11 走 python-xlib 窗口扫描 + Pillow 截图 + xdotool 输入（同一套锚点坐标语义）。
 - 数据统一回传：运行结果从 `run_trace.jsonl` 的步骤级事实提取并上传到 SpecLabOS。
 - 可追溯和可扩展：以模板、契约和评测用例支撑后续仪器扩展。
 
@@ -94,7 +94,7 @@ SmartAccess 采用“AI 认知 + 工程落地”的双层结构化架构，不�
 │   │   ├── viewmodels/      # UI 状态与数据绑定
 │   │   └── widgets/         # 可复用组件（截图画布/步骤表/日志视图等）
 │   ├── runtime/
-│   │   ├── adapters/        # Win32自动化/OCR/DeepSeek/SpecLabOS
+│   │   ├── adapters/        # Win32·X11自动化/OCR/AI生成器/SpecLabOS
 │   │   ├── application/     # 服务层（锚点/工作流/模板平台/运行/AI知识库）
 │   │   └── orchestration/   # 编排器/执行器/观测器/恢复引擎
 │   ├── station/             # 站端能力层：能力描述/grant 验签/MCP Server/工具面/证据包/运行锁
@@ -116,7 +116,7 @@ SmartAccess 采用“AI 认知 + 工程落地”的双层结构化架构，不�
 
 - `bootstrap/`：依赖注入、提供者装配与桌面启动入口。
 - `desktop/`：PyQt6 工作台，主导航为 `锚点`、`工作流`、`模板/平台`、`执行` 四个一级页面。
-- `runtime/adapters/`：Win32 真实自动化、本地 OCR、DeepSeek AI 生成器、SpecLabOS HTTP 客户端及对应 stub。
+- `runtime/adapters/`：`DesktopAutomationBase` 平台无关坐标/分发骨架 + Win32 / X11 真实自动化、本地 OCR、AI 生成器、SpecLabOS HTTP 客户端及对应 stub。
 - `runtime/application/`：AnchorService、WorkflowService、TemplateService、PlatformSyncService、RunService、AIRuntimeStore 等服务层。
 - `runtime/orchestration/`：Orchestrator 编排器、Executor 执行器、Observer 观测器、RecoveryEngine 恢复引擎。
 - `shared/`：应用配置、Pydantic 契约模型（anchors / workflow / run_trace）、事件总线。
@@ -345,7 +345,7 @@ SmartAccess 已内嵌兼容 SmartDataHub 的设备端采集器，可在左侧底
 - ✅ 简化 `workflow.yaml`：线性步骤 + anchor_id + action + expected_text/match_mode + type 输入模式
 - ✅ `type` 步骤支持自由输入和运行内递增输入
 - ✅ OCR-only 观测链路：截图、裁剪、OCR 读取、文本匹配
-- ✅ 真实 Win32 UI 自动化（click/type/hotkey/press_enter；双击用两个连续 click 步骤表达）
+- ✅ 真实 UI 自动化（click/type/hotkey/press_enter；双击用两个连续 click 步骤表达）：Windows Win32；Linux/X11 需 `python-xlib`、`pillow`、`xdotool`，`SMARTACCESS_AUTOMATION_PROVIDER=real` 按平台分派
 - ✅ `run_trace.jsonl` 自动记录每步 OCR 事实、截图路径、等待策略、真实输入值和错误详情
 - ✅ 运行日志 START/END 边界标识设备、作者、工作流和 session
 - ✅ 本地运行结束提醒：失败弹置顶告警、完成发托盘通知，云端远程任务不提醒
@@ -416,7 +416,7 @@ smartaccess-data reparse --all --verify      # 全量重建并逐条比对（CI 
 
 ## 当前默认假设
 
-- MVP 以 `Windows` 上位机场景为主，`Linux` 支持进入 V1。
+- MVP 以 `Windows` 上位机场景为主；`Linux/X11` 自 v1.5.0 起支持窗口扫描、截图与 xdotool 输入（Wayland 原生会话不支持，Electron 应用托盘隐藏后需先从托盘恢复）。
 - v2 只支持线性顺序工作流，复杂流程控制进入后续版本评估。
 - 平台需要结果时从 run trace 中读取每步 OCR 事实。
 - 工作流 AI 界面只有一个 prompt 输入；锚点集选择属于工作流上下文，不作为 prompt token/reference 暴露给用户。

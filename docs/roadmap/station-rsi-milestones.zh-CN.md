@@ -113,8 +113,12 @@ M0 契约薄切片（1 周）
 - ✅ UI-3 运行可信度：「空跑」+ 会话审计「运行上下文」「失败归因」+「导出证据包」
 - ✅ UI-4 可度量 / 数据资产：运行概览「离线评测」卡（运行全部 / 采集基线 5 次 / 已有基线）+ 数据资产页「复算校验」（只读）
 - ✅ UI-5 文档：产品 PRD §4 / §6.1 / §6.3 / §6.4 / §6.7、开发 PRD「M-UI」节与附录、MCP 文档、interfaces、本路线图、CHANGELOG、memory
+- ✅ M-UI 后续 Linux/X11 站端适配：`DesktopAutomationBase` 抽基类，`X11AutomationProvider`（python-xlib + Pillow + xdotool），`real` 按平台分派；界面 / MCP 工具描述改为「AI Agent」通用措辞，AI provider 别名 `responses` / `chat-vision`
+- ✅ 飞书（Linux/X11）测试案例：`docs/contracts/examples/feishu_lark/` + eval Case 08 + 通用判据 `final_step_expected_text_observed`
 
 退出：桌面端可启停 MCP 并看到真实状态与调用记录；能力访谈从扫描到激活全程在 UI 完成；空跑零真实输入且归因详情可追溯；离线评测结果来自真实 Runner；复算校验只读。✅
+
+后续：AT-SPI 控件树、Wayland 方案、xdotool 真机 live 输入回归、Windows 侧代码搬移回归； Proposal `source_system` 扩展为通用 agent_id（M3）。
 
 ### M4 编排（SD 主导，门控）
 

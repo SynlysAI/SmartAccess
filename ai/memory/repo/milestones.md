@@ -98,6 +98,16 @@
 - 测试：`tests/station/test_mcp_call_log.py`、`tests/integration/test_facade_mcp.py`、`tests/integration/test_failure_attribution.py`、`tests/desktop/{test_settings_mcp,test_capability_dialogs,test_monitoring_page,test_dashboard_eval,test_data_page}.py`。
 - 待办：M1-10 / M2-7 与 SD 联调；真机基线；M3-3 起 Edge Evaluation；UIA 读取真机验证；`validated_runs` 运行器累加（当前如实显示人工确认）。
 
+### VER10：Linux/X11 站端适配 + 通用化 + 飞书测试案例（2026-12-01）
+
+- 动机：Win32 窗口扫描在 Linux 开发机上不可用，校准 / 访谈 / 空跑链路无法真跑；用户要求做成 Linux 兼容的正式增强，并用飞书做能测到 edge-rsi 新功能的案例。
+- 结构：抽 `DesktopAutomationBase`（锚点坐标 → 屏幕坐标、动作分发、截图语义），`Win32AutomationProvider` 只剩 ctypes 钩子（纯搬移）；新增 `X11WindowScanner`（python-xlib 枚举 / `_NET_ACTIVE_WINDOW` 激活并等待活动窗口 / Pillow 抓取）与 `X11AutomationProvider`（xdotool 输入，缺失时只禁输入不禁截图）。`real` 按平台分派；门面 `capture_metadata / capture_error_reason` 委托 provider，校准页不再 import Win32 模块。
+- 事实：本机 GNOME Shell on X11，`PIL.ImageGrab(xdisplay)` 可用；飞书托盘隐藏 = 未映射且不在 `_NET_CLIENT_LIST`，外部映射后可能不重绘（需应用自身 show）；激活必须等 `_NET_ACTIVE_WINDOW` 切换，仅 viewable 会抓到上层窗口。
+- 通用化：界面 5 处 + Agent 可见 3 处 "ScienceDiscovery" → 「AI Agent」；AI provider 别名 `responses` / `chat-vision`（glm-5.4 只开放 Responses 接口，`/api/v1/chat/completions` 403，`/responses` 含视觉可用）。Proposal `source_system` 契约 v1 不动。
+- 飞书案例：`docs/contracts/examples/feishu_lark/`（8 锚点 / 4 步工作流 / 7 动作能力）+ eval Case 08 + 通用判据 `final_step_expected_text_observed`；evals 用例数改为按目录推导。
+- 测试：606+ passed；可选 `SMARTACCESS_X11_TESTS=1` 真实 X11 集成测试已在本机通过。
+- 待办：AT-SPI 控件树、Wayland、xdotool live 真机回归、Windows 搬移回归、SD 接线联调。
+
 ### MVP 阶段
 
 - 打通 1 到 3 类 Windows 仪器接入。

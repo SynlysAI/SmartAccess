@@ -19,7 +19,9 @@
 - `runtime harness`: 运行时装配约束。
 - `eval harness`: 回归评测约束。
 - `instrument capability`: `instrument_capability.yaml`，描述一台仪器「能做什么」——动作（`kind` + `parameters`）、风险级、前置/后置、数据产物；与 `anchors.yaml` 同目录，`instrument_id` 等于 `profile_id`。
-- `Unified MCP`: ScienceDiscovery 调用 SmartAccess 站端能力的唯一通道（Streamable-HTTP，loopback:7010，静态 Bearer token）。SA 是唯一 Server，SD 是唯一 Client；没有坐标级工具。
+- `Unified MCP`: AI Agent 调用 SmartAccess 站端能力的唯一通道（Streamable-HTTP，loopback:7010，静态 Bearer token）。SA 是唯一 Server；任何 MCP 客户端 / Agent 均可接入，ScienceDiscovery 是 RSI Intelligence 侧的参考实现；没有坐标级工具。界面与工具描述统一说「AI Agent」，不写死产品名。
+- `automation provider`: `SMARTACCESS_AUTOMATION_PROVIDER`，`real` 按平台分派（Windows → `Win32AutomationProvider`，Linux + DISPLAY → `X11AutomationProvider`），也可显式 `win32` / `x11`；缺依赖回退 `stub`。平台子类共用 `DesktopAutomationBase` 的锚点坐标语义；X11 画布为窗口客户区，仅支持 X11（含 XWayland），真实输入需 `xdotool`。
+- `responses` / `chat-vision`: AI provider 的接口形态别名——`responses`（旧名 `codex`）走 OpenAI Responses API（`input_image`），`chat-vision`（旧名 `qwen`）走 Chat Completions（`image_url`）；其他值走纯文本 Chat Completions。
 - `execution_grant`: SpecLabOS 签发的短时执行凭据（`HS256:<jwt>`），SmartAccess 按「签名 → 有效期 → 设备 → revision → 参数 → 作用域」验签。
 - `prepare_run` / `execute_approved_workflow`: 两段式受控执行——先验签校验拿 `run_id`（不碰仪器），再复核后真跑拿 `session_id`。
 - `run context`: `RunContext{mode, experiment_id, grant_id, revisions}`，随会话写入每条 trace；`shadow_dry_run` 不产生真实输入。

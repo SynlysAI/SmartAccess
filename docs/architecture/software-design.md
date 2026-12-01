@@ -175,6 +175,7 @@ Recovery 只决定“怎么恢复”，不修改模板真相源。恢复动作�
 | 本地元数据 | `SQLite` | 单机稳定、易备份、事务语义清晰 |
 | 文件产物 | 本地文件系统分层目录 | 适合截图、JSONL、YAML、副本缓存 |
 | Windows GUI 自动化 | `pywinauto` + `pyautogui` + `mss` | 兼顾 UIA 能力、坐标操作和截图能力 |
+| Linux/X11 GUI 自动化 | `python-xlib`（窗口枚举 / 激活）+ `Pillow`（截图）+ `xdotool`（输入） | 与 Win32 共用 `DesktopAutomationBase` 坐标语义；仅 X11，Wayland 原生不支持 |
 | OCR | 默认本地 OCR provider，建议优先评估 `PaddleOCR` | 支持离线部署，便于中英混合场景 |
 | 日志 | 标准 `logging` + JSON formatter | 兼容 Python 生态和运行轨迹落盘 |
 | 密钥管理 | OS keyring/凭据管理器，开发态可降级 `.env` | 避免把明文令牌写入契约文件 |
@@ -481,4 +482,4 @@ tests/
 - Windows GUI 自动化底层库在目标仪器上的兼容性。
 - OCR 最低置信度阈值及关键读数的人工确认策略。
 - FastAPI Edge API 的暴露方式，是仅内网还是需要跨机访问。
-- Linux V1 阶段的自动化 provider 选型。
+- Linux Wayland 原生会话的自动化 provider 选型（X11 已落地，Wayland 无法枚举 / 截取其他应用窗口）。

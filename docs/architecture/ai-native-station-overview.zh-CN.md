@@ -77,7 +77,7 @@ ScienceDiscovery 与 SmartAccess **同机双开**在仪器工位机上，SpecLab
 │  │                                      │    │ Trace & Evidence Bundle      │  │
 │  └────────────────────────────────────┘    │ Grant Verifier               │  │
 │                                            └──────────────┬───────────────┘  │
-│                                                           │ Win32/UIA/SDK/OCR │
+│                                                           │ Win32·X11/UIA/SDK │
 │                                                    ┌──────▼────────┐        │
 │                                                    │ 仪器上位机软件  │        │
 │                                                    └───────────────┘        │

@@ -14,6 +14,7 @@ from PyQt6.QtWidgets import QApplication  # noqa: E402
 from smartaccess.bootstrap import build_runtime_facade  # noqa: E402
 from smartaccess.desktop.pages.dashboard_page import DashboardPage  # noqa: E402
 from smartaccess.desktop.shell.theme import SUCCESS  # noqa: E402
+from smartaccess.eval.runner import iter_case_paths  # noqa: E402
 from smartaccess.shared.config.settings import AppSettings  # noqa: E402
 
 _APP: QApplication | None = None
@@ -30,8 +31,9 @@ def test_dashboard_shows_offline_eval_card_without_baseline(tmp_path: Path) -> N
     facade = build_runtime_facade(AppSettings(workspace_dir=tmp_path, ocr_mode="stub"))
     page = DashboardPage(facade)
 
-    assert page._vm.case_count() == 7
-    assert page._eval_title.text() == "离线评测 · 7 个场景"
+    case_count = len(list(iter_case_paths()))
+    assert page._vm.case_count() == case_count
+    assert page._eval_title.text() == f"离线评测 · {case_count} 个场景"
     assert page._eval_summary.text() == "最近一次：尚未运行"
     assert page._baseline_summary.text() == "尚无离线评测基线"
     assert page._eval_details_btn.isEnabled() is False
@@ -43,7 +45,7 @@ def test_run_all_reflects_real_runner_results(tmp_path: Path) -> None:
     facade = build_runtime_facade(AppSettings(workspace_dir=tmp_path, ocr_mode="stub"))
     page = DashboardPage(facade)
 
-    results = page._vm.run_eval_all()  # 真实 Runner，7 个 case 各一次
+    results = page._vm.run_eval_all()  # 真实 Runner，每个 case 各一次
     page._on_eval_done(results)
 
     passed = sum(1 for item in results if item.passed)

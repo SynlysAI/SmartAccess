@@ -393,6 +393,19 @@ src/smartaccess/
 
 **测试**：`tests/station/test_mcp_call_log.py`、`tests/integration/test_facade_mcp.py`、`tests/integration/test_failure_attribution.py`、`tests/desktop/test_settings_mcp.py`、`tests/desktop/test_capability_dialogs.py`、`tests/desktop/test_monitoring_page.py`、`tests/desktop/test_dashboard_eval.py`、`tests/desktop/test_data_page.py`。
 
+### M-UI 后续：Linux/X11 站端适配（✅ v1.5.0）
+
+目的：让校准页「扫描 / 截图」、能力访谈向导、空跑与证据链在 Linux 开发机上真跑，并把飞书作为第一个非仪器靶应用纳入离线评测。
+
+- 结构：`runtime/adapters/desktop_automation_base.py` 承载平台无关的锚点坐标 → 屏幕坐标、动作分发与截图语义；`Win32AutomationProvider` 只剩 ctypes 钩子（纯代码搬移，`test_win32_automation` 原样通过）。
+- X11：`x11_window_scanner.py`（python-xlib 枚举 `_NET_CLIENT_LIST`、过滤隐藏 / 空标题 / 非普通窗口、`_NET_ACTIVE_WINDOW` 激活并等待活动窗口、Pillow 抓取客户区）与 `x11_automation.py`（xdotool 点击 / 输入 / 热键；xdotool 缺失时 `run_action` 返回不可用但扫描 / 截图不受影响）。画布口径为 client 区域，与 Win32 的窗口矩形口径不同但平台内自洽。
+- 分派：`_build_automation` 中 `real` → Windows / Win32、Linux + DISPLAY / X11，显式 `win32` / `x11` 可覆盖，缺依赖回退 Stub 并记录原因；门面新增 `capture_metadata / capture_error_reason` 委托当前 provider，校准页不再直接 import Win32 扫描器模块。
+- 通用化：界面与 MCP 工具描述改为「AI Agent」措辞（ScienceDiscovery 作为参考实现出现）；AI provider 增加接口形态别名 `responses` / `chat-vision`（旧名 `codex` / `qwen` 保留）。Proposal 契约 `source_system` 仍为 `science_discovery`（M3 契约 v1），扩展为通用 agent_id 列入 M3 待办。
+- 飞书测试案例：`docs/contracts/examples/feishu_lark/`（anchors / workflow / instrument_capability，基于真实 1850×1053 截图）+ `ai/harness/evals/cases/08-feishu-lark-search.yaml`；通用判据 `final_step_expected_text_observed` 读取 `inputs.expected_final_text`。
+- 边界：仅 X11（含 XWayland），Wayland 原生会话无法枚举 / 截取其他应用窗口；UIA 控件树在 Linux 降级（AT-SPI 未做）；Electron 应用（如飞书）托盘隐藏后由外部映射可能不重绘，需先从托盘恢复；live 模式真实输入受 `RunContext.mode == live` 与人工确认栅栏约束，空跑不触碰输入。
+- 测试：`tests/runtime/test_desktop_automation_base.py`、`test_x11_window_scanner.py`（假 Display）、`test_x11_automation.py`（注入 runner）、`test_automation_dispatch.py`、`test_ai_generator_aliases.py`、`tests/desktop/test_agent_wording.py`、`tests/eval`（Case 08）；可选真实 X11 集成测试 `SMARTACCESS_X11_TESTS=1 pytest tests/runtime/test_x11_integration.py`。
+- 待办：AT-SPI 控件树读取；Wayland 方案；xdotool 真机 live 输入回归（CJK 输入、焦点管理）；Windows 侧回归验证（本次只做了代码搬移）。
+
 ---
 
 ## 8. 附录 A：契约字段全表

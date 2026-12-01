@@ -7,6 +7,10 @@
 本文是 ScienceDiscovery（下称 SD）接入 SmartAccess 站端能力的**唯一**接口说明。
 读完应能配好连接、发对请求、读懂每个错误码。
 
+> 接入方不限于 ScienceDiscovery：任何 MCP 客户端 / AI Agent 都可按本文接入，SmartAccess 不区分调用方产品。
+> ScienceDiscovery 是 RSI Intelligence 侧的参考实现；`submit_proposal` 的 `source_system` 当前按契约 v1 只接受 `science_discovery`，
+> 扩展为通用 agent_id 列入 M3 待办。界面与工具描述统一使用「AI Agent」措辞。
+
 ## 1. 定位与边界
 
 | 问题 | 答案 |
@@ -18,7 +22,7 @@
 | 鉴权 | 静态 Bearer token，首次启动生成到 `<workspace>/station/mcp_token`（0600）。 |
 | 能做什么 | 发现设备、读能力、看状态/截图/锚点、校验与准备工作流、**受控执行**、取 trace/证据、提交 Improvement Proposal（RSI 提案）并同步拿到校验结果。 |
 | 不能做什么 | **没有任何坐标级工具**（无 click/type/press）。能执行的最小单位是一个通过校验、持有有效 grant 的工作流。 |
-| 谁生成提案 | **ScienceDiscovery**。SmartAccess 只校验、评测、审批、灰度、回滚；站端没有任何候选生成 / 策略搜索逻辑。 |
+| 谁生成提案 | **RSI Intelligence 侧的 AI Agent**（参考实现：ScienceDiscovery）。SmartAccess 只校验、评测、审批、灰度、回滚；站端没有任何候选生成 / 策略搜索逻辑。 |
 | 反向通道 | SA → SD（进化请求、运行完成通知）**不走 MCP**，用 SD 的 REST/webhook。 |
 
 ## 2. 启动与配置

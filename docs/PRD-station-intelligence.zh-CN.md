@@ -27,7 +27,7 @@ SmartAccess 是科研人员与真实仪器之间唯一的界面。ScienceDiscove
 
 - 保留：锚点、工作流、执行、模板/平台、数据采集的全部既有能力与既有用户资产。
 - 升级：锚点 → 语义化设备能力；数据采集 → 数据智能；新增 → 提案校验、Edge Evaluation 与发布生命周期。
-- 不变：Windows 优先、非侵入式、OCR 观测闭环、`run_trace.jsonl` 事实源。
+- 不变：Windows 优先、非侵入式、OCR 观测闭环、`run_trace.jsonl` 事实源。Linux/X11 站端自 v1.5.0 起支持同一套扫描 / 截图 / 输入语义（Wayland 原生不支持）。
 
 ## 2. 用户与场景
 
