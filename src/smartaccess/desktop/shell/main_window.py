@@ -473,7 +473,7 @@ class MainWindow(QMainWindow):
 
         layout.addStretch(1)
         self._mcp_pill = StatusPill("AI 接管 · 已停止")
-        self._mcp_pill.setToolTip("Unified MCP：ScienceDiscovery 接入本站的入口。点击前往系统设置。")
+        self._mcp_pill.setToolTip("Unified MCP：AI Agent 接入本站的入口。点击前往系统设置。")
         self._mcp_pill.clicked.connect(self._open_settings_page)
         layout.addWidget(self._mcp_pill)
         user_text = self._user_text()
@@ -510,7 +510,7 @@ class MainWindow(QMainWindow):
             f"AI 接管 · {label}", "neutral" if status.state == "stopped" else status.state
         )
         lines = [
-            "Unified MCP（ScienceDiscovery → SmartAccess）",
+            "Unified MCP（AI Agent → SmartAccess）",
             f"状态：{label}",
             f"地址：{status.url or '-'}",
         ]

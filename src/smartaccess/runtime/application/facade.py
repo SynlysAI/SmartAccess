@@ -1102,7 +1102,7 @@ class RuntimeFacade:
             state="running",
             port=handle.port,
             url=handle.url,
-            reason="ScienceDiscovery 可通过该地址接入",
+            reason="AI Agent 可通过该地址接入",
         )
 
     def start_mcp_server(self) -> McpStatus:

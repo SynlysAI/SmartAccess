@@ -387,7 +387,7 @@ def register_tools(
         )
 
     def submit_proposal(proposal: dict[str, Any]) -> ToolResponse:
-        """Validate a ScienceDiscovery Improvement Proposal (declared mutation + traceable evidence) and persist it as candidate or rejected with 12 checks. Nothing is applied to any artifact."""
+        """Validate an AI Agent Improvement Proposal (declared mutation + traceable evidence) and persist it as candidate or rejected with 12 checks. Nothing is applied to any artifact."""
 
         return _env(
             "submit_proposal", lambda: toolset.submit_proposal(proposal)

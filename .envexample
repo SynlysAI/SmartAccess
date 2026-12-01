@@ -24,7 +24,12 @@ SMARTACCESS_PROCESS_EXECUTOR_PROVIDER=stub
 SMARTACCESS_AI_USER_AGENT=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36
 
 # 文字 LLM —— 用于 AI 生成工作流（不需要图片识别）
-# provider=template 时禁用；可选值：deepseek、codex 或其他 OpenAI 兼容供应商
+# provider=template 时禁用。provider 名是「接口形态」别名：
+#   deepseek / 其他        → OpenAI 兼容 Chat Completions（纯文本）
+#   responses（旧名 codex） → OpenAI Responses API（支持 input_image）
+#   chat-vision（旧名 qwen） → Chat Completions + image_url（多模态）
+# 例：智谱 GLM Coding Plan 的 glm-5.4 只开放 Responses 接口 →
+#   SMARTACCESS_AI_TEXT_BASE_URL=https://open.bigmodel.cn/api/v1  SMARTACCESS_AI_TEXT_MODEL=glm-5.4
 SMARTACCESS_AI_TEXT_PROVIDER=deepseek
 SMARTACCESS_AI_TEXT_BASE_URL=http://10.26.15.53:18080/v1
 SMARTACCESS_AI_TEXT_MODEL=deepseek-v4.1-flash
@@ -32,7 +37,7 @@ SMARTACCESS_AI_TEXT_API_KEY=
 SMARTACCESS_AI_TEXT_TIMEOUT_SECONDS=30
 
 # 多模态 —— 用于 AI 辅助接入（需要识别截图）
-# provider=template 时禁用；目前仅 codex 走 Responses 接口支持图片，qwen 走 chat 接口
+# provider=template 时禁用；responses 走 Responses 接口支持图片，chat-vision 走 chat 接口
 SMARTACCESS_AI_VISION_PROVIDER=qwen
 SMARTACCESS_AI_VISION_BASE_URL=http://10.26.15.53:18080/v1
 SMARTACCESS_AI_VISION_MODEL=qwen3.8

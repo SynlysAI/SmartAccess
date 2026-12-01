@@ -703,7 +703,7 @@ class StationToolset:
                 "note": "run was prepared but never executed; preparation discarded",
             }
         requested = self._facade.request_run_stop(
-            prepared.session_id, reason="cancelled by ScienceDiscovery via MCP"
+            prepared.session_id, reason="cancelled by agent via MCP"
         )
         return {
             "schema_version": SCHEMA_VERSION,
@@ -1191,7 +1191,7 @@ class StationToolset:
         }
 
     def submit_proposal(self, proposal: Mapping[str, Any]) -> dict[str, Any]:
-        """校验 ScienceDiscovery 提交的 Improvement Proposal 并落盘；不改变任何产物。
+        """校验 AI Agent（RSI Intelligence 侧，如 ScienceDiscovery）提交的 Improvement Proposal 并落盘；不改变任何产物。
 
         形状 / 枚举错误 → ``INVALID_ARGUMENT``（不落盘）；语义拒绝是 ``ok: true`` 的业务结果
         （``status: rejected`` + ``issues[]``）；同 id 不同内容 → ``CONFLICT``；存储不可写 → ``UNAVAILABLE``。

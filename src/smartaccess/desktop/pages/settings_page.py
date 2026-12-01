@@ -112,7 +112,7 @@ class SystemSettingsPage(QWidget):
 
         panel, layout = self._section("AI 接管（Unified MCP）")
         form = QFormLayout()
-        self._mcp_enabled = QCheckBox("允许 ScienceDiscovery 通过本机 MCP 接入本站")
+        self._mcp_enabled = QCheckBox("允许 AI Agent（如 ScienceDiscovery）通过本机 MCP 接入本站")
         self._mcp_host = QLineEdit()
         self._mcp_host.setPlaceholderText("127.0.0.1")
         self._mcp_port = self._port_spin()
@@ -141,7 +141,7 @@ class SystemSettingsPage(QWidget):
         layout.addLayout(form)
 
         token_hint = QLabel(
-            "只允许 loopback 地址；token 不在界面明文展示，ScienceDiscovery 配置时从文件读取。"
+            "只允许 loopback 地址；token 不在界面明文展示，Agent 侧配置时从文件读取。"
         )
         token_hint.setObjectName("PageHint")
         token_hint.setWordWrap(True)
@@ -241,7 +241,7 @@ class SystemSettingsPage(QWidget):
                 self,
                 "Token 已轮换",
                 "新 token 已写入工作区 station/mcp_token（0600）。\n"
-                "ScienceDiscovery 侧需要重新读取该文件。",
+                "已接入的 Agent 需要重新读取该文件。",
             )
 
     def _refresh_mcp_state(self) -> None:
@@ -390,7 +390,7 @@ class SystemSettingsPage(QWidget):
         layout.addWidget(text_title)
         text_form = QFormLayout()
         self._ai_text_provider = self._combo(
-            ["template", "deepseek", "codex", "qwen"],
+            ["template", "deepseek", "responses", "chat-vision", "codex", "qwen"],
         )
         self._ai_text_base_url = QLineEdit()
         self._ai_text_model = QLineEdit()
@@ -408,7 +408,7 @@ class SystemSettingsPage(QWidget):
         layout.addWidget(vision_title)
         vision_form = QFormLayout()
         self._ai_vision_provider = self._combo(
-            ["template", "codex", "qwen", "deepseek"],
+            ["template", "responses", "chat-vision", "codex", "qwen", "deepseek"],
         )
         self._ai_vision_base_url = QLineEdit()
         self._ai_vision_model = QLineEdit()

@@ -34,6 +34,10 @@ CODEX_USER_AGENT = (
     "(Windows 10.0.26200; x86_64) unknown (VS Code; 26.602.71036)"
 )
 CODEX_WORKFLOW_DRAFT_MIN_TIMEOUT_SECONDS = 120.0
+# provider 名是「接口形态」别名而不是厂商：codex / qwen 为历史名，responses / chat-vision 为通用名。
+# responses → OpenAI Responses API（input_image）；chat-vision → Chat Completions（image_url）。
+RESPONSES_PROVIDERS = frozenset({"codex", "responses"})
+CHAT_VISION_PROVIDERS = frozenset({"qwen", "chat-vision"})
 IMAGE_DRAFT_MIN_TIMEOUT_SECONDS = 120.0
 
 
@@ -78,7 +82,7 @@ class SmartAccessAiGenerator:
         self._timeout = timeout_seconds
         self._user_agent = (
             CODEX_USER_AGENT
-            if self._provider == "codex"
+            if self._provider in RESPONSES_PROVIDERS
             else (user_agent or DEFAULT_AI_USER_AGENT)
         )
         self._enable_thinking = enable_thinking
@@ -93,12 +97,12 @@ class SmartAccessAiGenerator:
     def supports_images(self) -> bool:
         """返回当前 provider 是否支持发送截图。"""
 
-        return self._provider == "codex" or self._provider == "qwen"
+        return self._provider in RESPONSES_PROVIDERS or self._provider in CHAT_VISION_PROVIDERS
 
     def generator_label(self) -> str:
         """返回生成器标签。"""
 
-        mode = "Responses" if self._provider == "codex" else "Chat"
+        mode = "Responses" if self._provider in RESPONSES_PROVIDERS else "Chat"
         vision = "vision" if self.supports_images else "text-only"
         return f"{self._provider} / {self._model} / {mode} / {vision}"
 
@@ -126,7 +130,7 @@ class SmartAccessAiGenerator:
         try:
             timeout_seconds = (
                 max(self._timeout, CODEX_WORKFLOW_DRAFT_MIN_TIMEOUT_SECONDS)
-                if self._provider == "codex"
+                if self._provider in RESPONSES_PROVIDERS
                 else self._timeout
             )
             content = self._send(payload, timeout_seconds=timeout_seconds)
@@ -245,7 +249,7 @@ class SmartAccessAiGenerator:
     ) -> str:
         """按 provider 发送请求并返回文本内容。"""
 
-        if self._provider == "codex":
+        if self._provider in RESPONSES_PROVIDERS:
             data = self._post("/responses", payload, timeout_seconds=timeout_seconds)
             return self._responses_content(data)
         data = self._post("/chat/completions", payload, timeout_seconds=timeout_seconds)
@@ -310,7 +314,7 @@ class SmartAccessAiGenerator:
             "Accept": "application/json",
             "User-Agent": self._user_agent,
         }
-        if self._provider != "codex":
+        if self._provider not in RESPONSES_PROVIDERS:
             origin = self._origin(self._base_url)
             if origin:
                 headers["Origin"] = origin
@@ -499,7 +503,7 @@ class SmartAccessAiGenerator:
     ) -> dict[str, Any]:
         """按接口类型构建请求体。"""
 
-        if self._provider == "codex":
+        if self._provider in RESPONSES_PROVIDERS:
             return {
                 "model": self._model,
                 "temperature": 0.2,
@@ -559,7 +563,7 @@ class SmartAccessAiGenerator:
         """
 
         screenshot = context.get("screenshot")
-        if self._provider != "qwen":
+        if self._provider not in CHAT_VISION_PROVIDERS:
             return user_text
         if not isinstance(screenshot, dict) or not screenshot.get("data"):
             return user_text
@@ -577,7 +581,7 @@ class SmartAccessAiGenerator:
     def _chat_generation_options(self) -> dict[str, Any]:
         """返回 Chat 视觉模型的固定生成参数。"""
 
-        if self._provider != "qwen":
+        if self._provider not in CHAT_VISION_PROVIDERS:
             return {}
         return {
             "chat_template_kwargs": {"enable_thinking": self._enable_thinking},
