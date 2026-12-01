@@ -36,13 +36,24 @@ from smartaccess.runtime.application.ports import WindowInfo
 from smartaccess.runtime.application.roi_resolver import resolve_anchor_roi
 from smartaccess.runtime.application.workflow_input_resolver import runtime_input_fields
 from smartaccess.runtime.domain.run_session import RunContext, RunSessionStatus
+from smartaccess.runtime.evolution import (
+    EvidenceVerifier,
+    ProposalConflict,
+    ProposalIntake,
+    ProposalStore,
+    ProposalUnavailable,
+    WorkspaceArtifactResolver,
+)
 from smartaccess.shared.contracts.anchors import AnchorsContract
-from smartaccess.shared.contracts.capability import CapabilityAction, InstrumentCapability
+from smartaccess.shared.contracts.capability import (
+    CapabilityAction,
+    InstrumentCapability,
+)
+from smartaccess.shared.contracts.evolution.proposal import ImprovementProposal
 from smartaccess.shared.contracts.grant import ExecutionGrant
-from smartaccess.shared.contracts.revision import is_revision
 from smartaccess.shared.contracts.run_trace import RunMode
-from smartaccess.shared.contracts.workflow import WorkflowContract
 from smartaccess.shared.contracts.validation import validate_workflow_against_anchors
+from smartaccess.shared.contracts.workflow import WorkflowContract
 from smartaccess.station.capability import (
     CapabilityStore,
     action_for_step,
@@ -136,6 +147,7 @@ class StationToolset:
         self._capabilities.load_all()
         self._lock = InstrumentRunLock(session_status=self._session_status)
         self._prepared: dict[str, PreparedRun] = {}
+        self._intake: ProposalIntake | None = None
         shared_data = getattr(facade, "data_intelligence", None)
         self._data: DataIntelligenceService = (
             shared_data if shared_data is not None else DataIntelligenceService(self._workspace)
@@ -1179,64 +1191,55 @@ class StationToolset:
         }
 
     def submit_proposal(self, proposal: Mapping[str, Any]) -> dict[str, Any]:
-        """接收 RSI 提案并放入审批队列；只入队，不生效。"""
+        """校验 ScienceDiscovery 提交的 Improvement Proposal 并落盘；不改变任何产物。
+
+        形状 / 枚举错误 → ``INVALID_ARGUMENT``（不落盘）；语义拒绝是 ``ok: true`` 的业务结果
+        （``status: rejected`` + ``issues[]``）；同 id 不同内容 → ``CONFLICT``；存储不可写 → ``UNAVAILABLE``。
+        """
 
         if not isinstance(proposal, Mapping):
             raise StationToolError("INVALID_ARGUMENT", "proposal must be an object")
-        proposal_id = str(proposal.get("proposal_id") or "")
-        if not _PROPOSAL_ID.match(proposal_id):
+        try:
+            parsed = ImprovementProposal.model_validate(dict(proposal))
+        except ValidationError as exc:
             raise StationToolError(
                 "INVALID_ARGUMENT",
-                "proposal_id must match [A-Za-z0-9][A-Za-z0-9_.-]{0,127}",
-                {"proposal_id": proposal_id},
-            )
-        artifact = str(proposal.get("artifact") or "")
-        if artifact not in PROPOSAL_ARTIFACTS:
-            raise StationToolError(
-                "INVALID_ARGUMENT",
-                f"artifact must be one of {list(PROPOSAL_ARTIFACTS)}",
-                {"artifact": artifact},
-            )
-        for key in ("base_revision", "target_revision"):
-            if not is_revision(proposal.get(key)):
-                raise StationToolError(
-                    "INVALID_ARGUMENT",
-                    f"{key} must be a sha256:<64 hex> content revision",
-                    {"field": key},
-                )
-        mutation = proposal.get("mutation")
-        if (
-            not isinstance(mutation, list)
-            or not mutation
-            or not all(isinstance(item, Mapping) and item.get("op") for item in mutation)
-        ):
-            raise StationToolError(
-                "INVALID_ARGUMENT",
-                "mutation must be a non-empty list of {op: ...} structured diffs",
-            )
-        target = self._workspace / "station" / "proposals" / f"{proposal_id}.json"
-        if target.exists():
+                "proposal does not satisfy the improvement_proposal contract",
+                {"errors": exc.errors(include_url=False)},
+            ) from exc
+        try:
+            result = self._proposal_intake().submit(parsed)
+        except ProposalConflict as exc:
             raise StationToolError(
                 "CONFLICT",
-                f"proposal '{proposal_id}' already exists",
-                {"proposal_id": proposal_id, "path": str(target)},
+                f"proposal '{parsed.proposal_id}' already exists with different content",
+                {
+                    "proposal_id": parsed.proposal_id,
+                    "existing_target_revision": exc.existing_target_revision,
+                },
+            ) from exc
+        except ProposalUnavailable as exc:
+            raise StationToolError(
+                "UNAVAILABLE",
+                f"proposal store is not writable: {exc}",
+                {"proposal_id": parsed.proposal_id},
+            ) from exc
+        return result.to_response()
+
+    def _proposal_intake(self) -> ProposalIntake:
+        """惰性构造 Proposal intake（与工具面共享工作区、能力描述与时钟）。"""
+
+        if self._intake is None:
+            self._intake = ProposalIntake(
+                store=ProposalStore(self._workspace),
+                resolver=WorkspaceArtifactResolver(
+                    self._facade,
+                    capability_lookup=self._capabilities.get,
+                ),
+                evidence=EvidenceVerifier(self._workspace),
+                clock=self._now,
             )
-        record = {
-            "schema_version": SCHEMA_VERSION,
-            **dict(proposal),
-            "status": "pending",
-            "submitted_at": self._now().isoformat(),
-        }
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(
-            json.dumps(record, ensure_ascii=False, indent=2, default=str), encoding="utf-8"
-        )
-        return {
-            "schema_version": SCHEMA_VERSION,
-            "proposal_id": proposal_id,
-            "status": "pending",
-            "path": str(target),
-        }
+        return self._intake
 
 
 def _typed_values(action: CapabilityAction, values: Mapping[str, Any]) -> dict[str, Any]:

@@ -3,10 +3,10 @@
 from .anchors import (
     AnchorDefinition,
     AnchorGrounding,
-    AnchorValidation,
     AnchorRegion,
-    AnchorView,
     AnchorsContract,
+    AnchorValidation,
+    AnchorView,
     ExceptionRule,
     NormalizedRegion,
     PixelRegion,
@@ -19,8 +19,8 @@ from .capability import (
     CAPABILITY_SCHEMA_VERSION,
     ActionEvidence,
     AnchorStateRef,
-    CapabilityLifecycle,
     CapabilityAction,
+    CapabilityLifecycle,
     Constraint,
     DataProduct,
     GroundingConfig,
@@ -47,6 +47,20 @@ from .edge_api import (
     TriggerGenerateRequest,
 )
 from .eval_case import EvalCaseContract, EvalScenario
+from .evolution import (
+    ARTIFACT_TYPES,
+    EVALUATION_DECISIONS,
+    EVOLUTION_STATUSES,
+    MUTATION_OPS_BY_ARTIFACT,
+    EvaluationDecision,
+    EvaluationRequirements,
+    EvaluationResult,
+    EvidenceRef,
+    EvolutionStatus,
+    ImprovementProposal,
+    MutationOp,
+    can_transition,
+)
 from .grant import GRANT_SIGNATURE_PREFIX, ExecutionGrant, ParameterRange
 from .io import (
     dump_jsonl_contracts,
@@ -73,8 +87,11 @@ from .run_trace import (
     TraceRevisions,
     WaitStrategyPayload,
 )
-from .validation import validate_workflow_against_anchors
-from .validation import require_valid_device_id, validate_device_id
+from .validation import (
+    require_valid_device_id,
+    validate_device_id,
+    validate_workflow_against_anchors,
+)
 from .workflow import (
     WorkflowContract,
     WorkflowIncrementRule,
@@ -108,6 +125,18 @@ __all__ = [
     "ErrorPayload",
     "EvalCaseContract",
     "EvalScenario",
+    "ARTIFACT_TYPES",
+    "EVALUATION_DECISIONS",
+    "EVOLUTION_STATUSES",
+    "EvaluationDecision",
+    "EvaluationResult",
+    "EvaluationRequirements",
+    "EvidenceRef",
+    "ImprovementProposal",
+    "MUTATION_OPS_BY_ARTIFACT",
+    "MutationOp",
+    "can_transition",
+    "EvolutionStatus",
     "ExceptionRule",
     "ExecutionGrant",
     "ExecuteRequest",

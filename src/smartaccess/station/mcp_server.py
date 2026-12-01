@@ -8,7 +8,7 @@
   ``<workspace>/station/mcp_token``（0600），ScienceDiscovery 配置时读取；
 - ``SMARTACCESS_MCP_ENABLED=false``（默认）时本模块一行都不执行，零开销。
 
-工具面没有坐标级操作；所有工具返回统一信封：
+工具面没有坐标级操作；14 个工具分 instrument / workflow / data / evidence / evolution 五组；所有工具返回统一信封：
 
 ```json
 {"ok": true,  "data": {...}, "trace_id": "mcp_..."}
@@ -387,9 +387,9 @@ def register_tools(
         )
 
     def submit_proposal(proposal: dict[str, Any]) -> ToolResponse:
-        """Queue an RSI proposal (structured mutation + evidence) for review. Enqueue only: nothing is applied."""
+        """Validate a ScienceDiscovery Improvement Proposal (declared mutation + traceable evidence) and persist it as candidate or rejected with 12 checks. Nothing is applied to any artifact."""
 
-        return _envelope(
+        return _env(
             "submit_proposal", lambda: toolset.submit_proposal(proposal)
         )
 
@@ -407,7 +407,7 @@ def register_tools(
         (parse_data_asset, write_safe, "data"),
         (get_run_trace, read_only, "evidence"),
         (get_evidence_bundle, read_only, "evidence"),
-        (submit_proposal, write_safe, "evidence"),
+        (submit_proposal, write_safe, "evolution"),
     ]
     names: list[str] = []
     for fn, tool_annotations, group in tools:
