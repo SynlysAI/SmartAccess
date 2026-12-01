@@ -1,0 +1,61 @@
+schema_version: 1
+instrument_id: 飞书-Linux-X11-01
+display_name: 飞书（Linux/X11 演示环境）
+lifecycle: active
+instrument:
+  vendor: 字节跳动
+  model: Feishu / Lark 桌面端
+  software: { name: bytedance-feishu, version: "7" }
+  window_signature_ref: anchors.yaml#window_signature
+grounding:
+  preferred: [ocr_normalized, uia]
+  available: [ocr_normalized]
+actions:
+  - id: open_search
+    kind: command
+    summary: 打开顶部搜索框
+    anchor_id: search_box
+    risk_class: R0
+  - id: search_query
+    kind: command
+    summary: 在搜索框输入关键词并回车
+    anchor_id: search_box
+    parameters:
+      - { name: query, type: string, required: true, description: 搜索关键词 }
+    risk_class: R0
+  - id: read_search_results
+    kind: query
+    summary: OCR 读取搜索结果区域
+    anchor_id: search_results
+    risk_class: R0
+    postconditions:
+      - { anchor_id: search_results, match_mode: not_empty }
+  - id: open_messages
+    kind: command
+    summary: 切换到「消息」页
+    anchor_id: nav_messages
+    risk_class: R0
+  - id: open_docs
+    kind: command
+    summary: 切换到「云文档」页
+    anchor_id: nav_docs
+    risk_class: R0
+  - id: read_conversation_list
+    kind: query
+    summary: OCR 读取会话列表
+    anchor_id: conversation_list
+    risk_class: R0
+  - id: draft_message
+    kind: command
+    summary: 在当前会话输入框填写消息（不发送）
+    anchor_id: message_input
+    parameters:
+      - { name: text, type: string, required: true, description: 消息文本 }
+    risk_class: R1
+data_products: []
+constraints:
+  - id: electron_tray_blank_capture
+    rule: 飞书为 Electron 应用，托盘隐藏后需由应用自身恢复窗口才会重绘；扫描 / 截图前先从托盘打开飞书，并确认截图非空白。
+    on_violation: block
+safety:
+  excluded_actions: []

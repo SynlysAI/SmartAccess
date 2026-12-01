@@ -1,0 +1,43 @@
+scenario:
+  id: feishu_lark_search
+  title: 飞书（Linux/X11）搜索 RSI 并以 OCR 证明结果
+inputs:
+  anchors: docs/contracts/examples/feishu_lark/anchors.yaml
+  workflow: docs/contracts/examples/feishu_lark/workflow.yaml
+  capability: docs/contracts/examples/feishu_lark/instrument_capability.yaml
+  # 末步 OCR 期望文本由 case 声明，判据 final_step_expected_text_observed 据此检查 trace
+  expected_final_text: "RSI"
+  # 脚本化 OCR：离线真跑工作流时按锚点返回文本，不依赖真机与 OCR 服务
+  ocr_script:
+    search_results: "搜索结果\nRSI 站端智能 测试群\nRSI 边缘进化 运行时\nRSI"
+  required_docs:
+    - anchors.yaml
+    - workflow.yaml
+    - instrument_capability.yaml
+expected_events:
+  - search_box_clicked
+  - query_typed
+  - query_submitted
+  - search_results_observed
+  - ocr_text_contains_rsi
+pass_criteria:
+  - anchors_contains_window_signature
+  - anchors_include_supported_actions
+  - regions_include_pixel_and_normalized_coordinates
+  - workflow_steps_use_known_primitives
+  - each_action_supported_by_anchor
+  - ocr_steps_have_observe_region
+  - default_wait_without_observe_region_defined
+  - workflow_standardization_passes
+  - final_step_expected_text_observed
+  - final_step_uses_ocr_observe_region
+fixtures:
+  related_skills:
+    - ai/skills/runtime/vision-calibrator/SKILL.md
+    - ai/skills/runtime/workflow-designer/SKILL.md
+  related_agents:
+    - ai/agents/runtime/orchestrator.md
+  example_assets:
+    - docs/contracts/examples/feishu_lark/anchors.yaml
+    - docs/contracts/examples/feishu_lark/workflow.yaml
+    - docs/contracts/examples/feishu_lark/instrument_capability.yaml

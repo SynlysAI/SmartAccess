@@ -16,6 +16,7 @@
 - 平台模板与 trace 同步
 - 串口调试助手 UDP 服务打开/发送
 - Windows 计算器运算与 OCR 结果证明
+- 飞书（Linux/X11）搜索与 OCR 结果证明
 
 ## 评测维度
 
@@ -27,7 +28,7 @@
 
 ## 验收门槛
 
-- 七个关键场景全部有 eval case。
+- 八个关键场景全部有 eval case（测试按 cases 目录实际数量校验，不再写死）。
 - 每个 eval case 都能指向相关 memory、skill、agent、contract。
 - 契约测试覆盖 `anchors.yaml`、简化 `workflow.yaml` 和步骤级 `run_trace.jsonl`。
 - 运行测试覆盖 OCR 命中成功、OCR 超时失败、无观测默认等待、缺失锚点失败、停止中断轮询。
@@ -43,8 +44,13 @@ python -m pytest tests/eval -q
 ```
 
 - 设计类场景（01-05）：检查契约与结构是否仍然成立。
-- 能力类场景（06-07）：通过 `inputs.ocr_script` 提供脚本化 OCR，**离线真跑一遍编排器**，
+- 能力类场景（06-08）：通过 `inputs.ocr_script` 提供脚本化 OCR，**离线真跑一遍编排器**，
   再检查 trace 事实（期望文本、观测区、匹配结果）。
 
 新增 `pass_criteria` 必须同时在 `src/smartaccess/eval/criteria.py` 注册，
 否则该 case 会以「未注册的通过标准」失败。
+
+## 通用判据（M-UI 后续）
+
+`final_step_expected_text_observed` 从 `inputs.expected_final_text` 读取末步 OCR 的期望文本，
+并要求 trace 中真实观测到；新 case 不必再复制 `*_is_46` 这类按场景写死的判据。

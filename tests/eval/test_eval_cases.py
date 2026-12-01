@@ -1,6 +1,6 @@
 """M0-5：eval harness 可执行化。
 
-7 个 case 全部通过 run_all_cases 跑一遍；另有两类元测试：
+全部 case（按 cases 目录实际数量）都通过 run_all_cases 跑一遍；另有两类元测试：
 - harness 本身在遇到未知标准或加载失败时会判失败（不是假绿）；
 - 单个 case 失败不影响其他 case。
 """
@@ -14,7 +14,7 @@ import yaml
 
 from smartaccess.eval import run_all_cases, run_case
 from smartaccess.eval.criteria import CRITERIA
-from smartaccess.eval.runner import iter_case_paths
+from smartaccess.eval.runner import REPO_ROOT, iter_case_paths
 
 
 @pytest.fixture(scope="module")
@@ -22,16 +22,42 @@ def all_results():
     return run_all_cases()
 
 
-def test_all_seven_cases_are_executed(all_results) -> None:
-    assert len(all_results) == 7
+def _case_names() -> list[str]:
+    return [path.stem for path in iter_case_paths()]
+
+
+def test_final_step_expected_text_observed_reads_the_case_declaration(tmp_path: Path) -> None:
+    source = next(path for path in iter_case_paths() if "feishu" in path.name)
+    raw = yaml.safe_load(source.read_text(encoding="utf-8"))
+
+    missing = dict(raw)
+    missing["inputs"] = {k: v for k, v in raw["inputs"].items() if k != "expected_final_text"}
+    missing_path = tmp_path / "missing.yaml"
+    missing_path.write_text(yaml.safe_dump(missing, allow_unicode=True), encoding="utf-8")
+    result = run_case(missing_path, repo_root=REPO_ROOT)
+    check = next(c for c in result.checks if c.name == "final_step_expected_text_observed")
+    assert check.passed is False and "未声明" in check.detail
+
+    drifted = dict(raw)
+    drifted["inputs"] = {**raw["inputs"], "expected_final_text": "XYZ"}
+    drifted_path = tmp_path / "drifted.yaml"
+    drifted_path.write_text(yaml.safe_dump(drifted, allow_unicode=True), encoding="utf-8")
+    result = run_case(drifted_path, repo_root=REPO_ROOT)
+    check = next(c for c in result.checks if c.name == "final_step_expected_text_observed")
+    assert check.passed is False and "expected_text='RSI'" in check.detail
+
+
+def test_every_case_file_is_executed(all_results) -> None:
+    assert len(all_results) == len(_case_names())
 
 
 def test_every_case_has_at_least_one_check(all_results) -> None:
     assert all(result.checks for result in all_results)
 
 
-@pytest.mark.parametrize("index", range(7), ids=lambda i: f"case_{i + 1:02d}")
-def test_case_passes(all_results, index) -> None:
+@pytest.mark.parametrize("index", range(len(_case_names())), ids=_case_names())
+def test_case_passes(all_results, index: int) -> None:
+    # run_all_cases 与 iter_case_paths 都按文件名排序，索引一一对应
     result = all_results[index]
 
     assert result.error is None, result.error

@@ -395,3 +395,31 @@ def _final_step_uses_observe_region(ctx: EvalContext) -> tuple[bool, str]:
     anchor = anchors.get(last.anchor_id or "")
     ok = last.action == "ocr" and anchor is not None and _has_observe_region(anchor)
     return ok, f"{last.id}: action={last.action}, anchor={last.anchor_id}"
+
+
+# ------------------------------------------------------------ 通用：末步期望文本由 case 声明
+
+
+@criterion("final_step_expected_text_observed")
+def _final_step_expected_text_observed(ctx: EvalContext) -> tuple[bool, str]:
+    """末步 OCR 的期望文本取自 ``inputs.expected_final_text``，并要求 trace 中真实观测到。
+
+    与 ``final_step_expected_text_is_46`` 等按场景写死的判据不同，任何 case 只要在
+    ``inputs`` 里声明 ``expected_final_text`` 即可复用；未声明视为判据配置错误。
+    """
+
+    expected = (ctx.case.inputs or {}).get("expected_final_text")
+    if not expected:
+        return False, "case 未声明 inputs.expected_final_text"
+    if ctx.workflow is None or not ctx.workflow.steps:
+        return False, "workflow.yaml 未加载或没有步骤"
+    last = ctx.workflow.steps[-1]
+    if last.action != "ocr" or str(last.expected_text) != str(expected):
+        return False, f"{last.id}: action={last.action}, expected_text={last.expected_text!r}"
+    if not ctx.trace:
+        return False, "没有运行 trace（需要 ocr_script 与可运行的 workflow）"
+    record = next((r for r in ctx.trace if r.step_id == last.id), None)
+    if record is None:
+        return False, f"trace 中没有步骤 {last.id} 的记录"
+    ok = record.matched is True and bool(record.actual_text)
+    return ok, f"{record.step_id}: expected={record.expected_text!r}, actual={record.actual_text!r}"

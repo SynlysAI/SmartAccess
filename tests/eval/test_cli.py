@@ -24,7 +24,7 @@ def test_list_json_is_parseable(capsys) -> None:
     assert main(["list", "--json"]) == EXIT_OK
     payload = json.loads(capsys.readouterr().out)
     assert payload["kind"] == "eval_case_list"
-    assert len(payload["cases"]) == 7
+    assert len(payload["cases"]) == len(list(iter_case_paths()))
 
 
 def test_run_single_case_json(capsys) -> None:

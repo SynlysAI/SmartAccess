@@ -1,0 +1,80 @@
+profile_id: 飞书-Linux-X11-01
+window_signature:
+  title_contains: "飞书"
+  process_name: bytedance-feishu
+  match_mode: contains
+  screenshot_size:
+    width: 1850
+    height: 1053
+  # Linux/X11 画布口径：窗口客户区（不含窗口管理器装饰）
+  capture_mode: window
+anchors:
+  - id: search_box
+    label: 顶部搜索框（Ctrl+K）
+    action_region:
+      pixel: { x: 15, y: 64, width: 158, height: 28 }
+      normalized: { x: 0.0081, y: 0.0608, width: 0.0854, height: 0.0266 }
+    supported_actions: [click, type, press_enter]
+    default_wait_seconds: 1.0
+    notes: 点击后焦点落在搜索弹层的输入框，随后 type / press_enter 都作用于该输入框。
+  - id: nav_messages
+    label: 左侧导航「消息」
+    action_region:
+      pixel: { x: 15, y: 103, width: 158, height: 30 }
+      normalized: { x: 0.0081, y: 0.0978, width: 0.0854, height: 0.0285 }
+    supported_actions: [click]
+    default_wait_seconds: 0.8
+  - id: nav_calendar
+    label: 左侧导航「日历」
+    action_region:
+      pixel: { x: 15, y: 141, width: 158, height: 26 }
+      normalized: { x: 0.0081, y: 0.1339, width: 0.0854, height: 0.0247 }
+    supported_actions: [click]
+    default_wait_seconds: 0.8
+  - id: nav_docs
+    label: 左侧导航「云文档」
+    action_region:
+      pixel: { x: 15, y: 176, width: 158, height: 26 }
+      normalized: { x: 0.0081, y: 0.1671, width: 0.0854, height: 0.0247 }
+    supported_actions: [click]
+    default_wait_seconds: 0.8
+  - id: page_title
+    label: 中栏页面标题（当前会话 / 文档名）
+    action_region:
+      pixel: { x: 680, y: 28, width: 300, height: 44 }
+      normalized: { x: 0.3676, y: 0.0266, width: 0.1622, height: 0.0418 }
+    observe_region:
+      pixel: { x: 680, y: 28, width: 300, height: 44 }
+      normalized: { x: 0.3676, y: 0.0266, width: 0.1622, height: 0.0418 }
+    supported_actions: [ocr]
+    default_wait_seconds: 0.5
+    vision_mode: ocr
+  - id: conversation_list
+    label: 会话列表区域
+    action_region:
+      pixel: { x: 195, y: 150, width: 460, height: 320 }
+      normalized: { x: 0.1054, y: 0.1424, width: 0.2486, height: 0.3039 }
+    observe_region:
+      pixel: { x: 195, y: 150, width: 460, height: 320 }
+      normalized: { x: 0.1054, y: 0.1424, width: 0.2486, height: 0.3039 }
+    supported_actions: [ocr]
+    default_wait_seconds: 0.5
+    vision_mode: ocr
+  - id: message_input
+    label: 底部消息输入框
+    action_region:
+      pixel: { x: 665, y: 978, width: 1170, height: 55 }
+      normalized: { x: 0.3595, y: 0.9288, width: 0.6324, height: 0.0522 }
+    supported_actions: [click, type]
+    default_wait_seconds: 0.3
+  - id: search_results
+    label: 搜索弹层结果区域
+    action_region:
+      pixel: { x: 560, y: 100, width: 740, height: 420 }
+      normalized: { x: 0.3027, y: 0.0950, width: 0.4000, height: 0.3989 }
+    observe_region:
+      pixel: { x: 560, y: 100, width: 740, height: 420 }
+      normalized: { x: 0.3027, y: 0.0950, width: 0.4000, height: 0.3989 }
+    supported_actions: [ocr]
+    default_wait_seconds: 1.5
+    vision_mode: ocr
