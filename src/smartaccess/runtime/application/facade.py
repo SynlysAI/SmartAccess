@@ -563,6 +563,9 @@ class RuntimeFacade:
             ValueError: 设备不存在。
         """
 
+        import dataclasses
+
+        from smartaccess.runtime.adapters.vision_stub import StubVisionProvider
         from smartaccess.runtime.application.roi_resolver import resolve_anchor_roi
         from smartaccess.station.capability_interview import read_uia_controls, scan_instrument
         from smartaccess.station.window_match import match_window
@@ -580,6 +583,8 @@ class RuntimeFacade:
             )
         signature = profile.window_signature
 
+        ocr_is_stub = isinstance(self._vision, StubVisionProvider)
+
         def read_label(image: bytes, anchor: AnchorDefinition) -> OcrReading:
             roi = resolve_anchor_roi(
                 anchor,
@@ -590,13 +595,21 @@ class RuntimeFacade:
             )
             return self._vision.read_roi_text(screenshot=image, anchor=anchor, roi=roi)
 
-        return scan_instrument(
+        scan = scan_instrument(
             profile,
             capture=capture,
             window=window,
-            ocr=read_label,
+            # stub 会按 ROI 名返回占位文本（如 "OK"），不能当作真实观测喂给模型
+            ocr=None if ocr_is_stub else read_label,
             uia=read_uia_controls if use_uia else None,
         )
+        if ocr_is_stub:
+            scan = dataclasses.replace(
+                scan,
+                warnings=tuple(scan.warnings)
+                + ("OCR 未配置（stub provider）：跳过观测区文本，仅提供整窗截图与锚点裁剪",),
+            )
+        return scan
 
     def draft_capability(self, scan: Any, prompt: str) -> Any:
         """调用 AI 生成器把扫描结果变成能力描述草稿。

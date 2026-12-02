@@ -430,6 +430,18 @@ def test_draft_capability_requires_generator_support(tmp_path: Path) -> None:
         facade.scan_instrument_capability("ghost")
 
 
+def test_scan_skips_stub_ocr_and_says_so(tmp_path: Path) -> None:
+    """stub OCR 会按 ROI 名返回占位文本（如 "OK"），不能当作观测喂给模型：门面跳过并在 warnings 说明。"""
+
+    facade = _facade(tmp_path)
+
+    scan = facade.scan_instrument_capability(SERIAL, use_uia=False)
+
+    assert scan.anchors
+    assert all(anchor.ocr_text is None for anchor in scan.anchors)
+    assert any("OCR 未配置" in warning for warning in scan.warnings)
+
+
 # --------------------------------------------------------------- generator
 def test_generator_builds_capability_payload_and_extracts_json(monkeypatch) -> None:
     generator = SmartAccessAiGenerator(
