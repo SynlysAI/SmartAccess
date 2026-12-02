@@ -7,6 +7,8 @@
 - ``list [--json]``：列出提案（intake 结论、评测状态、决策）；
 - ``show <proposal_id> [--json]``：查看一条提案的 12 项校验与评测结果；
 - ``evaluate <proposal_id> [--wait]``：入队评测（``--wait`` 在当前线程同步评测）。
+- ``transition <proposal_id> <target> [--reason] [--confirm-high-risk]``：审批 / 拒绝 / 开始灰度 / 回滚；
+- ``status``：当前灰度状态。
 
 命令行使用 stub 站点（不初始化 OCR / 自动化 / AI），只读写工作区文件。
 退出码：``0`` 成功，``1`` 业务失败，``2`` 用法错误。
@@ -86,6 +88,16 @@ def build_parser() -> argparse.ArgumentParser:
     evaluate.add_argument("proposal_id", help="提案 ID")
     evaluate.add_argument("--wait", action="store_true", help="在当前线程同步等待评测完成")
     evaluate.add_argument("--json", action="store_true", help="输出 JSON")
+
+    transition = sub.add_parser("transition", help="执行一次生命周期迁移")
+    transition.add_argument("proposal_id", help="提案 ID")
+    transition.add_argument("target", help="目标状态：validated / approved / canary / rolled_back / rejected / superseded")
+    transition.add_argument("--reason", default="", help="理由（拒绝 / 回滚 / 人工越权必填）")
+    transition.add_argument("--confirm-high-risk", action="store_true", help="确认有效风险 ≥ R2")
+    transition.add_argument("--json", action="store_true", help="输出 JSON")
+
+    status = sub.add_parser("status", help="当前灰度状态")
+    status.add_argument("--json", action="store_true", help="输出 JSON")
 
     return parser
 
@@ -244,6 +256,44 @@ def _evaluate(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _transition(args: argparse.Namespace) -> int:
+    from smartaccess.runtime.evolution import LifecycleError
+
+    service = _facade(_settings(args)).evolution
+    try:
+        view = service.transition(
+            args.proposal_id,
+            args.target,
+            reason=args.reason,
+            confirmed_high_risk=args.confirm_high_risk,
+        )
+    except LifecycleError as exc:
+        print(f"transition refused: {exc.code} {exc}", file=sys.stderr)
+        return EXIT_FAIL
+    if args.json:
+        _print(view)
+    else:
+        print(f"{args.proposal_id} → {view['lifecycle_status']}")
+    return EXIT_OK
+
+
+def _status(args: argparse.Namespace) -> int:
+    service = _facade(_settings(args)).evolution
+    current = service.rollout.current()
+    if args.json:
+        _print(current)
+        return EXIT_OK
+    if current is None:
+        print("当前没有灰度")
+        return EXIT_OK
+    print(
+        f"{current['proposal_id']} · {current['state']} · {current['artifact_type']}/{current['artifact_id']} · "
+        f"{len(current['runs'])}/{current['canary_min_runs']} 次运行"
+        + (f" · {current['outcome']}" if current.get("outcome") else "")
+    )
+    return EXIT_OK
+
+
 def entrypoint(argv: list[str] | None = None) -> int:
     """命令行入口。"""
 
@@ -259,6 +309,10 @@ def entrypoint(argv: list[str] | None = None) -> int:
         return _show(args)
     if args.command == "evaluate":
         return _evaluate(args)
+    if args.command == "transition":
+        return _transition(args)
+    if args.command == "status":
+        return _status(args)
     parser.error(f"unknown command {args.command!r}")
     return EXIT_USAGE
 

@@ -129,13 +129,15 @@ def test_canary_and_rollback_delegate_to_rollout_hooks(tmp_path: Path) -> None:
     service.transition(pid, "validated")
     service.transition(pid, "approved")
 
+    real_rollout = service.rollout
+    service.lifecycle._rollout = None
     with pytest.raises(LifecycleError) as exc:
         service.transition(pid, "canary")
     assert exc.value.code == "ROLLOUT_UNAVAILABLE"
     assert service.lifecycle.status(pid) == "approved"
 
     rollout = _FakeRollout()
-    service.rollout = rollout
+    service.lifecycle._rollout = rollout
     rollout.fail = True
     with pytest.raises(RuntimeError):
         service.transition(pid, "canary")
@@ -148,6 +150,7 @@ def test_canary_and_rollback_delegate_to_rollout_hooks(tmp_path: Path) -> None:
     service.transition(pid, "rolled_back", reason="成功率跌破阈值")
     assert service.lifecycle.status(pid) == "rolled_back"
     assert rollout.calls[-1][0] == "rollback"
+    service.lifecycle._rollout = real_rollout
     with pytest.raises(LifecycleError) as exc:
         service.transition(pid, "active", reason="manual")
     assert exc.value.code == "INVALID_TRANSITION"

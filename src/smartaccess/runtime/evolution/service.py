@@ -18,6 +18,7 @@ from .evaluation.engine import CaseEvaluator, EvaluationEngine, EvaluationRun, P
 from .evaluation.queue import EvaluationQueue
 from .lifecycle import LifecycleManager
 from .proposals import EvidenceVerifier, IntakeResult, ProposalIntake, WorkspaceArtifactResolver
+from .rollout import RolloutManager
 from .store import ProposalStore, StoredProposal
 
 logger = logging.getLogger(__name__)
@@ -94,16 +95,14 @@ class EvolutionService:
         self.queue = EvaluationQueue(self.engine)
         self.lifecycle = LifecycleManager(store=self.store, evaluation_load=self.engine.load, clock=clock)
         self.engine.status_resolver = self.lifecycle.status
-
-    @property
-    def rollout(self) -> Any:
-        return self.lifecycle._rollout
-
-    @rollout.setter
-    def rollout(self, value: Any) -> None:
-        """挂接灰度管理器（M3-7 由 Facade 启动时装配）。"""
-
-        self.lifecycle._rollout = value
+        self.rollout = RolloutManager(
+            facade,
+            store=self.store,
+            engine=self.engine,
+            lifecycle=self.lifecycle,
+            clock=clock,
+        )
+        self.lifecycle._rollout = self.rollout
 
     # ------------------------------------------------------------------ intake
     def submit(self, proposal: ImprovementProposal) -> IntakeResult:

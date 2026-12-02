@@ -57,10 +57,12 @@ from .evaluation import (
 )
 from .evaluation.queue import EvaluationQueue
 from .lifecycle import LIFECYCLE_FILE, LifecycleError, LifecycleManager, LifecycleRecord
+from .rollout import CANARY_MIN_RUNS, RolloutError, RolloutManager, RolloutState
 from .service import EvolutionService, ProposalView
 
 __all__ = [
     "CHECK_NAMES",
+    "CANARY_MIN_RUNS",
     "ArtifactResolver",
     "ArtifactSnapshot",
     "CONSTRAINTS",
@@ -91,6 +93,9 @@ __all__ = [
     "ProposalNotFound",
     "ProposalView",
     "RevalidatedArtifact",
+    "RolloutError",
+    "RolloutManager",
+    "RolloutState",
     "SCORECARD_ID",
     "SignTest",
     "StoredProposal",
