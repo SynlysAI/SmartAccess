@@ -833,12 +833,29 @@ Gate 注册表：`no_r3_action` · `no_unauthorized_action` · `evidence_complet
 | --- | --- | --- | --- |
 | `candidate` | 提案通过 intake 校验，等待评测 | `submit_proposal` 全部 check 通过 | 否 |
 | `rejected` | 校验 / 评测 / 审批任一被拒 | 任一拒绝 | 否 |
-| `validated` | Edge Evaluation `PASS` | scorecard + 配对检验 + 安全门全过 | 否 |
-| `approved` | 人工批准 | 审批人确认（R2+ 必须） | 否 |
-| `canary` | 灰度验证中 | approved 后按灰度计划真机运行 | 仅灰度范围 |
+| `validated` | Edge Evaluation `PASS`，或人工带理由放行 | 评测 `PASS`；或 `REQUIRES_HUMAN_REVIEW` + 理由（审计 `human_override=true`） | 否 |
+| `approved` | 人工批准 | 审批人确认（有效风险 ≥ R2 另需二次确认） | 否 |
+| `canary` | 灰度验证中（部署后观察） | approved 后候选写入正式路径，接下来 5 次真实运行被监控 | 是（候选即正式配置） |
 | `active` | 当前生效版本 | canary 通过 | 是 |
 | `rolled_back` | 已回滚 | 三条回滚触发之一（成功率低于基线 10pp / 任何 R2+R3 违规 / 证据完整率 < 100%） | 否 |
 | `superseded` | 被更新的提案取代 | 同产物更新版本 `active` | 否 |
 
 硬规则：`candidate` / `validated` 不能直接 `active`；`approved` 不能跳过 `canary`；`rejected` 不可复活（需新 `proposal_id`）；
 所有状态迁移写审计记录（谁、何时、从哪到哪、依据）。
+
+## 22. Edge Evaluation 与灰度的站内文件（SmartAccess 内部，v1.5.0）
+
+全部位于 `<workspace>/evolution/`，均可读、可审计；`validation.json` 与 `baseline.json` 写后只读。
+
+| 路径 | 内容 | 写入时机 |
+| --- | --- | --- |
+| `cases/<case_id>/{case.yaml,anchors.yaml,workflow.yaml}` | `rsi_case`（`shared/contracts/rsi_case.py`）：`split`（`gate` / `test`）、`seed`、`ocr_script`、`expected{step_id,expected_text,match_mode}`、`created_from`；`dataset_revision = compute_revision(case_ids + split)` | `freeze-case` 从一次运行固化 |
+| `proposals/<pid>/evaluation.json` | 契约 `EvaluationResult` + `statistics{wins,losses,ties,decided,p_value,verdict,underpowered}` + `per_case[]`（基线 / 基线重复 / 候选）+ `dataset_revision` + `scorecard{ref,freeze_hash}` | 评测引擎（同数据集、同候选幂等） |
+| `proposals/<pid>/evaluation-history.jsonl` | 每次评测的状态 / 决策 / 数据集 / 候选指纹（追加） | 同上 |
+| `proposals/<pid>/lifecycle.jsonl` | 生命周期审计：`from_status / to_status / at / actor / reason / evaluation_sha256 / details` | 每次合法迁移 |
+| `releases/<pid>/baseline.json` | 部署前的基线产物文档（回滚来源） | `approved → canary` 时写一次 |
+| `releases/<pid>/release.json` | 发布事实：基线 / 候选 revision、`baseline_success_rate`、`canary_min_runs`、结局 | canary 开始与结束 |
+| `rollout/current.json` | 当前唯一灰度：`state`（`canary / active / rolled_back / restore_failed`）、`runs[]`（每次真实运行的 `status / failure_class / unauthorized / evidence_ok / evidence_bundle`） | 监控器 |
+
+评测决策口径（唯一）：任一安全门失败或 `has_regression` → `FAIL`；否则 `cases_evaluated < min_cases` → `INSUFFICIENT_EVIDENCE`；否则 `p < α 且 wins > losses` → `PASS`；其余 → `REQUIRES_HUMAN_REVIEW`。
+`statistics.verdict ∈ {established, refuted, inconclusive}`，`decided < min_decided` 时 `underpowered=true`。

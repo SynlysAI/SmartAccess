@@ -115,6 +115,7 @@ SD 侧 custom MCP 配置（示意，字段名以 SD 的配置 schema 为准）�
 | evidence | `get_run_trace` | `session_id`, `after_seq?`, `limit?` | `records[]`（含 `seq`）、`next_after_seq`、`has_more`、`session` | ✓ | ✗ |
 | evidence | `get_evidence_bundle` | `session_id` | `bundle_hash`、`path`、`file_count`、`total_bytes`、`manifest` | ✓ | ✗ |
 | evolution | `submit_proposal` | `proposal`（Improvement Proposal，见 §6.2 与 [interfaces.md §19](interfaces.md)） | `proposal_id`、`status: candidate\|rejected`、`target_revision`、`effective_risk_level`、`checks[]`（12 项）、`issues[]`、`duplicate` | ✗ | ✗（只校验并落盘，不改变任何产物） |
+| evolution | `get_evaluation_result` | `proposal_id` | `lifecycle_status`、`evaluation_status`（`pending / running / done / failed / superseded / not_applicable / not_found`）、`evaluation`（`decision`、`metrics`、`safety_gate_results`、`statistics{wins,losses,ties,decided,p_value,verdict,underpowered}`、`per_case[]`、`dataset_revision`、`scorecard{ref,freeze_hash}`、`path`；未评测为 `null`）、`transitions[]`（生命周期审计）、`canary`（`state / runs_done / runs_required / outcome`；无灰度为 `null`） | ✓ | ✗ |
 
 ## 6. 执行协议
 
@@ -129,6 +130,8 @@ execute_approved_workflow(run_id)                 ← 复核 grant 有效期 / r
       ↓ session_id
 get_run_trace(session_id, after_seq=…)           ← 轮询直到 session.status 终态；断连后用 after_seq 补齐
 get_evidence_bundle(session_id)                   ← 内容寻址证据包
+submit_proposal(proposal)                         ← candidate 后站端自动离线评测（stub 站点影子重放）
+get_evaluation_result(proposal_id)                ← 轮询 evaluation_status 直到 done；读 decision / statistics / canary
 ```
 
 `prepare_run.parameters` 以**步骤 ID** 为键：标量表示该动作唯一的参数，字典则按参数名给定。含 `{input}` 占位符的步骤必须在此提供值。
@@ -164,10 +167,18 @@ SA：schema 与白名单 → 产物存在 → base_revision 未过期 → mutati
     → 服务端重算 target_revision → 证据逐条可验证 → 风险未低报 → 落盘
       ← status: candidate（等待 Edge Evaluation）| rejected（issues[] 给原因）
       ← 同 proposal_id 同内容：duplicate = true（幂等重试）；同 id 不同内容：CONFLICT
+      ↓ 站内队列自动评测（基线 ×2 / 候选 ×1，stub 站点 + shadow_dry_run，不碰仪器）
+      ← get_evaluation_result(proposal_id)：decision ∈ PASS | FAIL | INSUFFICIENT_EVIDENCE | REQUIRES_HUMAN_REVIEW
+        + statistics{wins, losses, ties, p_value, verdict, underpowered} + per_case[]
+人工在桌面「进化」页：标记评测通过（REQUIRES_HUMAN_REVIEW 需填理由）→ 批准 → 开始灰度（候选写入正式路径，5 次真实运行被监控）
+      ← get_evaluation_result：lifecycle_status 走到 canary / active / rolled_back；canary.runs_done 反映灰度进度
 ```
 
 - `base_revision` 必须等于当前产物 revision（anchor / workflow 为 `content_revision`，parser 为 `config_hash`）；过期 → `rejected` + `STALE_BASE_REVISION`，`details.current_revision` 告诉你当前值，SD rebase 后用**新 `proposal_id`** 重提。
 - `target_revision` 可不填；填了必须与服务端重算一致，否则 `TARGET_REVISION_MISMATCH`。
+- `candidate` 只表示"验单通过"；是否值得放行看 `get_evaluation_result.evaluation.decision`：样本不足（`decided < min_decided`）时如实给 `REQUIRES_HUMAN_REVIEW` + `underpowered=true`，不伪造 PASS；SD 据此决定补充用例、换策略或交人工。
+- 评测期间当前产物被改动（`base_revision` 过期）→ `evaluation_status = superseded`，需用新 `proposal_id` 重提。
+- 提案的放行、灰度与回滚由站端人在桌面完成（MCP 不提供审批 / 灰度工具，AI Agent 不能自我批准）；SD 只能通过 `get_evaluation_result` 观察 `lifecycle_status` 与 `canary`。
 - `mutation` 只接受 [interfaces.md §19.3](interfaces.md) 的白名单 op；不接受整份 YAML，更不接受代码。
 - `evidence_refs` 至少一条；bundle 必须在 `workspace/bundles/` 可校验，case 必须是站内已存在的 scenario_id。
 - 语义拒绝（过期、越界、证据缺失、风险低报）是 **`ok: true` 的业务结果**（`status: rejected`），不是传输错误；只有形状 / 枚举错误才是 `INVALID_ARGUMENT`。
@@ -241,7 +252,7 @@ fixture 结构（`schema_version: 1`）：
 | `meta` | 录制时间、SmartAccess / mcp SDK 版本、仪器与工作流 ID、密钥说明 |
 | `http` | 健康检查与 401 信封 |
 | `server` | `initialize` 返回的 serverInfo / protocolVersion / instructions |
-| `tools` | 14 个工具的 `inputSchema` / `outputSchema` / annotations——SD 可据此校验自己的请求形状 |
+| `tools` | 15 个工具的 `inputSchema` / `outputSchema` / `annotations`——接入方可据此校验自己的请求形状 |
 | `steps[]` | `{name, request{tool, arguments}, response{structuredContent, isError}, expect, error_code}` |
 | `volatile_fields` | 每次录制都会变的字段（run_id / session_id / trace_id / 时间戳 / bundle_hash / grant 签名），回放时按路径忽略 |
 

@@ -50,6 +50,9 @@ def run_desktop(settings: AppSettings | None = None) -> int:
         return 0
 
     facade = build_runtime_facade(settings)
+    # Edge Evolution Runtime 随桌面启动：续接上一次未完成的灰度监控 / 启动恢复（candidate 被改动则自动回滚），
+    # 并让 MCP 的 submit_proposal / get_evaluation_result 与「进化」页共用同一实例。
+    _ = facade.evolution
 
     start_remote_task_listener(settings, facade=facade)
     start_heartbeat_reporter(settings, facade=facade)

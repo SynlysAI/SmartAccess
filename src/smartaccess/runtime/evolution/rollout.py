@@ -279,6 +279,7 @@ class RolloutManager:
                 "artifact_id": state.artifact_id,
                 "baseline_revision": state.baseline_revision,
                 "candidate_revision": state.candidate_revision,
+                "baseline_success_rate": state.baseline_success_rate,
                 "started_at": state.started_at,
                 "runs_done": len(state.runs),
                 "runs_required": state.canary_min_runs,

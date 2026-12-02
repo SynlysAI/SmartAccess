@@ -116,6 +116,23 @@ def test_no_rsi_package_in_source_tree() -> None:
     )
 
 
+def test_m3_evolution_runtime_is_documented_and_ui_has_no_candidate_generation() -> None:
+    """M3 闭环的文档口径：人工判断路径、部署后观察式灰度、15 个工具；进化页无「生成候选」按钮。"""
+
+    dev_prd = (DOCS / "DEV-PRD-station-intelligence.zh-CN.md").read_text(encoding="utf-8")
+    assert "REQUIRES_HUMAN_REVIEW" in dev_prd
+    assert "部署后观察" in dev_prd
+    assert "get_evaluation_result" in dev_prd
+    mcp = (DOCS / "contracts/mcp-server.zh-CN.md").read_text(encoding="utf-8")
+    assert "get_evaluation_result" in mcp and "15 个工具" in mcp
+    roadmap = (DOCS / "roadmap/station-rsi-milestones.zh-CN.md").read_text(encoding="utf-8")
+    assert "✅ M3-7" in roadmap and "✅ M3-9" in roadmap
+    page = (REPO_ROOT / "src/smartaccess/desktop/pages/evolution_page.py").read_text(encoding="utf-8")
+    assert '_button("生成' not in page and 'QPushButton("生成' not in page
+    interfaces = (DOCS / "contracts/interfaces.md").read_text(encoding="utf-8")
+    assert "## 22." in interfaces and "lifecycle.jsonl" in interfaces
+
+
 def test_evolution_runtime_does_not_import_llm_clients() -> None:
     evolution = REPO_ROOT / "src/smartaccess/runtime/evolution"
     assert evolution.is_dir(), "runtime/evolution/ must exist (M3-2)"

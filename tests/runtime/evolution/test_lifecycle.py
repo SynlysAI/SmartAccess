@@ -81,7 +81,8 @@ def test_validation_requires_pass_or_human_override(tmp_path: Path) -> None:
     record = service.lifecycle.history(intake.proposal_id)[0]
     assert record.details.get("human_override") is True and record.reason
 
-    fresh = service.submit(bench.proposal(proposal_id="prop_lc_none"))
+    # 直接走 intake（不入队），确保"尚未评测"这一前置条件可被稳定测试
+    fresh = service.intake.submit(bench.proposal(proposal_id="prop_lc_none"))
     with pytest.raises(LifecycleError) as exc:
         service.transition(fresh.proposal_id, "validated")
     assert exc.value.code == "EVALUATION_REQUIRED"

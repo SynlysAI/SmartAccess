@@ -109,6 +109,15 @@
 - 待办：AT-SPI 控件树、Wayland、xdotool live 真机回归、Windows 搬移回归、SD 接线联调。
 - UX 修正（用户反馈找不到入口）：设备级「能力访谈」「能力详情」改放左侧「已保存设备」列表下方，锚点工具栏不再承载设备级动作。
 
+### VER11：M3 Edge Evolution Runtime 闭环（2026-12-02）
+
+- 动机：`submit_proposal` 之后没有任何动作（candidate 即终点）；用户要求把"候选评测、灰度、回滚"做成可用、可审计、不越界的闭环，并以飞书为首个场景。
+- 决策：首个评测器 = 工作流提案（复用脚本化 OCR 影子重放，替代 DEV-PRD 原定 parser 优先）；灰度 = 部署后观察（候选写入正式路径，5 次真实运行监控，不做流量分流）；UI = 新增唯一导航页「进化」；样本不足 → `REQUIRES_HUMAN_REVIEW` + 人工理由，不伪造 PASS。
+- 结构：`runtime/evolution/{cases,evaluation/{scorecard,acceptance,engine,queue,workflow_case},lifecycle,rollout,service}.py`；`facade.evolution` 为组合根；`eval/runner.run_workflow_offline` 为离线底座；CLI `smartaccess-evolution`；MCP 第 15 个工具 `get_evaluation_result`。
+- 事实：intake 落盘的 `validation.json` 只有 11 项 check（`persisted` 仅在 MCP 响应追加）；`WorkflowService` 与 `RolloutManager` 有进程内缓存——CLI 与桌面不要同时对一个工作区做写操作；stub 站点里 `_window_title` 必须设为窗口签名否则运行在窗口检测处失败且零 trace；Feishu 多行 OCR + `equals` 是稳定的"基线失败 / 候选通过"案例。
+- 测试：`tests/runtime/evolution/` 五个文件 + `tests/desktop/test_evolution_page.py`；全量回归通过；`scripts/demo_edge_evolution.py` 端到端（约 4 分钟）。
+- 待办：M3-8（Anchor 截图重放需编排器 `shadow_replay`；Parser golden + patch 版本激活 / 退役）、SD 侧自动 Proposal 与 `get_evaluation_result` 消费联调、失败卡片「转为评测用例」按钮、真机灰度、SpecLabOS grant 作用域对齐。
+
 ### MVP 阶段
 
 - 打通 1 到 3 类 Windows 仪器接入。

@@ -20,6 +20,8 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field, replace
@@ -185,6 +187,8 @@ class EvaluationEngine:
         self._now = clock or (lambda: datetime.now(UTC))
         self._version = app_version
         self.status_resolver: Callable[[str], str | None] | None = None
+        self._locks_guard = threading.Lock()
+        self._proposal_locks: dict[str, threading.Lock] = {}
 
     def register(self, evaluator: CaseEvaluator) -> None:
         self._evaluators[evaluator.artifact_type] = evaluator
@@ -233,6 +237,14 @@ class EvaluationEngine:
 
     # ------------------------------------------------------------------ evaluate
     def evaluate(self, proposal_id: str) -> EvaluationRun:
+        """同步执行评测；同一提案串行（队列线程与 UI / CLI 的同步评测不会互相踩文件）。"""
+
+        with self._locks_guard:
+            lock = self._proposal_locks.setdefault(proposal_id, threading.Lock())
+        with lock:
+            return self._evaluate(proposal_id)
+
+    def _evaluate(self, proposal_id: str) -> EvaluationRun:
         """同步执行评测；已评测且数据集未变时直接返回已落盘结果。"""
 
         started = time.monotonic()
@@ -565,7 +577,9 @@ class EvaluationEngine:
             directory.mkdir(parents=True, exist_ok=True)
             path = directory / EVALUATION_FILE
             payload = run.to_dict()
-            path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            tmp = path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            os.replace(tmp, path)
             with (directory / EVALUATION_HISTORY_FILE).open("a", encoding="utf-8") as handle:
                 handle.write(
                     json.dumps(

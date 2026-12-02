@@ -1,5 +1,40 @@
 # SmartAccess 功能更新日志
 
+## 2026-12-02 v1.5.0 M3 Edge Evolution Runtime：候选评测 · 审批 · 灰度 · 回滚 · 「进化」页
+
+把 `submit_proposal` 之后的链路补齐：AI Agent 的提案 → 站端离线评测 → 人工审批 → 部署后观察式灰度 → 转正 / 自动回滚。SmartAccess 仍不生成候选、不推理；候选只来自 Proposal。
+
+### 评测用例与评测引擎（M3-3 / M3-4）
+
+- 新增内部契约 `shared/contracts/rsi_case.py`（`gate` / `test` split、`seed`、`ocr_script`、`expected`、`scorecard_ref`）与 `runtime/evolution/cases.py`：`freeze-case` 把一次运行固化为 `evolution/cases/<case_id>/{case,anchors,workflow}.yaml`（自带产物副本与脚本化 OCR，进程重启后按磁盘 trace 回放）；`dataset_revision = compute_revision(case_ids + split)`。
+- `eval/runner.py` 抽出 `run_workflow_offline`：临时 stub 站点 + `shadow_dry_run` + 脚本化 OCR，任何 `.env` 下都不产生真实输入，作为离线评测与 Edge Evaluation 的共同底座。
+- `runtime/evolution/evaluation/`：Scorecard `station_v1`（权重 / 归一化 / `-inf` veto / 冻结哈希）、双侧精确二项配对符号检验（α=0.05，`decided<6` 判 underpowered）、`EvaluationEngine`（基线 ×2、候选 ×1；五道安全门；决策口径 FAIL / INSUFFICIENT_EVIDENCE / PASS / REQUIRES_HUMAN_REVIEW；`evaluation.json` 写一次 + history；同数据集幂等）与单线程 `EvaluationQueue`（intake 返回 candidate 后自动入队）。
+
+### 工作流提案评测器（M3-5，首个场景）
+
+- `runtime/evolution/evaluation/workflow_case.py`：数据集 = 同 `workflow_id` 的 `rsi_case` ∪ 提案 `evidence_refs` 引用的仓库 eval case；基线与候选在用例自带 anchors 上重放；只取 `task_success` / `step_first_pass`，离线计时不进 scorecard。
+
+### 生命周期与灰度（M3-6 / M3-7）
+
+- `runtime/evolution/lifecycle.py`：契约迁移表为唯一真相源；`→ validated` 需 PASS 或 `REQUIRES_HUMAN_REVIEW` + 理由（`human_override` 入审计）；`→ approved` 需 actor，有效风险 ≥ R2 另需 `confirmed_high_risk`；`→ canary / rolled_back` 委托 rollout 钩子，钩子失败不迁移；`→ active` 只由灰度监控器写入；`lifecycle.jsonl` 追加审计，`validation.json` 永不改写。
+- `runtime/evolution/rollout.py`（部署后观察式灰度）：`approved → canary` 时候选直接写入正式路径，基线备份到 `evolution/releases/<pid>/baseline.json`，接下来 5 次真实运行被监控并逐一导出 / 校验证据包；三条触发（成功率低于评测基线 10pp / 未授权 R2+ 动作 / 证据不完整）自动回滚并追加审计；回滚后回读 `content_revision` 必须等于基线，否则 `restore_failed` 红条暴露；启动时 `recover()` 续接 canary、候选被改动则自动回滚；同站单灰度；parser 类暂 `ARTIFACT_NOT_SUPPORTED`。
+
+### 接入面
+
+- `facade.evolution`（`EvolutionService`）成为桌面 / CLI / MCP 共用的组合根；`submit_proposal` 改走它。
+- MCP 新增第 15 个只读工具 `get_evaluation_result(proposal_id)`：`lifecycle_status / evaluation_status / evaluation（含 statistics 与 per_case）/ transitions / canary`；`mcp_rehearsal.json` 重录（新增 INVALID_ARGUMENT / NOT_FOUND 两条）；工具数断言 14 → 15。
+- 新增 CLI `smartaccess-evolution`：`freeze-case / list-cases / list / show / evaluate [--wait] / transition / status`。
+
+### 「进化」页（M3-9）
+
+- 新增导航页 `desktop/pages/evolution_page.py`：左侧提案列表；右侧可滚动详情——收件校验、离线评测指标表、安全门、配对检验一行、决策理由、基线→候选 Diff、生命周期时间线、灰度进度；底部 拒绝 / 重新评测 / 标记评测通过 / 批准 / 开始灰度 / 回滚 / 打开评测文件，随生命周期启停。拒绝 / 回滚 / 人工放行必须填理由；R2 批准二次确认；无「生成候选」入口。
+
+### 演示与文档（M3-10）
+
+- `scripts/demo_edge_evolution.py`：stub 飞书站点跑通 固化 → 提案 → 评测（如实 underpowered → 人工放行）→ 批准 → 灰度 5 次 → active → 第二条提案注入仪器变化 → 首次运行自动回滚，输出 Markdown 报告。
+- DEV-PRD §6 状态与决策口径、附录 A.5 / D.4；路线图 M3；`mcp-server.zh-CN.md` 工具 15 与评测消费方式；`interfaces.md` §21 修订 + §22 站内文件；产品 PRD §6.5；memory VER11。
+- 边界不变：`runtime/evolution` 不导入 LLM 客户端、不联网、不碰设备；离线评测不冒充真机；样本不足不伪造 PASS。
+
 ## 2026-12-01 v1.5.0 Linux/X11 站端适配 · AI Agent 通用措辞 · 飞书测试案例
 
 ### Linux/X11 站端适配（增强）

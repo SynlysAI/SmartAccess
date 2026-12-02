@@ -11,7 +11,7 @@
 | M0 可测量底座 | 1 周 | trace 能当证据用 | 同 case 重跑可复现；scorecard 可出 |
 | M1 能力与 MCP | 4–6 周 | SD 能安全操作仪器 | 全链路跑通且工具面无坐标操作 |
 | M2 数据智能 | 4–6 周 | 数据变成可解释资产 | raw → parse → QC → 解释全链路可追溯 |
-| M3 Edge Evolution Runtime | 6–8 周（契约 + intake 已落地 v1.5.0） | SD 提案经 SA 验证后安全发布 | 一个 Proposal 走完 candidate→validated→approved→canary→active；held-out 配对检验成立；演示回滚；SA 内无候选生成代码 |
+| M3 Edge Evolution Runtime | 6–8 周（M3-1～M3-9 已落地 v1.5.0） | SD 提案经 SA 验证后安全发布 | 一个 Proposal 走完 candidate→validated→approved→canary→active；配对检验成立或如实标 underpowered；演示回滚；SA 内无候选生成代码 |
 | M4 编排（SD 主导） | — | 多仪器编排与贝叶斯优化属 ScienceDiscovery | SmartAccess 只提供受控执行与 Edge Evaluation，不立项 |
 
 **关键顺序**：M0 只做 1 周，因为它只补「MCP 必须返回的字段」；M0-7 基线采集与 M1 并行。这样 MCP 在第 2 周就能开工。
@@ -90,18 +90,18 @@ M0 契约薄切片（1 周）
 
 - ✅ M3-1 跨仓库契约 `improvement_proposal.yaml` / `evaluation_result.yaml` / 生命周期（v1.5.0）
 - ✅ M3-2 Proposal intake：12 项校验、服务端 `target_revision`、白名单 mutation、证据完整性、幂等落盘；`submit_proposal` 就地升级（v1.5.0）
-- ⏳ M3-3 Evaluation Case 固化与 split（`rsi_case.yaml`，`dataset_revision`）
-- ⏳ M3-4 Scorecard 引擎 + 配对符号检验（产出 `evaluation_result.yaml`）
-- ⏳ M3-5 Parser 提案评测——第一个 Edge Evolution 场景（离线 golden；候选 = 改 `parser.yaml` config；激活时升 patch 版本）
-- ⏳ M3-6 审批与生命周期状态机（`candidate → validated → approved → canary → active`；`rejected` 不可复活；全部迁移写审计）
-- ⏳ M3-7 Canary + 自动回滚（三条触发）
-- ⏳ M3-8 Anchor / Workflow 提案评测（门控：Anchor 必须截图重放，Workflow 必须影子运行；均不得绕过能力校验）
-- ⏳ M3-9 进化页 UI（提案收件 · 校验结果 · Diff · Evaluation Result · 审批 · canary · 回滚；无「生成候选」入口）
-- ⏳ M3-10 一次完整运行：SD 提案 → SA 校验 → 评测 → 批准 → canary → active → 注入回滚
+- ✅ M3-3 Evaluation Case 固化与 split：`shared/contracts/rsi_case.py`、`runtime/evolution/cases.py`（从运行一键固化 anchors / workflow 副本 + 脚本化 OCR；`dataset_revision = compute_revision(case_ids + split)`；CLI `freeze-case`）（v1.5.0）
+- ✅ M3-4 Scorecard `station_v1` + 配对符号检验 + 评测引擎 / 队列：基线 ×2、候选 ×1；五道安全门；唯一决策口径 FAIL / INSUFFICIENT_EVIDENCE / PASS / REQUIRES_HUMAN_REVIEW；`evaluation.json` 写一次 + history；MCP `get_evaluation_result`（第 15 个工具）（v1.5.0）
+- ✅ M3-5 **工作流**提案评测器（首个场景，替代原计划的 parser 优先）：数据集 = 同 `workflow_id` 的 `rsi_case` ∪ 提案引用的 eval case；基线 / 候选在用例自带 anchors 上以 `run_workflow_offline`（stub 自动化 + `shadow_dry_run` + 脚本化 OCR）重放（v1.5.0）
+- ✅ M3-6 审批与生命周期状态机：`runtime/evolution/lifecycle.py`，契约迁移表为唯一真相源；`→ validated` 需 PASS 或 REQUIRES_HUMAN_REVIEW + 理由（human_override 入审计）；R2+ 批准二次确认；`lifecycle.jsonl` 追加审计（v1.5.0）
+- ✅ M3-7 部署后观察式灰度 + 回滚：`runtime/evolution/rollout.py`，候选写入正式路径，5 次真实运行被监控；三条触发（成功率低于评测基线 10pp / 未授权 R2+ / 证据不完整）自动回滚；回读 revision 不等记 `restore_failed`；启动恢复（v1.5.0）
+- ⏳ M3-8 Anchor / Parser 提案评测：Anchor 需编排器补 `shadow_replay` + 录制截图定位；Parser 需 golden 集与 patch 版本激活 / 退役（灰度管理器已对 parser 返回 `ARTIFACT_NOT_SUPPORTED`）
+- ✅ M3-9 进化页 UI：新增「进化」导航页（提案收件 · 收件校验 · 离线评测 · 基线→候选 Diff · 生命周期 · 灰度进度 · 审批 / 拒绝 / 回滚）；无「生成候选」入口（v1.5.0）
+- ✅ M3-10 一次完整运行：`scripts/demo_edge_evolution.py` 在 stub 飞书站点跑通固化 → 提案 → 评测（如实 underpowered → 人工放行）→ 批准 → 灰度 5 次 → active → 第二条提案注入仪器变化 → 首次运行即自动回滚（v1.5.0）
 
 退出：一个 Proposal 走完 `candidate → validated → approved → canary → active`；至少一个产物 `verdict = established`；演示一次真实回滚；`tests/docs` 边界检查通过（SA 内无候选生成代码）。
 
-**当前状态（2026-12-01）**：M3-1 / M3-2 落地（v1.5.0）；M3-3 起等 SD 提案能力与排期。
+**当前状态（2026-12-02）**：M3-1～M3-7、M3-9、M3-10 落地（v1.5.0，`scripts/demo_edge_evolution.py` 可复现）；M3-8 的 Anchor 截图重放与 Parser golden 评测为下一片；SD 侧自动 Proposal 生成待联调。
 
 ### M-UI 站端智能可见化（跨 M0–M2 的产品化，v1.5.0 已落地）
 
@@ -137,9 +137,9 @@ M0 契约薄切片（1 周）
 
 ## 4. 第一步：今天就能做的三件事
 
-1. M0 / M1 / M2 / M-UI 已完成；当前在 `edge-rsi` 分支完成架构边界修正、M3-1 / M3-2 与 M-UI（v1.5.0）。
-2. 下一步与 ScienceDiscovery 对齐 Proposal 字段与错误语义（`interfaces.md` §19），请其离线产出第一份 Parser 提案。
-3. M3-3 从失败运行固化评测用例，先在计算器 / 串口两个离线 case 上把 split 与 `dataset_revision` 跑通。
+1. M0 / M1 / M2 / M-UI / M3-1～M3-7、M3-9、M3-10 已完成（`edge-rsi`，v1.5.0）；先跑 `scripts/demo_edge_evolution.py` 看一遍完整链路。
+2. 下一步与 ScienceDiscovery 对齐：`get_evaluation_result` 消费（含 `statistics.verdict / underpowered`）、`REQUIRES_HUMAN_REVIEW → validated` 的人工放行语义、canary / rolled_back 状态回传。
+3. 真机：在飞书站端用桌面「进化」页走一遍真实灰度（5 次 live 运行），再补 M3-8（Anchor 截图重放、Parser golden）。
 
 ## 5. 风险与应对
 
@@ -150,5 +150,5 @@ M0 契约薄切片（1 周）
 | grant 接口未就绪 | M1-5 无法端到端 | 降级为本地静态授权，界面标注「未联网授权」 |
 | 工位机算力不足 | Edge Evaluation 与仪器争抢 | 预算 + 互斥锁 + 仅空闲时段运行 |
 | 归因不准 | SD 生成错误提案 | M0-4 单独验收，7 类各一条用例；上线后每月抽检；SA 只负责分类不负责推理 |
-| SD 提案排期 / 质量不确定 | M3-5 起阻塞 | 先用 `docs/contracts/examples/evolution/` 样例与 stub 提案跑通 intake；SD 离线产出提案后再联调 |
-| 单仪器样本不足 | 统计功效不够 | 提高 case 信息量；必要时延长采集窗口 |
+| SD 提案排期 / 质量不确定 | M3-8 起阻塞 | SA 侧链路已用 stub 提案与演示脚本跑通；SD 离线产出提案后只需联调 |
+| 单仪器样本不足 | 统计功效不够 | 评测如实给 `REQUIRES_HUMAN_REVIEW`（underpowered），由人带理由放行，真机灰度 + 自动回滚兜底；同时提高 case 信息量 |

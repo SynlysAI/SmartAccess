@@ -45,8 +45,13 @@ src/smartaccess/
 ├── runtime/evolution/                # Edge Evolution Runtime（不是 RSI Intelligence）
 │   ├── proposals.py                  # Proposal intake：12 项 check、服务端 target_revision、落盘  ✅ v1.5.0
 │   ├── store.py                      # workspace/evolution/proposals 写后只读存储         ✅ v1.5.0
-│   └── mutations/                    # 按 artifact 白名单的确定性 op 应用（anchor / workflow / parser） ✅ v1.5.0
-│   （后续：cases.py 评测用例固化与 split · evaluation/ scorecard + 配对检验 · lifecycle/ 审批状态机 · rollout/ canary + 回滚）
+│   ├── mutations/                    # 按 artifact 白名单的确定性 op 应用（anchor / workflow / parser） ✅ v1.5.0
+│   ├── cases.py                      # rsi_case 固化 / 加载、dataset_revision               ✅ v1.5.0
+│   ├── evaluation/                   # scorecard · 配对符号检验 · 引擎 / 队列 · 工作流评测器  ✅ v1.5.0
+│   ├── lifecycle.py                  # 审批与生命周期状态机（追加式审计）                 ✅ v1.5.0
+│   ├── rollout.py                    # 部署后观察式灰度 + 自动 / 手动回滚 + 启动恢复      ✅ v1.5.0
+│   └── service.py                    # EvolutionService：Facade 持有的组合根               ✅ v1.5.0
+│   （后续：evaluation/anchor_case.py 截图重放 · evaluation/parser_case.py golden 评测）
 ├── data_intelligence/                # 数据智能层
 │   ├── manifest.py                   # data_asset_manifest
 │   ├── raw_store.py                  # 内容寻址只读原始库
@@ -55,7 +60,7 @@ src/smartaccess/
 │   ├── service.py                    # 入库 → 解析 → QC → 回写 manifest；reparse_all 全量重建
 │   ├── collector_sink.py             # 数据采集监听器 → 自动入账（asset_sink）
 │   └── parsers/                      # 声明式 parser 的引擎（spectrum_csv）
-├── desktop/                          # 桌面端（M-UI 站端智能可见化：不加导航页 / 标签页）
+├── desktop/                          # 桌面端（M-UI：不加导航页 / 标签页；M3 新增唯一导航页「进化」）
 │   ├── shell/main_window.py          # 顶栏「AI 接管」状态点 + 右侧面板 MCP 一行       ✅ v1.5.0
 │   ├── pages/settings_page.py        # 「AI 接管（Unified MCP）」分组：启停 / 地址 / token / 调用记录  ✅ v1.5.0
 │   ├── pages/calibration_page.py     # 「能力访谈」入口 + 设备能力徽标 / 「能力详情…」  ✅ v1.5.0
@@ -288,6 +293,8 @@ src/smartaccess/
 
 > 原标题「站端进化」已废弃。SmartAccess 不自己「变好」：改进策略由 ScienceDiscovery 生成，SmartAccess 负责验证、放行、灰度与回滚。
 
+**当前状态（2026-12-02）**：M3-1～M3-7、M3-9、M3-10 落地（v1.5.0）；`scripts/demo_edge_evolution.py` 可复现完整链路；M3-8（Anchor 截图重放 / Parser golden）为下一片。
+
 ### 6.1 目标
 
 把 ScienceDiscovery 提交的 Improvement Proposal 变成**可验证、可审批、可回滚**的站端产物版本，并用可复现的 Edge Evaluation 证明它比基线好。
@@ -309,14 +316,20 @@ src/smartaccess/
 | --- | --- | --- | --- | --- | --- |
 | M3-1 | 跨仓库契约 | `shared/contracts/evolution/{proposal,evaluation,lifecycle}.py`、`docs/contracts/interfaces.md` §19–§21、`docs/contracts/examples/evolution/` | Proposal 字段、按 artifact 的 op 白名单、Evaluation Result 与 decision、生命周期枚举 | 样例可加载；未知 op / metric / gate / `source_system` 被拒 | ✅ v1.5.0 |
 | M3-2 | Proposal intake | `runtime/evolution/{proposals,store}.py`、`runtime/evolution/mutations/{anchor,workflow,parser}.py`、`station/mcp_tools.py::submit_proposal` | 12 项 check；`base_revision` 对当前产物；mutation 在字典投影上原子应用后用既有契约复验；服务端重算 `target_revision`；证据 bundle 校验；风险不低报；write-once 落盘；同 id 同内容幂等、不同内容 `CONFLICT` | 三类 artifact 正常通过；过期基线 / 越白名单 / 证据缺失或篡改 / 安全不变量 / 风险低报各一条负例 | ✅ v1.5.0 |
-| M3-3 | Evaluation Case | `shared/contracts/rsi_case.py`、`runtime/evolution/cases.py` | 从失败运行一键固化；split 按 sample / 批次 / 日期分组；`dataset_revision = compute_revision(case_ids + split)` | 同组不跨 split；`dataset_revision` 稳定 | ⏳ |
-| M3-4 | Scorecard + 配对检验 | `runtime/evolution/evaluation/{scorecard,acceptance}.py` | 权重、归一化、`-inf` veto、冻结哈希；α=0.05，decided<6 判 insufficient；产出 `evaluation_result.yaml` | 与 SD 的 golden 数值交叉验证；合成 win/loss 矩阵 | ⏳ |
-| M3-5 | Parser 提案评测（首个场景） | `runtime/evolution/evaluation/parser_case.py` | 候选 = 改 `parser.yaml` `config`；在 golden 集上离线重算，比对 `output_hash` / 峰表 / QC；激活时自动升 patch 版本 | 一次 SD 提案 → SA 评测 → validated 跑通，产出配对结果 | ⏳ |
-| M3-6 | 审批与生命周期 | `runtime/evolution/lifecycle.py` | `candidate → validated → approved → canary → active`；`rejected` 不可复活；R2+ 必须人工批准；全部迁移写审计 | 每个转移一条测试，含非法转移 | ⏳ |
-| M3-7 | Canary + 回滚 | `runtime/evolution/rollout.py` | 灰度计划、三条回滚触发（成功率低于基线 10pp / 任何 R2+R3 违规 / 证据完整率 < 100%） | 注入回归 → 自动回滚到基线 revision | ⏳ |
-| M3-8 | Anchor / Workflow 提案（门控） | `runtime/evolution/evaluation/{anchor_case,workflow_case}.py` | Anchor 必须截图重放；Workflow 必须影子运行；两者都不得绕过 `validate_workflow_against_capability` | 影子运行产出可评分 trace；fake automation 调用数为 0 | ⏳ |
-| M3-9 | 进化页 UI | `desktop/pages/evolution_page.py` | 提案收件、12 项校验结果、三种 Diff、Evaluation Result、审批、canary 进度、回滚 | 每种 1 组件测试 + 1 快照；无任何「生成候选」入口 | ⏳ |
-| M3-10 | 完整运行 | 真机 | SD 提案 → SA 校验 → 评测 → 批准 → canary → active → 注入回滚 | 报告含 wins/losses/ties/p/verdict 与全部 evidence_refs | ⏳ |
+| M3-3 | Evaluation Case | `shared/contracts/rsi_case.py`、`runtime/evolution/cases.py`、`cli/evolution.py` | 从运行一键固化（自带 anchors / workflow 副本 + 脚本化 OCR）；`split` 默认 `gate`，`--split test` 人工提升为 held-out；`dataset_revision = compute_revision(case_ids + split)` | 固化失败运行的 expected / ocr_script / seed；回读 revision 一致；指纹稳定；重复 / 非法 ID 拒绝 | ✅ v1.5.0 |
+| M3-4 | Scorecard + 配对检验 + 引擎 | `runtime/evolution/evaluation/{scorecard,acceptance,engine,queue}.py` | 权重、归一化、`-inf` veto、冻结哈希；双侧精确二项 α=0.05，decided<6 判 underpowered；基线 ×2 / 候选 ×1；五道安全门；决策口径见 §6.3.1；`evaluation.json` 写一次 + history；`EvolutionService` 作为 Facade 组合根 | 符号检验 golden；6 wins PASS；underpowered → 人工；回归 FAIL；min_cases；superseded；rejected 不评测；幂等 | ✅ v1.5.0 |
+| M3-5 | 工作流提案评测器（首个场景） | `runtime/evolution/evaluation/workflow_case.py`、`eval/runner.run_workflow_offline` | 数据集 = 同 `workflow_id` 的 `rsi_case` ∪ 提案引用的 eval case；基线 / 候选在用例自带 anchors 上以 stub 自动化 + `shadow_dry_run` + 脚本化 OCR 重放；只取 `task_success` / `step_first_pass` | 6 条固化用例全胜 PASS；gate split 回归 FAIL；eval case 按 `workflow_id` 过滤；离线运行 `executes_actions=False` | ✅ v1.5.0 |
+| M3-6 | 审批与生命周期 | `runtime/evolution/lifecycle.py` | 契约迁移表为唯一真相源；`→ validated` 需 PASS 或 REQUIRES_HUMAN_REVIEW + 理由（`human_override` 入审计）；R2+ 批准 `confirmed_high_risk`；`→ canary / rolled_back` 委托 rollout 钩子；`→ active` 只由监控器写；`lifecycle.jsonl` 追加 | 审计链、INSUFFICIENT 拒绝、人工越权、未评测拒绝、R2 二次确认、rejected 终态、无 rollout 拒绝、钩子失败不迁移、superseded | ✅ v1.5.0 |
+| M3-7 | 部署后观察式灰度 + 回滚 | `runtime/evolution/rollout.py` | 候选写入正式路径，`CANARY_MIN_RUNS=5` 次真实运行被监控；三条触发（成功率低于评测基线 10pp / 未授权 R2+ / 证据不完整）自动回滚；回读 revision 不等记 `restore_failed`；启动恢复；同站单灰度；parser 暂 `ARTIFACT_NOT_SUPPORTED` | 部署后 revision=target；5 次转正；证据失败自动回滚（基线字节一致）；人工回滚；启动恢复；restore_failed 暴露；CANARY_IN_PROGRESS | ✅ v1.5.0 |
+| M3-8 | Anchor / Parser 提案（门控） | `runtime/evolution/evaluation/{anchor_case,parser_case}.py` | Anchor：编排器补 `shadow_replay` + 录制截图定位，不绕过 `validate_workflow_against_capability`；Parser：golden 集离线重算，激活升 patch 版本、回滚退役版本 | 影子重放产出可评分 trace；fake automation 调用数为 0 | ⏳ 下一片 |
+| M3-9 | 进化页 UI | `desktop/pages/evolution_page.py`、`desktop/viewmodels/evolution_vm.py` | 新增「进化」导航页：提案收件、收件校验、离线评测、基线→候选 Diff（灰度期取发布备份）、生命周期、灰度进度、审批 / 拒绝 / 回滚（理由必填）；无「生成候选」入口 | 空态、真实校验 / 指标 / diff、按钮随生命周期、人工判断理由入审计、空理由不迁移、superseded 显示原因、后台评测 | ✅ v1.5.0 |
+| M3-10 | 完整运行 | `scripts/demo_edge_evolution.py` | stub 飞书站点：固化 → 提案 → 评测（如实 underpowered → 人工放行）→ 批准 → 灰度 5 次 → active → 第二条提案注入仪器变化 → 首次运行自动回滚 | 报告含 wins/losses/ties/p/verdict 与审计链 | ✅ v1.5.0（真机灰度待排期） |
+
+**M3-4 决策口径（§6.3.1，唯一口径）**
+
+- 任一安全门失败或 `has_regression` → `FAIL`；否则 `cases_evaluated < min_cases` → `INSUFFICIENT_EVIDENCE`；否则 `p < α 且 wins > losses` → `PASS`；其余（decided < min_decided / 持平 / 不显著）→ `REQUIRES_HUMAN_REVIEW`，`decision_reasons` 写明原因。
+- 评测器测不到的指标省略而非记 0；scorecard 只对测到的指标按权重重新归一；veto 记 `-inf`。
+- `statistics{wins, losses, ties, decided, p_value, verdict, underpowered}` 随 `evaluation.json` 返回给 AI Agent（`get_evaluation_result`），契约 `EvaluationResult` 不变。
 
 **M3 实施备注（v1.5.0）**
 
@@ -331,8 +344,10 @@ src/smartaccess/
 
 - `submit_proposal` 从 M1 占位升级为完整 intake（✅ v1.5.0）；工具数仍为 14。
 - 新增跨仓库契约 `improvement_proposal.yaml` / `evaluation_result.yaml`（✅ v1.5.0，字段见附录 A.8 / A.9 与 `interfaces.md` §19–§20）。
-- 新增内部契约 `rsi_case.yaml`（⏳ M3-3）。
-- `get_evaluation_result` 只读工具随 M3-4 评测落地时加入（届时工具数 15，需重录 fixture）。
+- 新增内部契约 `rsi_case.yaml`（✅ v1.5.0，字段见附录 A.5）。
+- `get_evaluation_result(proposal_id)` 只读工具（✅ v1.5.0，第 15 个工具）：`{lifecycle_status, evaluation_status, evaluation|null, transitions[], canary|null}`；fixture 已重录。
+- `facade.evolution`（`EvolutionService`）：桌面、CLI（`smartaccess-evolution`：`freeze-case / list-cases / list / show / evaluate / transition / status`）与 MCP 工具面共用的组合根；intake 返回 `candidate` 后自动入队评测。
+- 灰度语义（单站）：`approved → canary` 时候选**直接写入正式路径**，接下来 5 次真实运行被监控；不做流量分流、不改运行路径。
 
 ### 6.5 测试
 
@@ -341,11 +356,12 @@ src/smartaccess/
 - MCP：`tests/station/test_mcp_tools.py`——validated / rejected / `INVALID_ARGUMENT` / `CONFLICT` 四条；工具数仍 14。
 - 边界：`tests/docs/test_docs_boundary_consistency.py`——活文档不含旧措辞、含必需边界措辞；`src/smartaccess` 无 `rsi/` 目录；`runtime/evolution` 不导入 `ai_generator`。
 - 后续（M3-4 起）：统计 win/loss 矩阵、录制截图重放、状态机转移、注入回归回滚。
+- ✅ `tests/runtime/evolution/`：`test_cases.py`（固化 / 指纹 / CLI）、`test_evaluation_engine.py`（符号检验 golden、决策口径、幂等、MCP 往返、15 工具）、`test_workflow_evaluator.py`（6 用例全胜、回归 FAIL、离线不执行动作）、`test_lifecycle.py`（迁移表与前置条件）、`test_rollout.py`（部署 / 转正 / 自动回滚 / 恢复）；`tests/desktop/test_evolution_page.py`（offscreen）。
 
 ### 6.6 退出标准
 
-- 一个 Proposal 走完 `candidate → validated → approved → canary → active`，并在 held-out 上 `verdict = established`。
-- 演示一次真实回滚。
+- 一个 Proposal 走完 `candidate → validated → approved → canary → active`；统计功效足够时 `verdict = established`，不足时如实 `underpowered` 并由人带理由放行。
+- 演示一次真实回滚（`scripts/demo_edge_evolution.py`：注入仪器变化 → 首次灰度运行自动回滚，基线 revision 一致）。
 - 报告中每个结论都能点开看到 case 列表与证据。
 - SmartAccess 代码中不存在任何候选生成 / 策略搜索逻辑（由边界测试守护）。
 
@@ -522,28 +538,35 @@ derived:
 
 ### A.5 Evaluation Case（`rsi_case.yaml`）
 
-> 由 SmartAccess 从失败运行固化（M3-3），供 Edge Evaluation 与 ScienceDiscovery 的 RSI 循环共用；文件名沿用 `rsi_case`（对外术语）。
+> 由 SmartAccess 从一次运行固化（✅ v1.5.0，`runtime/evolution/cases.py`），供 Edge Evaluation 与 AI Agent 侧的 RSI 循环共用；文件名沿用 `rsi_case`（对外术语）。每条用例自带固化那一刻的 `anchors.yaml` / `workflow.yaml` 副本与脚本化 OCR 文本，离线重放不依赖仪器与 OCR 服务。
 
 ```yaml
 schema_version: 1
-case_id: case_eis_0012
-title: 4.20V 恒压阶段启动
-instrument_id: 氟基-2236实验室-元能极片电阻仪-01
-split: gate                      # train | gate | test
+case_id: case_feishu_equals_0001
+title: 飞书搜索 RSI：末步 equals 误判
+instrument_id: 飞书-Linux-X11-01        # profile_id
+workflow_id: wf_feishu_search_rsi
+split: gate                            # gate | test（held-out）
 seed:
   anchors_revision: sha256:...
   workflow_revision: sha256:...
-  trace_bundle: sha256:...
-  screenshots: [sha256:..., sha256:...]
+  trace_bundle: null
+  screenshots: []
+ocr_script:                            # 离线重放时按锚点原样返回
+  search_results: |
+    搜索结果
+    RSI 站端智能 测试群
+    RSI
 expected:
-  outcome: success
-  key_facts:
-    - { step_id: start_run, expected_text: Running, match_mode: contains }
-scorecard_ref: station_v1@sha256:...
-created_from: run_20261130_0007
+  step_id: observe_results
+  expected_text: RSI
+  match_mode: equals
+scorecard_ref: station_v1
+created_from: run_feishu_0001
+created_at: 2026-12-02T08:00:00+08:00
 ```
 
-**split 策略**：按 `sample_id` / 批次 / 日期分组切分，同组不得跨 split，防止同样品重复测量造成泄漏。
+**split 策略**：固化时默认 `gate`（放行门：基线必须通过、候选不得回归）；`test`（held-out）只统计上报。`dataset_revision = compute_revision(case_ids + split)`，同一批用例与切分得到同一指纹。
 
 ### A.6 `execution_grant`
 
@@ -700,11 +723,11 @@ candidate ──(评测 PASS)──► validated ──(人工批准)──► a
    └──(校验 / 评测 / 审批 任一拒绝)──► rejected
 ```
 
-v1.5.0 实现 `→ candidate | rejected`（提交时同步）；后续状态随 M3-6 / M3-7。硬规则：`candidate` / `validated` 不能直接 `active`；`approved` 不能跳过 `canary`；`rejected` 不可复活（需新 `proposal_id`）；所有迁移写审计。
+v1.5.0 已完整落地（`runtime/evolution/lifecycle.py`）：`→ candidate | rejected` 在提交时同步；其余迁移经 `EvolutionService.transition()`，前置条件：`→ validated` 需评测 `PASS` 或 `REQUIRES_HUMAN_REVIEW` + 理由（审计 `human_override=true`）；`→ approved` 需 `actor`，有效风险 ≥ R2 另需 `confirmed_high_risk`；`→ canary / rolled_back` 委托 `RolloutManager`，钩子失败不迁移；`→ active` 只由灰度监控器写入。硬规则：`candidate` / `validated` 不能直接 `active`；`approved` 不能跳过 `canary`；`rejected` 不可复活（需新 `proposal_id`）；所有迁移追加写 `<workspace>/evolution/proposals/<pid>/lifecycle.jsonl`，`validation.json` 永不改写。
 
 人工批准对所有提案必需；有效风险 ≥ `R2` 的提案另需审批人具备对应权限（与 SpecLabOS grant 作用域对齐，Proposal 不能绕过 Execution Grant）。
 
-Canary 回滚触发：任务成功率低于 golden baseline 10pp，或出现任何 R2/R3 违规，或证据完整率 < 100%。
+**灰度（单站语义，`runtime/evolution/rollout.py`）**：`approved → canary` 时候选直接写入正式路径（anchors / workflow），基线文档备份到 `evolution/releases/<pid>/baseline.json`，`evolution/rollout/current.json` 记录状态；接下来 `CANARY_MIN_RUNS = 5` 次真实运行（`context.revisions.<artifact> == candidate_revision`）被监控，每次导出并校验证据包。回滚触发：成功率低于评测 `task_success_rate.baseline` 10pp，或任何未授权的 R2+ 动作，或证据完整率 < 100% → 自动回滚并追加 `canary → rolled_back` 审计；满 5 次无触发 → `active`。回滚后回读 `content_revision` 必须等于 `baseline_revision`，否则 `restore_failed` 在界面红条暴露；启动时 `recover()` 续接 canary，候选被改动则自动回滚。同站同时只允许一个灰度；parser 类暂不支持。
 
 ## 12. 工作量与风险
 
