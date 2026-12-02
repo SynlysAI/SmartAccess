@@ -117,6 +117,7 @@
 - 事实：intake 落盘的 `validation.json` 只有 11 项 check（`persisted` 仅在 MCP 响应追加）；`WorkflowService` 与 `RolloutManager` 有进程内缓存——CLI 与桌面不要同时对一个工作区做写操作；stub 站点里 `_window_title` 必须设为窗口签名否则运行在窗口检测处失败且零 trace；Feishu 多行 OCR + `equals` 是稳定的"基线失败 / 候选通过"案例。
 - 测试：`tests/runtime/evolution/` 五个文件 + `tests/desktop/test_evolution_page.py`；全量回归通过；`scripts/demo_edge_evolution.py` 端到端（约 4 分钟）。
 - 待办：M3-8（Anchor 截图重放需编排器 `shadow_replay`；Parser golden + patch 版本激活 / 退役）、SD 侧自动 Proposal 与 `get_evaluation_result` 消费联调、失败卡片「转为评测用例」按钮、真机灰度、SpecLabOS grant 作用域对齐。
+- UX 修正（用户反馈：解释文字太多、五张表平铺不引导、显得不专业）：进化页重做为 步骤条 + 单主按钮 + 数字格 + 标签页；用户定义的「AI ready」= 人机同源（界面只呈现 Agent 通过 MCP 能读到的同一套事实，人只做一个决定），不加 AI 生成文字。离屏渲染必须 `apply_theme(app)`，否则 StatusPill / 按钮样式不生效，会误判为"没渲染"。
 
 ### MVP 阶段
 

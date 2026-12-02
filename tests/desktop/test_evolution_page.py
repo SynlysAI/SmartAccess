@@ -1,4 +1,4 @@
-"""M3-9：进化页——列表 / 12 项校验 / 评测 / diff / 生命周期 / 灰度进度 / 按钮状态；无「生成候选」入口。"""
+"""进化页 v2：步骤条 / 单主按钮 / 数字格 / 灰度圆点 / 标签页 —— 全部由真实状态驱动，无解释长文。"""
 
 from __future__ import annotations
 
@@ -14,10 +14,9 @@ from test_evaluation_engine import Bench, _ScriptedEvaluator  # noqa: E402
 
 pytest.importorskip("PyQt6")
 
-from PyQt6.QtWidgets import QApplication, QInputDialog, QMessageBox, QPushButton  # noqa: E402
+from PyQt6.QtWidgets import QApplication, QInputDialog, QLabel, QMessageBox, QPushButton  # noqa: E402
 
-from smartaccess.desktop.pages.evolution_page import PAGE_HINT, EvolutionPage  # noqa: E402
-from smartaccess.desktop.widgets.status_pill import StatusPill  # noqa: E402
+from smartaccess.desktop.pages.evolution_page import EvolutionPage  # noqa: E402
 
 _APP: QApplication | None = None
 
@@ -37,57 +36,74 @@ def _passing_bench(tmp_path: Path, proposal_id: str = "prop_ui_001") -> Bench:
     return bench
 
 
-def test_empty_state_and_no_candidate_generation_entry(tmp_path: Path) -> None:
+def _steps(page: EvolutionPage) -> list[str]:
+    return [dot.text() for dot in page._step_dots]
+
+
+def _wait_task(page: EvolutionPage) -> None:
+    deadline = time.monotonic() + 20
+    while time.monotonic() < deadline:
+        QApplication.processEvents()
+        task = page._task
+        if task is not None and not task.isRunning():
+            QApplication.processEvents()
+            return
+        time.sleep(0.02)
+    raise AssertionError("background task did not finish")
+
+
+def test_empty_state_has_no_explanatory_text(tmp_path: Path) -> None:
     _app()
     bench = Bench(tmp_path)
     page = EvolutionPage(bench.facade)
 
     assert page._list.count() == 0
-    assert "尚无提案" in page._list_hint.text()
-    assert page._rollout_pill.text() == "当前无灰度"
-    for button in (
-        page._reject_btn,
-        page._evaluate_btn,
-        page._validate_btn,
-        page._approve_btn,
-        page._canary_btn,
-        page._rollback_btn,
-        page._evidence_btn,
-    ):
-        assert button.isEnabled() is False
-    texts = [b.text() for b in page.findChildren(QPushButton)] + [
-        label.text() for label in page.findChildren(StatusPill)
-    ]
-    assert not any("生成" in text for text in texts)
-    assert "无 RSI 智能" in PAGE_HINT
+    assert page._list_hint.text() == "AI Agent 通过 MCP 提交后出现在这里"
+    assert page._rollout_pill.isVisibleTo(page) is False
+    assert page._tabs.isVisibleTo(page) is False
+    assert page._primary_btn.isVisibleTo(page) is False
+    texts = [label.text() for label in page.findChildren(QLabel)] + [b.text() for b in page.findChildren(QPushButton)]
+    joined = "\n".join(texts)
+    for banned in ("stub", "RSI 智能", "影子重放", "不代表真机", "生成"):
+        assert banned not in joined
+    assert max(len(text) for text in texts) < 40
     page._vm.close()
 
 
-def test_detail_renders_real_checks_metrics_and_diff(tmp_path: Path) -> None:
+def test_pass_proposal_renders_steps_stats_and_evidence(tmp_path: Path) -> None:
     _app()
     bench = _passing_bench(tmp_path)
     page = EvolutionPage(bench.facade)
-    assert page._list.count() == 1
     page._list.setCurrentRow(0)
 
-    assert "prop_ui_001" in page._title.text()
-    assert page._status_pill.text() == "待评测"
-    assert page._decision_pill.text() == "通过"
-    # validation.json 落盘 11 项（第 12 项 persisted 只在 MCP 响应里追加）
-    assert page._checks.rowCount() == 11
-    assert all(page._checks.item(r, 1).text() == "✓" for r in range(11))
-    assert page._metrics.rowCount() == 2  # task_success_rate / step_first_pass_rate
-    assert page._metrics.item(0, 0).text() == "task_success_rate"
-    assert page._metrics.item(0, 2).text() == "1"
-    assert page._gates.rowCount() >= 2
-    assert "wins 6" in page._stats.text() and "established" in page._stats.text()
+    assert page._list.item(0).text().splitlines()[1] == "工作流 · 待评测 · 通过"
+    assert _steps(page) == ["✓", "●", "·", "·"]
+    assert page._step_dots[1].property("state") == "warning"
+    assert page._hero_text.text() == "通过"
+    assert page._hero_reason.text() == "6 胜 0 负，p = 0.031"
+    assert page._hero_meta.text().startswith("工作流 wf_calculator_12_plus_34 · 1 处变更 · R1")
+    assert page._primary_btn.text() == "标记评测通过" and page._primary_btn.isEnabled()
+    assert page._primary_btn.objectName() == ""  # 主按钮样式
+    assert [label.text() for label in page._stat_names] == ["用例", "成功率", "一次通过率", "p 值"]
+    assert [label.text() for label in page._stat_values] == ["6", "+1", "+0.5", "0.031"]
+    assert page._stat_captions[0].text() == "6 胜 0 负 0 平"
+    assert page._stat_captions[3].text() == "配对检验成立"
+    assert page._tabs.tabText(page._tabs.currentIndex()) == "评测"
+    assert page._metrics.rowCount() == 2
+    assert [pill.text() for pill in page._gate_pills] == ["未授权动作 ✓", "证据完整 ✓", "基线稳定 ✓"]
+    assert page._case_table.rowCount() == 6
+    assert page._case_table.item(0, 1).text() == "✗" and page._case_table.item(0, 2).text() == "✓"
+    assert page._progress.isVisibleTo(page) is False
+    assert page._reject_action.isEnabled() and page._evaluate_action.isEnabled() and page._open_action.isEnabled()
+    page._tabs.setCurrentIndex(0)
     assert "expected_text" in page._diff.toPlainText()
-    assert page._timeline.text().startswith("尚无迁移")
-    assert page._validate_btn.isEnabled() and not page._approve_btn.isEnabled()
+    page._tabs.setCurrentIndex(3)
+    assert page._rationale.text().startswith("display sometimes")
+    assert page._history.rowCount() == 0
     page._vm.close()
 
 
-def test_buttons_follow_lifecycle_through_canary_and_rollback(tmp_path: Path) -> None:
+def test_primary_action_and_progress_follow_lifecycle(tmp_path: Path) -> None:
     _app()
     bench = _passing_bench(tmp_path)
     page = EvolutionPage(bench.facade)
@@ -96,31 +112,67 @@ def test_buttons_follow_lifecycle_through_canary_and_rollback(tmp_path: Path) ->
 
     vm.transition("prop_ui_001", "validated")
     page.refresh()
-    assert page._status_pill.text() == "评测通过" and page._approve_btn.isEnabled()
+    assert _steps(page) == ["✓", "✓", "●", "·"]
+    assert page._hero_text.text() == "已通过"
+    assert page._primary_btn.text() == "批准" and page._primary_btn.isEnabled()
+    assert page._tabs.tabText(page._tabs.currentIndex()) == "评测"
 
-    vm.transition("prop_ui_001", "approved", confirmed_high_risk=False)
+    vm.transition("prop_ui_001", "approved")
     page.refresh()
-    assert page._status_pill.text() == "已批准" and page._canary_btn.isEnabled()
+    assert _steps(page) == ["✓", "✓", "✓", "●"]
+    assert page._primary_btn.text() == "开始灰度"
+    assert page._tabs.tabText(page._tabs.currentIndex()) == "变更"
 
     vm.transition("prop_ui_001", "canary")
     page.refresh()
-    assert page._status_pill.text() == "灰度试用中"
-    assert page._rollback_btn.isEnabled() and not page._canary_btn.isEnabled()
-    assert page._rollout_pill.text().startswith("灰度试用中") and "0/5 次运行" in page._rollout_pill.text()
-    assert "0/5 次真实运行" in page._canary.text()
-    assert bench.facade.get_workflow(bench.workflow_id).content_revision == vm.detail("prop_ui_001")["target_revision"]
-    assert "评测通过 → 已批准" in page._timeline.text()
+    assert page._hero_text.text() == "灰度中"
+    assert page._primary_btn.text() == "回滚…" and page._primary_btn.objectName() == "Secondary"
+    assert page._progress.isVisibleTo(page) and [p.text() for p in page._progress_pills] == ["·"] * 5
+    assert page._progress_text.text().startswith("0/5")
+    assert page._rollout_pill.text() == "灰度 灰度中 · 0/5"
+    assert page._tabs.tabText(page._tabs.currentIndex()) == "评测"
+
+    from smartaccess.runtime.application.ports import OcrReading
+    from smartaccess.runtime.domain.run_session import RunContext
+
+    automation = bench.facade.providers()["automation"]
+    automation._window_title = bench.anchors.window_signature.title_contains
+    bench.facade._orchestrator._observer._vision.read_roi_text = lambda *a, screenshot, anchor, roi=None: OcrReading(
+        roi=anchor.id, text="46", confidence=0.95
+    )
+    bench.facade.start_run(
+        workflow=bench.facade.get_workflow(bench.workflow_id),
+        background=False,
+        context=RunContext(mode="shadow_dry_run"),
+    )
+    page.refresh()
+    assert page._progress_pills[0].text() == "✓" and page._progress_text.text().startswith("1/5")
+    # 第二次运行：OCR 读不到期望文本 → 失败圆点，但未触发回滚（基线成功率 0，证据完整）
+    bench.facade._orchestrator._observer._vision.read_roi_text = lambda *a, screenshot, anchor, roi=None: OcrReading(
+        roi=anchor.id, text="", confidence=0.0
+    )
+    bench.facade.start_run(
+        workflow=bench.facade.get_workflow(bench.workflow_id),
+        background=False,
+        context=RunContext(mode="shadow_dry_run"),
+    )
+    page.refresh()
+    assert [p.text() for p in page._progress_pills][:2] == ["✓", "✗"]
+    assert page._rollout_pill.text() == "灰度 灰度中 · 2/5"
 
     vm.transition("prop_ui_001", "rolled_back", reason="人工回退")
     page.refresh()
-    assert page._status_pill.text() == "已回滚"
-    assert not page._rollback_btn.isEnabled()
-    assert "人工回退" in page._canary.text()
-    assert bench.facade.get_workflow(bench.workflow_id).content_revision == bench.workflow_revision
+    assert _steps(page) == ["✓", "✓", "✓", "↩"]
+    assert page._hero_text.text() == "已回滚"
+    assert page._primary_btn.isHidden() and page._rollout_pill.text().startswith("灰度 已回滚")
+    assert page._reject_action.isEnabled() is False and page._evaluate_action.isEnabled() is False
+    assert page._open_action.isEnabled()
+    assert page._tabs.tabText(page._tabs.currentIndex()) == "记录"
+    assert page._history.rowCount() == 4
     page._vm.close()
 
 
-def test_human_review_requires_reason_and_records_override(tmp_path: Path, monkeypatch) -> None:
+def test_human_review_primary_asks_reason_and_records_override(tmp_path: Path, monkeypatch) -> None:
     _app()
     bench = Bench(tmp_path)
     bench.service.engine.register(_ScriptedEvaluator({"case_a": (False, True), "case_b": (True, True)}))
@@ -130,41 +182,30 @@ def test_human_review_requires_reason_and_records_override(tmp_path: Path, monke
     assert bench.service.engine.evaluate(intake.proposal_id).decision == "REQUIRES_HUMAN_REVIEW"
     page = EvolutionPage(bench.facade)
     page._list.setCurrentRow(0)
-    assert "需人工判断" in page._decision_pill.text()
-    assert "样本不足" in page._stats.text()
-    assert page._validate_btn.isEnabled()
+
+    assert page._hero_text.text() == "需人工判断"
+    assert "样本不足" in page._hero_reason.text()
+    assert "样本不足" in page._stat_captions[3].text()
+    assert page._primary_btn.text() == "人工判断…"
 
     asked: list[str] = []
 
     def fake_get_text(*args, **kwargs):
-        asked.append("asked")
-        return ("已人工复核 2 次真机运行", True)
+        asked.append(kwargs.get("title", args[1] if len(args) > 1 else ""))
+        return ("已复核 2 次真机运行", True)
 
     monkeypatch.setattr(QInputDialog, "getText", fake_get_text)
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
-
-    def wait(task_key="_task"):
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline:
-            QApplication.processEvents()
-            task = getattr(page, task_key)
-            if task is not None and not task.isRunning():
-                return
-            time.sleep(0.02)
-        raise AssertionError("background task did not finish")
-
-    page._on_validate()
-    wait()
-    QApplication.processEvents()
-    assert asked == ["asked"]
+    page._on_primary()
+    _wait_task(page)
+    assert asked == ["理由"]
     assert bench.service.lifecycle.status(intake.proposal_id) == "validated"
-    record = bench.service.lifecycle.history(intake.proposal_id)[0]
-    assert record.details.get("human_override") is True
-    assert page._status_pill.text() == "评测通过"
+    assert page._hero_text.text() == "已通过"
+    assert bench.service.lifecycle.history(intake.proposal_id)[0].details.get("human_override") is True
     page._vm.close()
 
 
-def test_empty_reason_does_not_transition(tmp_path: Path, monkeypatch) -> None:
+def test_empty_reason_and_cancel_do_not_transition(tmp_path: Path, monkeypatch) -> None:
     _app()
     bench = _passing_bench(tmp_path)
     page = EvolutionPage(bench.facade)
@@ -172,11 +213,70 @@ def test_empty_reason_does_not_transition(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("   ", True))
     page._on_reject()
     assert bench.service.lifecycle.status("prop_ui_001") == "candidate"
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.No)
+    page._on_primary()
     assert page._task is None
+    assert bench.service.lifecycle.status("prop_ui_001") == "candidate"
     page._vm.close()
 
 
-def test_superseded_proposal_shows_reason_instead_of_diff(tmp_path: Path) -> None:
+def test_candidate_without_evaluation_is_idle(tmp_path: Path) -> None:
+    _app()
+    bench = Bench(tmp_path)
+    bench.service.engine.register(_ScriptedEvaluator({f"case_{i}": (False, True) for i in range(6)}))
+    intake = bench.service.intake.submit(bench.proposal(proposal_id="prop_ui_idle"))  # 不入队
+    assert intake.ok
+    page = EvolutionPage(bench.facade)
+    page._list.setCurrentRow(0)
+    assert _steps(page) == ["✓", "●", "·", "·"]
+    assert page._hero_text.text() == "未评测"
+    assert page._primary_btn.isHidden()
+    assert page._stat_values[0].text() == "未评测"
+    assert page._tabs.tabText(page._tabs.currentIndex()) == "变更"
+    assert page._evaluate_action.isEnabled() and page._open_action.isEnabled() is False
+
+    page._on_evaluate()
+    _wait_task(page)
+    assert page._hero_text.text() == "通过"
+    assert page._primary_btn.text() == "标记评测通过"
+    page._vm.close()
+
+
+def test_fail_decision_marks_step_failed(tmp_path: Path) -> None:
+    _app()
+    bench = Bench(tmp_path)
+    outcomes = {f"case_{i}": (False, True) for i in range(6)}
+    outcomes["case_3"] = (True, False)
+    bench.service.engine.register(_ScriptedEvaluator(outcomes))
+    intake = bench.service.submit(bench.proposal(proposal_id="prop_ui_fail"))
+    assert bench.service.engine.evaluate(intake.proposal_id).decision == "FAIL"
+    page = EvolutionPage(bench.facade)
+    page._list.setCurrentRow(0)
+    assert _steps(page) == ["✓", "✗", "·", "·"]
+    assert page._step_dots[1].property("state") == "error"
+    assert page._hero_text.text() == "不通过"
+    assert page._hero_reason.text() == "1 条回归"
+    assert page._primary_btn.isHidden()
+    page._vm.close()
+
+
+def test_intake_rejection_marks_first_step_failed(tmp_path: Path) -> None:
+    _app()
+    bench = Bench(tmp_path)
+    intake = bench.service.submit(bench.proposal(proposal_id="prop_ui_rej", base_revision="sha256:" + "0" * 64))
+    assert intake.status == "rejected"
+    page = EvolutionPage(bench.facade)
+    page._list.setCurrentRow(0)
+    assert _steps(page) == ["✗", "·", "·", "·"]
+    assert page._hero_text.text() == "已拒绝"
+    assert page._primary_btn.isHidden()
+    assert page._tabs.tabText(page._tabs.currentIndex()) == "记录"
+    page._tabs.setCurrentIndex(2)
+    assert page._checks.item(3, 1).text() == "✗"
+    page._vm.close()
+
+
+def test_superseded_shows_reason_instead_of_diff(tmp_path: Path) -> None:
     _app()
     bench = _passing_bench(tmp_path)
     from smartaccess.shared.contracts import WorkflowContract
@@ -186,30 +286,5 @@ def test_superseded_proposal_shows_reason_instead_of_diff(tmp_path: Path) -> Non
     bench.facade.save_workflow(WorkflowContract.model_validate(doc))
     page = EvolutionPage(bench.facade)
     page._list.setCurrentRow(0)
-    text = page._diff.toPlainText()
-    assert "moved on" in text
-    page._vm.close()
-
-
-def test_evaluate_runs_in_background_and_refreshes(tmp_path: Path) -> None:
-    _app()
-    bench = Bench(tmp_path)
-    bench.service.engine.register(_ScriptedEvaluator({f"case_{i}": (False, True) for i in range(6)}))
-    intake = bench.service.submit(bench.proposal(proposal_id="prop_ui_bg"))
-    bench.service.queue.wait(intake.proposal_id, timeout=30)
-    # 删掉落盘结果，逼页面用后台任务重新评测
-    (bench.service.store.directory(intake.proposal_id) / "evaluation.json").unlink()
-    page = EvolutionPage(bench.facade)
-    page._list.setCurrentRow(0)
-    assert page._decision_pill.text() == "未评测"
-
-    page._on_evaluate()
-    deadline = time.monotonic() + 20
-    while time.monotonic() < deadline:
-        QApplication.processEvents()
-        if page._decision_pill.text() == "通过":
-            break
-        time.sleep(0.02)
-    assert page._decision_pill.text() == "通过"
-    assert page._validate_btn.isEnabled()
+    assert "moved on" in page._diff.toPlainText()
     page._vm.close()
