@@ -56,6 +56,7 @@ from .evaluation import (
     paired_sign_test,
 )
 from .evaluation.queue import EvaluationQueue
+from .lifecycle import LIFECYCLE_FILE, LifecycleError, LifecycleManager, LifecycleRecord
 from .service import EvolutionService, ProposalView
 
 __all__ = [
@@ -73,6 +74,10 @@ __all__ = [
     "EvaluationQueue",
     "EvaluationRun",
     "EvolutionService",
+    "LIFECYCLE_FILE",
+    "LifecycleError",
+    "LifecycleManager",
+    "LifecycleRecord",
     "IntakeResult",
     "Issue",
     "FrozenCase",

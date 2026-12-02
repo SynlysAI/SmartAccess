@@ -184,6 +184,7 @@ class EvaluationEngine:
             self.register(evaluator)
         self._now = clock or (lambda: datetime.now(UTC))
         self._version = app_version
+        self.status_resolver: Callable[[str], str | None] | None = None
 
     def register(self, evaluator: CaseEvaluator) -> None:
         self._evaluators[evaluator.artifact_type] = evaluator
@@ -240,14 +241,15 @@ class EvaluationEngine:
             raise ProposalNotFound(f"proposal '{proposal_id}' is not stored")
         proposal = ImprovementProposal.model_validate(stored.proposal["proposal"])
 
-        if stored.status != "candidate":
+        status = self.status_resolver(proposal_id) if self.status_resolver is not None else stored.status
+        if status in {"rejected", "rolled_back", "superseded"}:
             return self._persist(
                 EvaluationRun(
                     proposal_id=proposal_id,
                     status="not_applicable",
                     artifact_type=proposal.artifact_type,
                     artifact_id=proposal.artifact_id,
-                    error=f"proposal is {stored.status}; only candidates are evaluated",
+                    error=f"proposal is {status}; only live proposals are evaluated",
                 )
             )
 

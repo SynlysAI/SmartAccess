@@ -16,6 +16,7 @@ from smartaccess.shared.contracts.evolution import ImprovementProposal
 
 from .evaluation.engine import CaseEvaluator, EvaluationEngine, EvaluationRun, ProposalNotFound
 from .evaluation.queue import EvaluationQueue
+from .lifecycle import LifecycleManager
 from .proposals import EvidenceVerifier, IntakeResult, ProposalIntake, WorkspaceArtifactResolver
 from .store import ProposalStore, StoredProposal
 
@@ -91,6 +92,18 @@ class EvolutionService:
             app_version=__version__,
         )
         self.queue = EvaluationQueue(self.engine)
+        self.lifecycle = LifecycleManager(store=self.store, evaluation_load=self.engine.load, clock=clock)
+        self.engine.status_resolver = self.lifecycle.status
+
+    @property
+    def rollout(self) -> Any:
+        return self.lifecycle._rollout
+
+    @rollout.setter
+    def rollout(self, value: Any) -> None:
+        """挂接灰度管理器（M3-7 由 Facade 启动时装配）。"""
+
+        self.lifecycle._rollout = value
 
     # ------------------------------------------------------------------ intake
     def submit(self, proposal: ImprovementProposal) -> IntakeResult:
@@ -109,7 +122,7 @@ class EvolutionService:
             items.append(
                 ProposalView(
                     stored=stored,
-                    lifecycle_status=stored.status,
+                    lifecycle_status=self.lifecycle.status(stored.proposal_id) or stored.status,
                     evaluation_status=self.queue.status(stored.proposal_id) if run is None else run.status,
                     decision=run.decision if run is not None else None,
                     target_revision=stored.validation.get("target_revision"),
@@ -123,9 +136,10 @@ class EvolutionService:
         if stored is None:
             return None
         run = self.engine.load(proposal_id)
+        lifecycle_status = self.lifecycle.status(proposal_id) or stored.status
         return ProposalView(
             stored=stored,
-            lifecycle_status=stored.status,
+            lifecycle_status=lifecycle_status,
             evaluation_status=self.queue.status(proposal_id) if run is None else run.status,
             decision=run.decision if run is not None else None,
             target_revision=stored.validation.get("target_revision"),
@@ -155,5 +169,29 @@ class EvolutionService:
             "lifecycle_status": view.lifecycle_status,
             "evaluation_status": view.evaluation_status,
             "evaluation": run.to_dict() if run is not None else None,
-            "canary": None,
+            "transitions": [record.to_dict() for record in self.lifecycle.history(proposal_id)],
+            "canary": self.rollout.status(proposal_id) if self.rollout is not None else None,
         }
+
+    # ------------------------------------------------------------------ lifecycle
+    def transition(
+        self,
+        proposal_id: str,
+        target: str,
+        *,
+        reason: str = "",
+        confirmed_high_risk: bool = False,
+        actor: str | None = None,
+    ) -> dict[str, Any]:
+        """执行一次生命周期迁移（审批 / 拒绝 / 开始灰度 / 回滚）；返回最新视图。"""
+
+        self.lifecycle.transition(
+            proposal_id,
+            target,
+            actor=actor,
+            reason=reason,
+            confirmed_high_risk=confirmed_high_risk,
+        )
+        view = self.get_proposal(proposal_id)
+        assert view is not None
+        return view.to_dict()

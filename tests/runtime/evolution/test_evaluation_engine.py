@@ -45,11 +45,12 @@ NOW = datetime(2026, 12, 2, 9, 0, tzinfo=UTC)
 class _ScriptedEvaluator:
     """合成 win/loss 矩阵：每个 case 给定 (基线是否通过, 候选是否通过)。"""
 
-    artifact_type = "workflow"
-
-    def __init__(self, outcomes: dict[str, tuple[bool, bool]]) -> None:
+    def __init__(
+        self, outcomes: dict[str, tuple[bool, bool]], *, artifact_type: str = "workflow"
+    ) -> None:
         self.outcomes = outcomes
         self.calls = 0
+        self.artifact_type = artifact_type
 
     def cases(self, proposal, workspace_dir: Path) -> list[CaseSpec]:
         return [CaseSpec(case_id, "gate", "rsi_case") for case_id in self.outcomes]
