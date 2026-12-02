@@ -86,6 +86,7 @@ class OfflineRun:
     session: Any
     trace: list[RunTraceRecord]
     events: tuple[str, ...]
+    duration_seconds: float = 0.0
 
     @property
     def run_status(self) -> str:
@@ -122,6 +123,7 @@ def run_workflow_offline(
     from smartaccess.runtime.domain.run_session import RunContext
     from smartaccess.shared.config.settings import AppSettings
 
+    started = time.monotonic()
     with tempfile.TemporaryDirectory() as tmp:
         # 显式 stub：避免默认 local OCR / real 自动化去初始化外部依赖或触碰桌面。
         facade = build_runtime_facade(
@@ -158,7 +160,12 @@ def run_workflow_offline(
             context=RunContext(mode="shadow_dry_run", case_id=case_id),
         )
         trace = list(facade.get_trace(session.session_id))
-        return OfflineRun(session=session, trace=trace, events=tuple(events))
+        return OfflineRun(
+            session=session,
+            trace=trace,
+            events=tuple(events),
+            duration_seconds=round(time.monotonic() - started, 3),
+        )
 
 
 _DOC_EXAMPLES = {
