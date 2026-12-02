@@ -1,9 +1,12 @@
 """``smartaccess-evolution`` 命令行：Edge Evolution Runtime 的脚本化入口。
 
-子命令随 M3 里程碑逐步补齐；M3-3 先提供用例固化与浏览：
+子命令随 M3 里程碑逐步补齐：
 
 - ``freeze-case --session <id> [--split gate|test]``：把一次运行固化为 ``rsi_case``；
 - ``list-cases [--json]``：列出工作区里的全部用例与数据集指纹。
+- ``list [--json]``：列出提案（intake 结论、评测状态、决策）；
+- ``show <proposal_id> [--json]``：查看一条提案的 12 项校验与评测结果；
+- ``evaluate <proposal_id> [--wait]``：入队评测（``--wait`` 在当前线程同步评测）。
 
 命令行使用 stub 站点（不初始化 OCR / 自动化 / AI），只读写工作区文件。
 退出码：``0`` 成功，``1`` 业务失败，``2`` 用法错误。
@@ -71,6 +74,18 @@ def build_parser() -> argparse.ArgumentParser:
 
     listing = sub.add_parser("list-cases", help="列出全部 rsi_case")
     listing.add_argument("--json", action="store_true", help="输出 JSON")
+
+    proposals = sub.add_parser("list", help="列出全部提案")
+    proposals.add_argument("--json", action="store_true", help="输出 JSON")
+
+    show = sub.add_parser("show", help="查看一条提案")
+    show.add_argument("proposal_id", help="提案 ID")
+    show.add_argument("--json", action="store_true", help="输出 JSON")
+
+    evaluate = sub.add_parser("evaluate", help="评测一条 candidate 提案")
+    evaluate.add_argument("proposal_id", help="提案 ID")
+    evaluate.add_argument("--wait", action="store_true", help="在当前线程同步等待评测完成")
+    evaluate.add_argument("--json", action="store_true", help="输出 JSON")
 
     return parser
 
@@ -151,6 +166,84 @@ def _list_cases(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _list_proposals(args: argparse.Namespace) -> int:
+    service = _facade(_settings(args)).evolution
+    views = service.list_proposals()
+    rows = [view.to_dict() for view in views]
+    if args.json:
+        _print(rows)
+        return EXIT_OK
+    if not rows:
+        print("尚无提案")
+        return EXIT_OK
+    for row in rows:
+        print(
+            f"  {row['proposal_id']:<28} {row['artifact_type']:<9} {row['lifecycle_status']:<10} "
+            f"评测 {row['evaluation_status']:<8} 决策 {row.get('decision') or '-':<20} "
+            f"风险 {row.get('effective_risk_level')}"
+        )
+    return EXIT_OK
+
+
+def _show(args: argparse.Namespace) -> int:
+    service = _facade(_settings(args)).evolution
+    view = service.get_proposal(args.proposal_id)
+    if view is None:
+        print(f"提案不存在: {args.proposal_id}", file=sys.stderr)
+        return EXIT_FAIL
+    run = service.evaluation(args.proposal_id)
+    payload = {
+        **view.stored.validation,
+        "lifecycle_status": view.lifecycle_status,
+        "evaluation_status": view.evaluation_status,
+        "evaluation": run.to_dict() if run is not None else None,
+    }
+    if args.json:
+        _print(payload)
+        return EXIT_OK
+    print(
+        f"{view.proposal_id} · {view.proposal.artifact_type}/{view.proposal.artifact_id} · "
+        f"{view.lifecycle_status} · 风险 {view.effective_risk_level}"
+    )
+    for check in view.stored.validation.get("checks") or []:
+        mark = "✓" if check.get("passed") else "✗"
+        print(f"  {mark} {check.get('name')}: {check.get('detail')}")
+    for issue in view.stored.validation.get("issues") or []:
+        print(f"  ! {issue.get('code')}: {issue.get('message')}")
+    if run is None:
+        print(f"评测：{view.evaluation_status}")
+    else:
+        stats = run.statistics or {}
+        print(
+            f"评测：{run.status} · 决策 {run.decision or '-'} · "
+            f"wins {stats.get('wins', '-')} / losses {stats.get('losses', '-')} / "
+            f"ties {stats.get('ties', '-')} · p {stats.get('p_value', '-')}"
+        )
+        for reason in (run.result.decision_reasons if run.result else []):
+            print(f"  · {reason}")
+    return EXIT_OK
+
+
+def _evaluate(args: argparse.Namespace) -> int:
+    service = _facade(_settings(args)).evolution
+    if service.get_proposal(args.proposal_id) is None:
+        print(f"提案不存在: {args.proposal_id}", file=sys.stderr)
+        return EXIT_FAIL
+    run = service.evaluate(args.proposal_id, wait=args.wait)
+    if args.wait and run is not None and run.status in {"failed", "superseded", "not_applicable"}:
+        print(f"评测未通过: {run.status} {run.error or ''}".rstrip(), file=sys.stderr)
+        if args.json:
+            _print(run.to_dict())
+        return EXIT_FAIL
+    if args.json:
+        _print(run.to_dict() if run is not None else {"status": service.queue.status(args.proposal_id)})
+    else:
+        status = run.status if run is not None else service.queue.status(args.proposal_id)
+        decision = run.decision if run is not None else None
+        print(f"评测 {status}{(' · 决策 ' + decision) if decision else ''}")
+    return EXIT_OK
+
+
 def entrypoint(argv: list[str] | None = None) -> int:
     """命令行入口。"""
 
@@ -160,6 +253,12 @@ def entrypoint(argv: list[str] | None = None) -> int:
         return _freeze_case(args)
     if args.command == "list-cases":
         return _list_cases(args)
+    if args.command == "list":
+        return _list_proposals(args)
+    if args.command == "show":
+        return _show(args)
+    if args.command == "evaluate":
+        return _evaluate(args)
     parser.error(f"unknown command {args.command!r}")
     return EXIT_USAGE
 

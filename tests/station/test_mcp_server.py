@@ -45,6 +45,7 @@ EXPECTED_TOOLS = {
     "get_run_trace",
     "get_evidence_bundle",
     "submit_proposal",
+    "get_evaluation_result",
 }
 
 

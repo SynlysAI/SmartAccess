@@ -72,7 +72,7 @@ def test_apply_settings_starts_stops_and_restarts_immediately(tmp_path: Path, mo
     assert running.state == "running"
     assert running.url == f"http://127.0.0.1:{port}/mcp"
     assert running.token_source == "config"  # 界面显式配置，不是环境变量
-    assert _list_tools(running.url, "t_1") == 14
+    assert _list_tools(running.url, "t_1") == 15
 
     # 保存即生效：改端口并换 token，旧端点应消失，新端点用新凭据
     new_port = _free_port()
@@ -84,7 +84,7 @@ def test_apply_settings_starts_stops_and_restarts_immediately(tmp_path: Path, mo
     assert rotated.warning is None
     with pytest.raises(Exception):  # noqa: B017 - 旧端口已不再监听
         _list_tools(f"http://127.0.0.1:{port}/mcp", "t_1")
-    assert _list_tools(rotated.url, "t_2") == 14
+    assert _list_tools(rotated.url, "t_2") == 15
 
     stopped = facade.apply_mcp_settings(
         enabled=False, host="127.0.0.1", port=new_port, token=None
@@ -116,7 +116,7 @@ def test_regenerate_token_rotates_file_token_and_invalidates_old_one(tmp_path: P
     token_path = running.token_path
     assert token_path is not None
     old_token = token_path.read_text(encoding="utf-8").strip()
-    assert _list_tools(running.url, old_token) == 14
+    assert _list_tools(running.url, old_token) == 15
 
     rotated = facade.regenerate_mcp_token()
 
@@ -124,7 +124,7 @@ def test_regenerate_token_rotates_file_token_and_invalidates_old_one(tmp_path: P
     assert "已轮换" in rotated.reason
     new_token = token_path.read_text(encoding="utf-8").strip()
     assert new_token != old_token
-    assert _list_tools(rotated.url, new_token) == 14
+    assert _list_tools(rotated.url, new_token) == 15
     with pytest.raises(Exception):  # noqa: B017 - 旧凭据必须失效
         _list_tools(rotated.url, old_token)
 
@@ -152,7 +152,7 @@ def test_regenerate_token_replaces_ui_configured_token(tmp_path: Path) -> None:
     running = facade.apply_mcp_settings(enabled=True, host="127.0.0.1", port=port, token="ui_tok")
     assert running.state == "running"
     assert running.token_source == "config"
-    assert _list_tools(running.url, "ui_tok") == 14
+    assert _list_tools(running.url, "ui_tok") == 15
 
     rotated = facade.regenerate_mcp_token()
 
@@ -164,7 +164,7 @@ def test_regenerate_token_replaces_ui_configured_token(tmp_path: Path) -> None:
     assert saved["SMARTACCESS_MCP_TOKEN"] == ""
     new_token = rotated.token_path.read_text(encoding="utf-8").strip()  # type: ignore[union-attr]
     assert new_token and new_token != "ui_tok"
-    assert _list_tools(rotated.url, new_token) == 14
+    assert _list_tools(rotated.url, new_token) == 15
     with pytest.raises(Exception):  # noqa: B017 - 旧凭据必须失效
         _list_tools(rotated.url, "ui_tok")
 

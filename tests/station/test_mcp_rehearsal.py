@@ -37,6 +37,8 @@ EXPECTED_SCRIPTED: list[tuple[str, str, str | None]] = [
     ("get_evidence_bundle", "get_evidence_bundle", None),
     ("get_run_trace_unknown_session", "get_run_trace", "NOT_FOUND"),
     ("cancel_unknown_run", "cancel_run", "NOT_FOUND"),
+    ("submit_proposal_invalid_shape", "submit_proposal", "INVALID_ARGUMENT"),
+    ("get_evaluation_result_unknown_proposal", "get_evaluation_result", "NOT_FOUND"),
     ("missing_required_argument", "get_run_trace", "MCP_IS_ERROR"),
     ("prepare_run_for_cancel", "prepare_run", None),
     ("cancel_prepared_run", "cancel_run", None),
@@ -87,7 +89,7 @@ def test_tool_surface_in_fixture_has_no_coordinate_tools(recorded: dict) -> None
     committed = _committed()
     names = [tool["name"] for tool in recorded["tools"]]
     assert names == [tool["name"] for tool in committed["tools"]]
-    assert len(names) == 14
+    assert len(names) == 15
     assert not (set(names) & FORBIDDEN_TOOL_NAMES)
     by_name = {tool["name"]: tool for tool in recorded["tools"]}
     assert by_name["execute_approved_workflow"]["annotations"]["destructiveHint"] is True

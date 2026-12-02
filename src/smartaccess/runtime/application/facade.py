@@ -161,6 +161,20 @@ class RuntimeFacade:
         self._logger = get_logger()
         self._mcp: Any | None = None
         self._mcp_call_log: McpCallLog | None = None
+        self._evolution: Any | None = None
+        self._evolution_lock = threading.Lock()
+
+    @property
+    def evolution(self) -> Any:
+        """Edge Evolution Runtime（提案收件 / 评测 / 生命周期 / 灰度）；首次访问时构造。"""
+
+        if self._evolution is None:
+            with self._evolution_lock:
+                if self._evolution is None:
+                    from smartaccess.runtime.evolution.service import EvolutionService
+
+                    self._evolution = EvolutionService(self)
+        return self._evolution
 
     @property
     def capabilities(self) -> Any | None:

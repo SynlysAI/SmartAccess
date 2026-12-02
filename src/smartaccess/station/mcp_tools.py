@@ -1208,7 +1208,7 @@ class StationToolset:
                 {"errors": exc.errors(include_url=False)},
             ) from exc
         try:
-            result = self._proposal_intake().submit(parsed)
+            result = self._facade.evolution.submit(parsed)
         except ProposalConflict as exc:
             raise StationToolError(
                 "CONFLICT",
@@ -1226,8 +1226,26 @@ class StationToolset:
             ) from exc
         return result.to_response()
 
+    def get_evaluation_result(self, proposal_id: str) -> dict[str, Any]:
+        """读取一条提案的 Edge Evaluation 结果与生命周期状态（只读）。
+
+        评测按 ``evaluation.json`` 原样返回（契约 ``EvaluationResult`` + 配对统计 + 逐 case 事实）；
+        尚未评测时 ``evaluation`` 为 ``null``，``evaluation_status`` 为 ``pending`` / ``running`` / ``not_found``。
+        """
+
+        from smartaccess.runtime.evolution import ProposalNotFound
+
+        if not isinstance(proposal_id, str) or not proposal_id.strip():
+            raise StationToolError("INVALID_ARGUMENT", "proposal_id must be a non-empty string")
+        try:
+            return self._facade.evolution.evaluation_summary(proposal_id)
+        except ProposalNotFound as exc:
+            raise StationToolError(
+                "NOT_FOUND", str(exc), {"proposal_id": proposal_id}
+            ) from exc
+
     def _proposal_intake(self) -> ProposalIntake:
-        """惰性构造 Proposal intake（与工具面共享工作区、能力描述与时钟）。"""
+        """惰性构造 Proposal intake（兼容旧调用；新代码走 ``facade.evolution``）。"""
 
         if self._intake is None:
             self._intake = ProposalIntake(

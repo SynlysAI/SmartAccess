@@ -435,6 +435,19 @@ async def rehearse(
                 {"run_id": "run_does_not_exist"},
                 expect_error="NOT_FOUND",
             )
+            # evolution 组：形状错误 → INVALID_ARGUMENT；未知提案 → NOT_FOUND
+            await client.call(
+                "submit_proposal_invalid_shape",
+                "submit_proposal",
+                {"proposal": {"proposal_id": "prop_rehearsal"}},
+                expect_error="INVALID_ARGUMENT",
+            )
+            await client.call(
+                "get_evaluation_result_unknown_proposal",
+                "get_evaluation_result",
+                {"proposal_id": "prop_does_not_exist"},
+                expect_error="NOT_FOUND",
+            )
             # MCP 层参数校验：缺必填参数 → isError，不是业务信封
             await client.call(
                 "missing_required_argument", "get_run_trace", {}, expect_mcp_error=True

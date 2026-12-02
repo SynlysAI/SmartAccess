@@ -54,6 +54,12 @@ class ProposalStore:
         self._workspace = Path(workspace_dir)
         self.root = self._workspace / "evolution" / "proposals"
 
+    @property
+    def workspace_dir(self) -> Path:
+        """提案存储所属的工作区目录。"""
+
+        return self._workspace
+
     def directory(self, proposal_id: str) -> Path:
         """返回提案目录；ID 形状不合法直接拒绝，杜绝路径穿越。"""
 

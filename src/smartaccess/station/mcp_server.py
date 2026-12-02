@@ -251,7 +251,7 @@ def register_tools(
     *,
     call_log: McpCallLog | None = None,
 ) -> list[str]:
-    """把 14 个工具注册到 FastMCP。
+    """把 15 个工具注册到 FastMCP。
 
     每个工具都是显式签名的薄包装：FastMCP 据此生成 input schema，
     注解（``readOnlyHint`` / ``destructiveHint`` / ``idempotentHint``）
@@ -393,6 +393,13 @@ def register_tools(
             "submit_proposal", lambda: toolset.submit_proposal(proposal)
         )
 
+    def get_evaluation_result(proposal_id: str) -> ToolResponse:
+        """Read the Edge Evaluation result (decision, metrics, safety gates, paired statistics, per-case facts) and lifecycle status of a proposal; evaluation is null until the station has finished the offline run."""
+
+        return _env(
+            "get_evaluation_result", lambda: toolset.get_evaluation_result(proposal_id)
+        )
+
     tools: list[tuple[Any, Any, str]] = [
         (list_instruments, read_only, "instrument"),
         (get_instrument_capabilities, read_only, "instrument"),
@@ -408,6 +415,7 @@ def register_tools(
         (get_run_trace, read_only, "evidence"),
         (get_evidence_bundle, read_only, "evidence"),
         (submit_proposal, write_safe, "evolution"),
+        (get_evaluation_result, read_only, "evolution"),
     ]
     names: list[str] = []
     for fn, tool_annotations, group in tools:
