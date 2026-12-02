@@ -47,6 +47,7 @@ from .edge_api import (
     TriggerGenerateRequest,
 )
 from .eval_case import EvalCaseContract, EvalScenario
+from .rsi_case import CASE_SPLITS, CaseExpectation, CaseSeed, RsiCaseContract
 from .evolution import (
     ARTIFACT_TYPES,
     EVALUATION_DECISIONS,
@@ -124,6 +125,10 @@ __all__ = [
     "DerivedRef",
     "ErrorPayload",
     "EvalCaseContract",
+    "CASE_SPLITS",
+    "CaseExpectation",
+    "CaseSeed",
+    "RsiCaseContract",
     "EvalScenario",
     "ARTIFACT_TYPES",
     "EVALUATION_DECISIONS",

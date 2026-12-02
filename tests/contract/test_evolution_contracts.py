@@ -21,6 +21,7 @@ from smartaccess.shared.contracts import (
     MUTATION_OPS_BY_ARTIFACT,
     EvaluationResult,
     ImprovementProposal,
+    RsiCaseContract,
     can_transition,
     load_yaml_contract,
 )
@@ -275,4 +276,18 @@ def test_lifecycle_enforces_evaluation_approval_canary_before_active() -> None:
     assert can_transition("canary", "active")
     assert can_transition("active", "rolled_back")
     assert not can_transition("rejected", "candidate")
+
+
+def test_rsi_case_example_loads_and_rejects_bad_shape() -> None:
+    case = load_yaml_contract(EXAMPLES / "rsi_case.yaml", RsiCaseContract)
+    assert case.split == "gate"
+    assert case.expected.match_mode == "equals"
+    assert case.ocr_script["search_results"].startswith("搜索结果")
+    assert case.content_revision.startswith("sha256:")
+    with pytest.raises(ValidationError):
+        RsiCaseContract.model_validate({**case.model_dump(mode="json"), "split": "heldout"})
+    with pytest.raises(ValidationError):
+        RsiCaseContract.model_validate(
+            {**case.model_dump(mode="json"), "created_at": "2026-12-02T08:00:00"}
+        )
 

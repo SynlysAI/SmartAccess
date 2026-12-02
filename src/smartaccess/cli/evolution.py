@@ -1,0 +1,168 @@
+"""``smartaccess-evolution`` 命令行：Edge Evolution Runtime 的脚本化入口。
+
+子命令随 M3 里程碑逐步补齐；M3-3 先提供用例固化与浏览：
+
+- ``freeze-case --session <id> [--split gate|test]``：把一次运行固化为 ``rsi_case``；
+- ``list-cases [--json]``：列出工作区里的全部用例与数据集指纹。
+
+命令行使用 stub 站点（不初始化 OCR / 自动化 / AI），只读写工作区文件。
+退出码：``0`` 成功，``1`` 业务失败，``2`` 用法错误。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+from smartaccess.shared.config.settings import AppSettings
+
+EXIT_OK = 0
+EXIT_FAIL = 1
+EXIT_USAGE = 2
+
+
+def _settings(args: argparse.Namespace) -> AppSettings:
+    """构造只读写工作区的 stub 站点配置。"""
+
+    return AppSettings(
+        workspace_dir=Path(args.workspace) if args.workspace else AppSettings.from_env().workspace_dir,
+        automation_provider="stub",
+        vision_provider="stub",
+        ocr_mode="stub",
+        platform_provider="stub",
+        ai_text_provider="template",
+        ai_vision_provider="template",
+    )
+
+
+def _facade(settings: AppSettings) -> Any:
+    from smartaccess.bootstrap import build_runtime_facade
+
+    return build_runtime_facade(settings)
+
+
+def _print(payload: Any) -> None:
+    print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """构建命令行解析器。"""
+
+    parser = argparse.ArgumentParser(
+        prog="smartaccess-evolution",
+        description="SmartAccess Edge Evolution Runtime：用例固化、评测、审批、灰度与回滚。",
+    )
+    parser.add_argument(
+        "--workspace",
+        default=None,
+        help="工作区目录；缺省取 SMARTACCESS_WORKSPACE_DIR 或 ./workspace",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    freeze = sub.add_parser("freeze-case", help="把一次运行固化为 rsi_case")
+    freeze.add_argument("--session", required=True, help="运行会话 ID")
+    freeze.add_argument("--split", choices=["gate", "test"], default="gate", help="数据集切分")
+    freeze.add_argument("--case-id", default=None, help="可选用例 ID")
+    freeze.add_argument("--title", default=None, help="可选标题")
+    freeze.add_argument("--json", action="store_true", help="输出 JSON")
+
+    listing = sub.add_parser("list-cases", help="列出全部 rsi_case")
+    listing.add_argument("--json", action="store_true", help="输出 JSON")
+
+    return parser
+
+
+def _freeze_case(args: argparse.Namespace) -> int:
+    from smartaccess.runtime.evolution import CaseError, freeze_case_from_session
+
+    facade = _facade(_settings(args))
+    try:
+        frozen = freeze_case_from_session(
+            facade,
+            args.session,
+            split=args.split,
+            case_id=args.case_id,
+            title=args.title,
+        )
+    except CaseError as exc:
+        print(f"freeze-case failed: {exc}", file=sys.stderr)
+        return EXIT_FAIL
+    contract = frozen.contract
+    if args.json:
+        _print(
+            {
+                "case_id": contract.case_id,
+                "split": contract.split,
+                "instrument_id": contract.instrument_id,
+                "workflow_id": contract.workflow_id,
+                "expected": contract.expected.model_dump(mode="json"),
+                "ocr_script": contract.ocr_script,
+                "directory": str(frozen.directory),
+            }
+        )
+    else:
+        print(
+            f"已固化 {contract.case_id}（{contract.split}）→ {frozen.directory}\n"
+            f"  设备 {contract.instrument_id} · 工作流 {contract.workflow_id}\n"
+            f"  末步期望 {contract.expected.step_id}: {contract.expected.expected_text!r} "
+            f"({contract.expected.match_mode})\n"
+            f"  OCR 脚本锚点 {len(contract.ocr_script)} 个"
+        )
+    return EXIT_OK
+
+
+def _list_cases(args: argparse.Namespace) -> int:
+    from smartaccess.runtime.evolution import dataset_revision, load_cases
+
+    workspace = _settings(args).workspace_dir
+    cases = load_cases(workspace)
+    revision = dataset_revision(case.contract for case in cases) if cases else None
+    if args.json:
+        _print(
+            {
+                "dataset_revision": revision,
+                "cases": [
+                    {
+                        "case_id": case.contract.case_id,
+                        "split": case.contract.split,
+                        "instrument_id": case.contract.instrument_id,
+                        "workflow_id": case.contract.workflow_id,
+                        "created_from": case.contract.created_from,
+                        "directory": str(case.directory),
+                    }
+                    for case in cases
+                ],
+            }
+        )
+        return EXIT_OK
+    if not cases:
+        print(f"工作区 {workspace} 尚无 rsi_case（用 freeze-case 从一次运行固化）")
+        return EXIT_OK
+    print(f"数据集指纹 {revision}")
+    for case in cases:
+        contract = case.contract
+        print(
+            f"  {contract.case_id:<40} {contract.split:<5} {contract.instrument_id} · "
+            f"{contract.workflow_id} ← {contract.created_from}"
+        )
+    return EXIT_OK
+
+
+def entrypoint(argv: list[str] | None = None) -> int:
+    """命令行入口。"""
+
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.command == "freeze-case":
+        return _freeze_case(args)
+    if args.command == "list-cases":
+        return _list_cases(args)
+    parser.error(f"unknown command {args.command!r}")
+    return EXIT_USAGE
+
+
+if __name__ == "__main__":  # pragma: no cover
+    sys.exit(entrypoint())

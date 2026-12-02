@@ -48,6 +48,7 @@ smartaccess-edge = "smartaccess.bootstrap:serve_edge_api"
 smartaccess-eval = "smartaccess.cli.eval:entrypoint"
 smartaccess-data = "smartaccess.cli.data:entrypoint"
 smartaccess-mcp-rehearsal = "smartaccess.station.mcp_rehearsal:entrypoint"
+smartaccess-evolution = "smartaccess.cli.evolution:entrypoint"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/smartaccess"]

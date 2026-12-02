@@ -23,6 +23,7 @@ from typing import Any
 from smartaccess.shared.contracts import (
     AnchorsContract,
     EvalCaseContract,
+    RunTraceRecord,
     WorkflowContract,
     load_yaml_contract,
     validate_workflow_against_anchors,
@@ -78,6 +79,88 @@ class EvalResult:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class OfflineRun:
+    """一次离线工作流运行的事实：会话、trace、事件名序列。"""
+
+    session: Any
+    trace: list[RunTraceRecord]
+    events: tuple[str, ...]
+
+    @property
+    def run_status(self) -> str:
+        """会话终态（``completed`` / ``failed`` / …）。"""
+
+        return str(getattr(self.session.status, "value", self.session.status))
+
+
+def run_workflow_offline(
+    anchors: AnchorsContract,
+    workflow: WorkflowContract,
+    ocr_script: Mapping[str, str],
+    *,
+    case_id: str | None = None,
+) -> OfflineRun:
+    """在临时 stub 站点上以 ``shadow_dry_run`` 跑一遍工作流，OCR 由脚本给定。
+
+    这里是离线评测与 Edge Evaluation 的共同底座：任何环境下都不会产生真实输入——
+    自动化 provider 强制 ``stub``，运行模式强制 ``shadow_dry_run``（非 wait/ocr 步骤跳过执行器），
+    OCR 观测按 ``ocr_script[anchor_id]`` 返回。临时工作区随会话销毁。
+
+    Args:
+        anchors: 设备锚点配置。
+        workflow: 工作流。
+        ocr_script: ``anchor_id → 文本``；缺省的锚点返回空串。
+        case_id: 写进 trace 的用例 ID。
+
+    Returns:
+        运行事实。
+    """
+
+    from smartaccess.bootstrap import build_runtime_facade
+    from smartaccess.runtime.application.ports import OcrReading
+    from smartaccess.runtime.domain.run_session import RunContext
+    from smartaccess.shared.config.settings import AppSettings
+
+    with tempfile.TemporaryDirectory() as tmp:
+        # 显式 stub：避免默认 local OCR / real 自动化去初始化外部依赖或触碰桌面。
+        facade = build_runtime_facade(
+            AppSettings(
+                workspace_dir=Path(tmp),
+                ocr_mode="stub",
+                automation_provider="stub",
+            )
+        )
+        facade.save_instrument(anchors)
+
+        automation = facade.providers().get("automation")
+        if automation is not None and hasattr(automation, "_window_title"):
+            title = anchors.window_signature.title_contains
+            if title:
+                automation._window_title = title
+
+        def read_roi_text(*args, screenshot, anchor, roi=None):
+            text = ocr_script.get(anchor.id, "")
+            return OcrReading(
+                roi=anchor.id,
+                text=text,
+                confidence=0.95 if text else 0.0,
+            )
+
+        facade._orchestrator._observer._vision.read_roi_text = read_roi_text
+
+        events: list[str] = []
+        facade.subscribe(lambda event: events.append(event.name.value))
+        saved = facade.save_workflow(workflow)
+        session = facade.start_run(
+            workflow=saved,
+            background=False,
+            context=RunContext(mode="shadow_dry_run", case_id=case_id),
+        )
+        trace = list(facade.get_trace(session.session_id))
+        return OfflineRun(session=session, trace=trace, events=tuple(events))
+
+
 _DOC_EXAMPLES = {
     "anchors.yaml": ("anchors", "docs/contracts/examples/anchors.yaml"),
     "workflow.yaml": ("workflow", "docs/contracts/examples/workflow.yaml"),
@@ -115,44 +198,12 @@ def _load_inputs(ctx: EvalContext) -> None:
 def _run_workflow(ctx: EvalContext, ocr_script: Mapping[str, str]) -> None:
     """用脚本化 OCR 真跑一遍工作流，收集 trace 与事件。"""
 
-    from smartaccess.bootstrap import build_runtime_facade
-    from smartaccess.runtime.application.ports import OcrReading
-    from smartaccess.shared.config.settings import AppSettings
-
-    with tempfile.TemporaryDirectory() as tmp:
-        # 评测只走脚本化 OCR 的 stub 站点；显式 stub 避免默认 local 模式去初始化
-        # PaddleOCR 失败后往桌面端日志里打 ERROR traceback。
-        facade = build_runtime_facade(
-            AppSettings(workspace_dir=Path(tmp), ocr_mode="stub")
-        )
-        facade.save_instrument(ctx.anchors)
-
-        automation = facade.providers().get("automation")
-        if automation is not None and hasattr(automation, "_window_title"):
-            title = ctx.anchors.window_signature.title_contains
-            if title:
-                automation._window_title = title
-
-        def read_roi_text(*, screenshot, anchor, roi=None):
-            text = ocr_script.get(anchor.id, "")
-            return OcrReading(
-                roi=anchor.id,
-                text=text,
-                confidence=0.95 if text else 0.0,
-            )
-
-        facade._orchestrator._observer._vision.read_roi_text = read_roi_text
-
-        events: list[str] = []
-        facade.subscribe(lambda event: events.append(event.name.value))
-        workflow = facade.save_workflow(ctx.workflow)
-        session = facade.start_run(workflow=workflow, background=False)
-
-        ctx.session = session
-        ctx.events = events
-        ctx.trace = facade.get_trace(session.session_id)
-        ctx.metrics["run_status"] = getattr(session.status, "value", str(session.status))
-        ctx.metrics["trace_records"] = len(ctx.trace)
+    run = run_workflow_offline(ctx.anchors, ctx.workflow, ocr_script, case_id=ctx.case.scenario.id)
+    ctx.session = run.session
+    ctx.events = list(run.events)
+    ctx.trace = run.trace
+    ctx.metrics["run_status"] = run.run_status
+    ctx.metrics["trace_records"] = len(run.trace)
 
 
 def _prepare(ctx: EvalContext) -> None:
