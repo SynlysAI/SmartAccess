@@ -347,3 +347,48 @@ def test_calibration_page_lists_capability_badge_and_opens_wizard(tmp_path: Path
     )
     page._refresh_instruments()
     assert "能力 draft" in page._instruments.item(0).text()
+
+
+def test_calibration_page_places_capability_actions_under_saved_devices(tmp_path: Path, monkeypatch) -> None:
+    """设备级入口放在左侧「已保存设备」列表下方：能力访谈 + 能力详情；锚点工具栏不再重复。"""
+
+    _app()
+    from PyQt6.QtWidgets import QPushButton  # noqa: PLC0415
+
+    opened: list[str] = []
+    warnings: list[str] = []
+
+    class FakeDetail:
+        def __init__(self, facade, device_id, parent=None) -> None:
+            opened.append(device_id)
+
+        def exec(self):
+            return 0
+
+    monkeypatch.setattr(calibration_module, "CapabilityDetailDialog", FakeDetail)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args, **kwargs: warnings.append(args[2]))
+    page = calibration_module.CalibrationPage(_facade(tmp_path))
+    page._refresh_instruments()
+
+    buttons = {b.text(): b for b in page.findChildren(QPushButton)}
+    interview_buttons = [b for b in page.findChildren(QPushButton) if b.text() == "能力访谈"]
+    assert len(interview_buttons) == 1
+    assert interview_buttons[0].objectName() == "Secondary"
+    assert buttons["能力详情"].objectName() == "Secondary"
+    # 锚点工具栏只剩锚点级动作
+    assert [b.text() for b in page.findChildren(QPushButton) if b.objectName() == "TableToolbarButton"] == [
+        "添加锚点",
+        "AI辅助接入",
+        "校验预览",
+    ]
+
+    # 未选中设备：详情不打开，给出提示
+    page._device_id.setText("")
+    page._instruments.setCurrentRow(-1)
+    buttons["能力详情"].click()
+    assert opened == [] and warnings and "选中一台设备" in warnings[0]
+
+    # 选中设备后打开详情
+    page._instruments.setCurrentRow(0)
+    buttons["能力详情"].click()
+    assert opened == [SERIAL]

@@ -11,6 +11,7 @@
 - 门面新增 `capture_metadata() / capture_error_reason()` 委托当前 provider，校准页不再直接读取 Win32 扫描器模块；`CaptureErrorReason.NOT_WINDOWS` 文案平台中立。依赖新增 `pillow`、`python-xlib`（真实输入另需系统包 `xdotool`）。
 - 边界：仅 X11（含 XWayland）；UIA 控件树在 Linux 降级；Electron 应用托盘隐藏后需先从托盘恢复再扫描；live 真实输入仍受运行模式与人工确认栅栏约束，空跑不触碰输入。
 - 能力访谈扫描：视觉提供者为 stub 时跳过观测区 OCR（stub 会按 ROI 名返回占位文本如「OK」，不能当作观测喂给模型），并在扫描 warnings 明示「OCR 未配置」；真机联调发现 glm-5.4 会把占位文本当成依据。
+- 校准页入口：设备级的「能力访谈」「能力详情」从右侧锚点工具栏挪到左侧「已保存设备」列表下方（Secondary 按钮），锚点工具栏只保留锚点级动作；用户反馈在锚点工具栏里找不到入口。
 
 ### 通用化
 

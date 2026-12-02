@@ -206,6 +206,21 @@ class CalibrationPage(QWidget):
         layout.addWidget(instruments_title)
         self._instruments = QListWidget()
         layout.addWidget(self._instruments, 2)
+        # 设备级动作放在设备列表下方：能力访谈（AI 草稿 → 逐条确认 → 激活）与能力详情
+        capability_row = QHBoxLayout()
+        interview_btn = QPushButton("能力访谈")
+        interview_btn.setObjectName("Secondary")
+        interview_btn.setToolTip(
+            "基于已保存的锚点扫描窗口，让 AI 提出仪器能力草稿，逐条人工确认后保存 / 激活"
+        )
+        interview_btn.clicked.connect(self._capability_interview)
+        capability_row.addWidget(interview_btn)
+        detail_btn = QPushButton("能力详情")
+        detail_btn.setObjectName("Secondary")
+        detail_btn.setToolTip("查看选中设备的能力描述：动作、风险级、数据产物与生命周期")
+        detail_btn.clicked.connect(self._capability_detail_selected)
+        capability_row.addWidget(detail_btn)
+        layout.addLayout(capability_row)
         return panel
 
     def _build_center_panel(self) -> QWidget:
@@ -250,13 +265,6 @@ class CalibrationPage(QWidget):
         self._ai_btn.setObjectName("TableToolbarButton")
         self._ai_btn.clicked.connect(self._ai_assist)
         row.addWidget(self._ai_btn)
-        interview_btn = QPushButton("能力访谈")
-        interview_btn.setObjectName("TableToolbarButton")
-        interview_btn.setToolTip(
-            "基于已保存的锚点扫描窗口，让 AI 提出仪器能力草稿，逐条人工确认后保存 / 激活"
-        )
-        interview_btn.clicked.connect(self._capability_interview)
-        row.addWidget(interview_btn)
         preview_btn = QPushButton("校验预览")
         preview_btn.setObjectName("TableToolbarButton")
         preview_btn.clicked.connect(self._preview_current_view_precheck)
@@ -1355,6 +1363,19 @@ class CalibrationPage(QWidget):
         dialog = CapabilityDetailDialog(self._facade, device_id, self)
         dialog.exec()
         self._refresh_instruments()
+
+    def _capability_detail_selected(self) -> None:
+        """打开当前选中设备的能力详情；未选中时提示。"""
+
+        device_id = self._interview_device_id()
+        if not device_id or self._vm.get_instrument(device_id) is None:
+            QMessageBox.warning(
+                self,
+                "能力详情需要已保存的设备",
+                "请在上方「已保存设备」选中一台设备。",
+            )
+            return
+        self._capability_detail(device_id)
 
     def _load_instrument(self, item: QListWidgetItem) -> None:
         """加载已保存设备配置。"""

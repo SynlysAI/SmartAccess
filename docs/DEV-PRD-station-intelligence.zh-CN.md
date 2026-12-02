@@ -375,7 +375,7 @@ src/smartaccess/
 | 能力 | 落点 | 用户看到 / 能做 | 数据来源（不复制服务层逻辑） |
 | --- | --- | --- | --- |
 | AI 接管 | 顶栏 `StatusPill`（点击跳设置）· 系统设置「AI 接管（Unified MCP）」分组 · 右侧系统状态一行 | 启停、loopback 地址 / 端口、token（掩码 / 留空自动生成 / 重新生成）、状态 + 原因、最近 10 次调用元数据 | `facade.mcp_status()`（`McpServerHandle.alive`）、`apply_mcp_settings()`、`regenerate_mcp_token()`、`mcp_recent_calls()` ← `station/mcp_call_log.py` |
-| 仪器认知 | 设备接入与校准页：工具栏「能力访谈」、设备列表「能力 active / draft / 未编写」徽标、右键「能力详情…」 | 三阶段向导（扫描 → 逐条确认 → 保存草稿 / 激活）、详情（lifecycle / revision / 动作 / 数据产物 / 排除项） | `facade.scan_instrument_capability / draft_capability / save_capability_draft / activate_capability`；`CapabilityDraft.to_confirm_table()`；`ActionDecision` |
+| 仪器认知 | 设备接入与校准页：左侧「已保存设备」列表下方「能力访谈」「能力详情」按钮（设备级，Secondary）、设备列表「能力 active / draft / 未编写」徽标、右键「能力详情…」；锚点工具栏只保留锚点级动作 | 三阶段向导（扫描 → 逐条确认 → 保存草稿 / 激活）、详情（lifecycle / revision / 动作 / 数据产物 / 排除项） | `facade.scan_instrument_capability / draft_capability / save_capability_draft / activate_capability`；`CapabilityDraft.to_confirm_table()`；`ActionDecision` |
 | 运行可信度 | 运行监控页：头部「空跑」、会话审计区「运行上下文」「失败归因」、日志面板「导出证据包」 | 空跑不执行真实输入；看到模式 / 触发来源 / grant / revisions / provider_mode；归因类别 · 置信度 · 理由 · 证据；导出内容寻址证据包 | `RunContext(mode="shadow_dry_run")`；trace 新字段 `failure_confidence / failure_reason / failure_evidence`；`facade.run_context_summary / failure_attributions / export_evidence_bundle` |
 | 可度量 | 运行概览「离线评测」卡 | 运行全部（每场景一次）、采集基线（5 次）、最近一次通过 / 失败 / 耗时、已有基线（设备分组 · repeat · 稳定性）、明细表 | `eval.runner.run_all_cases()`、`eval.baseline.collect_baseline()` → `workspace/rsi/baseline/<id>/baseline.json` |
 | 数据资产 | 数据资产页头部「复算校验」 | 资产 / 解析记录 / 可复现 / 不一致 / 解析异常 / 原始对象损坏；只读明细 | `DataIntelligenceService.reparse_all(verify_objects=True, repair=False)` → `ReparseReport.to_dict()` |

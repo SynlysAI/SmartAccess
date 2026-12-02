@@ -107,6 +107,7 @@
 - 飞书案例：`docs/contracts/examples/feishu_lark/`（8 锚点 / 4 步工作流 / 7 动作能力）+ eval Case 08 + 通用判据 `final_step_expected_text_observed`；evals 用例数改为按目录推导。
 - 测试：606+ passed；可选 `SMARTACCESS_X11_TESTS=1` 真实 X11 集成测试已在本机通过。
 - 待办：AT-SPI 控件树、Wayland、xdotool live 真机回归、Windows 搬移回归、SD 接线联调。
+- UX 修正（用户反馈找不到入口）：设备级「能力访谈」「能力详情」改放左侧「已保存设备」列表下方，锚点工具栏不再承载设备级动作。
 
 ### MVP 阶段
 
