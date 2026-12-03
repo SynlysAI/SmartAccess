@@ -293,7 +293,7 @@ src/smartaccess/
 
 > 原标题「站端进化」已废弃。SmartAccess 不自己「变好」：改进策略由 ScienceDiscovery 生成，SmartAccess 负责验证、放行、灰度与回滚。
 
-**当前状态（2026-12-02）**：M3-1～M3-7、M3-9、M3-10 落地（v1.5.0）；`scripts/demo_edge_evolution.py` 可复现完整链路；M3-8（Anchor 截图重放 / Parser golden）为下一片。
+**当前状态（2026-12-03）**：M3-1～M3-7、M3-10 落地（v1.5.0）；M3-9 进化页升级为 v3 评审工作台（v1.6.0）；`scripts/demo_edge_evolution.py` 可复现完整链路；M3-8（Anchor 截图重放 / Parser golden）为下一片。
 
 ### 6.1 目标
 
@@ -322,7 +322,7 @@ src/smartaccess/
 | M3-6 | 审批与生命周期 | `runtime/evolution/lifecycle.py` | 契约迁移表为唯一真相源；`→ validated` 需 PASS 或 REQUIRES_HUMAN_REVIEW + 理由（`human_override` 入审计）；R2+ 批准 `confirmed_high_risk`；`→ canary / rolled_back` 委托 rollout 钩子；`→ active` 只由监控器写；`lifecycle.jsonl` 追加 | 审计链、INSUFFICIENT 拒绝、人工越权、未评测拒绝、R2 二次确认、rejected 终态、无 rollout 拒绝、钩子失败不迁移、superseded | ✅ v1.5.0 |
 | M3-7 | 部署后观察式灰度 + 回滚 | `runtime/evolution/rollout.py` | 候选写入正式路径，`CANARY_MIN_RUNS=5` 次真实运行被监控；三条触发（成功率低于评测基线 10pp / 未授权 R2+ / 证据不完整）自动回滚；回读 revision 不等记 `restore_failed`；启动恢复；同站单灰度；parser 暂 `ARTIFACT_NOT_SUPPORTED` | 部署后 revision=target；5 次转正；证据失败自动回滚（基线字节一致）；人工回滚；启动恢复；restore_failed 暴露；CANARY_IN_PROGRESS | ✅ v1.5.0 |
 | M3-8 | Anchor / Parser 提案（门控） | `runtime/evolution/evaluation/{anchor_case,parser_case}.py` | Anchor：编排器补 `shadow_replay` + 录制截图定位，不绕过 `validate_workflow_against_capability`；Parser：golden 集离线重算，激活升 patch 版本、回滚退役版本 | 影子重放产出可评分 trace；fake automation 调用数为 0 | ⏳ 下一片 |
-| M3-9 | 进化页 UI | `desktop/pages/evolution_page.py`、`desktop/viewmodels/evolution_vm.py` | 新增「进化」导航页（v2：步骤条引导）：四段步骤条（校验 → 评测 → 审批 → 灰度）按生命周期高亮；决定行 = 大字决策 + 一行原因 + **唯一主按钮**（标记评测通过 / 人工判断 / 批准 / 开始灰度 / 回滚）+「更多」菜单（拒绝 / 重新评测 / 打开文件）；四个数字格（用例 / 成功率 / 一次通过率 / p 值）；灰度圆点 x/5；标签页 变更 / 评测 / 校验 / 记录，默认标签跟随阶段。状态 → 界面映射集中在 `EvolutionViewModel`（`primary_action / step_states / stat_cells / run_pills / default_tab`），与 MCP `get_evaluation_result` 同源，页面无解释长文、无 AI 生成文字、无「生成候选」入口 | 空态无解释文本；主按钮逐状态；步骤条逐状态；数字格取真实评测值；灰度圆点与进度；人工判断理由入审计；空理由 / 取消不迁移；FAIL / 拒绝标记步骤 ✗；superseded 显示原因；后台评测刷新 | ✅ v1.5.0 |
+| M3-9 | 进化页 UI | `desktop/pages/evolution_page.py`、`desktop/viewmodels/evolution_vm.py`、`desktop/widgets/evolution/` | 新增「进化」导航页（v3 评审工作台）：左侧可筛选、最新优先的提案列表（业务标题 + 生命周期 / 评测双维度徽标）；右侧连续轨道步骤条（校验 → 评测 → 审批 → 灰度，done / current / pending / failed / rejected / reverted）+ 灰度 5 段进度条 + 决策摘要带（当前结论 / 关键原因 / 下一步 / 唯一主按钮）+ 4/2/1 列响应式指标带 + 变更 / 评测 / 校验 / 记录四个证据标签页（全部带空状态）。状态与统计口径集中在 `EvolutionViewModel`，UI 不自行推断生命周期或重算指标；拒绝 / 回滚 / 人工放行必须填写理由，R2+ 批准需勾选风险确认；页面无解释长文、无 AI 生成文字、无「生成候选」入口 | 空态无解释文本；主按钮逐状态；步骤条逐状态；指标取真实评测值并解释 p 值 / 样本不足；灰度进度；人工判断理由入审计；空理由 / 取消不迁移；FAIL / 拒绝按实际阶段标记；superseded 显示原因；后台评测刷新；响应式 4/2/1 列 | ✅ v1.6.0 |
 | M3-10 | 完整运行 | `scripts/demo_edge_evolution.py` | stub 飞书站点：固化 → 提案 → 评测（如实 underpowered → 人工放行）→ 批准 → 灰度 5 次 → active → 第二条提案注入仪器变化 → 首次运行自动回滚 | 报告含 wins/losses/ties/p/verdict 与审计链 | ✅ v1.5.0（真机灰度待排期） |
 
 **M3-4 决策口径（§6.3.1，唯一口径）**

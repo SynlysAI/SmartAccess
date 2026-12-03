@@ -1,5 +1,17 @@
 # SmartAccess 功能更新日志
 
+## 2026-12-03 v1.6.0 「进化」页 v3：评审工作台信息架构与视觉重构
+
+把「进化」页从"状态词 + 数字格 + 标签页"重构为面向科研人员的提案评审工作台。业务边界不变：ScienceDiscovery 生成提案，SmartAccess 负责校验、离线评测、安全审批、灰度与回滚；页面没有 AI 生成、根因分析或自主提案入口。
+
+- **左侧提案列表**：业务标题由 mutation 字段确定性生成（如「调整 observe_result 的期望文本」），Proposal ID 降为次要信息；每条同时显示「生命周期阶段」与「评测结论」两个维度；新增状态筛选（全部 / 待处理 / 进行中 / 已结束）与按提交时间倒序；选中态用浅蓝背景 + 左侧强调条。
+- **生命周期步骤条**：连续轨道 + 四段节点（校验 → 评测 → 审批 → 灰度），区分 done / current / pending / failed / rejected / reverted，并显示每步副标题（如「通过 · 待确认」「2/5 次运行」）；拒绝按实际发生阶段标记，不再与评测失败混淆。
+- **决策摘要带**：当前结论 + 关键原因 + 下一步 + 唯一主按钮；明确「评测通过 ≠ 已批准，批准 ≠ 已生效」；拒绝、回滚、人工放行必须填写理由并写入审计，R2/R3 批准需要勾选风险确认。
+- **评测数据**：4 / 2 / 1 列响应式指标带，展示基线 → 候选、百分点变化、p 值通俗解释；样本不足显示「样本不足 · 不能判断」；评测中 / 未评测 / 失败均有明确空状态。
+- **证据标签页**：变更 / 评测 / 校验 / 记录四个标签页全部带空状态；变更页增加可读的 mutation 摘要 + YAML Diff 高亮；评测页包含指标明细、配对检验、安全门与逐用例；校验页中文化检查项并高亮失败行；记录页显示提案理由与完整生命周期审计。
+- **工程**：新增 `desktop/widgets/evolution/`（步骤条、列表、指标带、证据标签页、Diff、对话框、Toast）与通用 `EmptyState`；状态与统计口径集中在 `EvolutionViewModel`，UI 不自行推断生命周期或重算指标；`StatusPill` 新增 `info` 状态与紧凑模式。
+- **验收**：新增 `tests/desktop/test_evolution_vm.py`、`tests/desktop/test_evolution_widgets.py`，重写 `tests/desktop/test_evolution_page.py`；新增 `scripts/capture_evolution_screens.py`，截图见 `docs/screenshots/evolution/`。
+
 ## 2026-12-02 v1.5.0 M3 Edge Evolution Runtime：候选评测 · 审批 · 灰度 · 回滚 · 「进化」页
 
 把 `submit_proposal` 之后的链路补齐：AI Agent 的提案 → 站端离线评测 → 人工审批 → 部署后观察式灰度 → 转正 / 自动回滚。SmartAccess 仍不生成候选、不推理；候选只来自 Proposal。

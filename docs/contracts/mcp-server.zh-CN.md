@@ -1,6 +1,6 @@
 # Unified MCP Server（ScienceDiscovery → SmartAccess）
 
-> 版本：schema_version 1 · 对应 SmartAccess v1.5.0 · 2026-12-01
+> 版本：schema_version 1 · 对应 SmartAccess v1.6.0 · 2026-12-03
 > 上游：[三仓库总体方案](../architecture/ai-native-station-overview.zh-CN.md) · [开发 PRD §4](../DEV-PRD-station-intelligence.zh-CN.md)
 > 字段级契约：[interfaces.md](interfaces.md) §14–§21
 
