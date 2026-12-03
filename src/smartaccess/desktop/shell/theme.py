@@ -20,6 +20,13 @@ SUCCESS = "#0F9F6E"
 WARNING = "#C77900"
 DANGER = "#DC2626"
 DANGER_SOFT = "#FFF1F2"
+SUCCESS_SOFT = "#ECFDF5"
+SUCCESS_BORDER = "#A7F3D0"
+WARNING_SOFT = "#FFFBEB"
+WARNING_BORDER = "#FDE68A"
+INFO_SOFT = "#EFF6FF"
+INFO_BORDER = "#BFDBFE"
+DANGER_BORDER = "#FECDD3"
 SHADOW = "rgba(15, 23, 42, 0.06)"
 
 
@@ -107,6 +114,16 @@ QLabel#StatusPill[state="warning"] {{
     color: {WARNING};
     background: #FFFBEB;
     border: 1px solid #FDE68A;
+}}
+QLabel#StatusPill[state="info"] {{
+    color: {PRIMARY_HOVER};
+    background: {INFO_SOFT};
+    border: 1px solid {INFO_BORDER};
+}}
+QLabel#StatusPill[compact="true"] {{
+    padding: 1px 7px;
+    font-size: 11px;
+    border-radius: 8px;
 }}
 QLabel#FormError {{
     color: #B42318;
@@ -455,6 +472,383 @@ QGraphicsView#RoiCanvas {{
     background: {SURFACE_MUTED};
     border: none;
     border-radius: 8px;
+}}
+
+/* ------------------------------------------------------------------ evolution */
+QScrollArea#EvoScroll {{
+    background: transparent;
+    border: none;
+}}
+QScrollArea#EvoScroll > QWidget > QWidget {{
+    background: transparent;
+}}
+QScrollArea#EvoTabScroll {{
+    background: transparent;
+    border: none;
+}}
+QScrollArea#EvoTabScroll > QWidget > QWidget {{
+    background: transparent;
+}}
+QFrame#EvoDetailCard {{
+    background: {SURFACE};
+    border: 1px solid {BORDER};
+    border-radius: 10px;
+}}
+QLabel#EvoEyebrow {{
+    color: {TEXT_SUBTLE};
+    font-size: 11px;
+    font-weight: 600;
+    background: transparent;
+}}
+QLabel#EvoHeadline {{
+    color: {TEXT};
+    font-size: 20px;
+    font-weight: 700;
+    background: transparent;
+}}
+QLabel#EvoBody {{
+    color: {TEXT};
+    font-size: 13px;
+    background: transparent;
+}}
+QLabel#EvoMeta {{
+    color: {TEXT_MUTED};
+    font-size: 12px;
+    background: transparent;
+}}
+QLabel#EvoMicro {{
+    color: {TEXT_SUBTLE};
+    font-size: 11px;
+    background: transparent;
+}}
+QLabel#EvoMono {{
+    color: {TEXT_SUBTLE};
+    font-family: "JetBrains Mono", "Cascadia Mono", Consolas, Menlo, monospace;
+    font-size: 11px;
+    background: transparent;
+}}
+QLabel#EvoSectionTitle {{
+    color: {TEXT};
+    font-size: 14px;
+    font-weight: 700;
+    background: transparent;
+}}
+QLabel#EvoSectionMeta {{
+    color: {TEXT_SUBTLE};
+    font-size: 11px;
+    background: transparent;
+}}
+QLabel#EvoStatusCaption {{
+    color: {TEXT_SUBTLE};
+    font-size: 10px;
+    font-weight: 600;
+    background: transparent;
+}}
+QLabel#EvoStatusValue {{
+    color: {TEXT};
+    font-size: 12px;
+    font-weight: 600;
+    background: transparent;
+}}
+
+QFrame#EvoSummaryBand {{
+    border-radius: 8px;
+    border: 1px solid {BORDER};
+    border-left: 3px solid {BORDER_STRONG};
+    background: {SURFACE_ALT};
+}}
+QFrame#EvoSummaryBand[tone="warning"] {{
+    background: {WARNING_SOFT};
+    border: 1px solid {WARNING_BORDER};
+    border-left: 3px solid {WARNING};
+}}
+QFrame#EvoSummaryBand[tone="info"] {{
+    background: {INFO_SOFT};
+    border: 1px solid {INFO_BORDER};
+    border-left: 3px solid {PRIMARY};
+}}
+QFrame#EvoSummaryBand[tone="ok"] {{
+    background: {SUCCESS_SOFT};
+    border: 1px solid {SUCCESS_BORDER};
+    border-left: 3px solid {SUCCESS};
+}}
+QFrame#EvoSummaryBand[tone="error"] {{
+    background: {DANGER_SOFT};
+    border: 1px solid {DANGER_BORDER};
+    border-left: 3px solid {DANGER};
+}}
+QFrame#EvoSummaryBand[tone="neutral"] {{
+    background: {SURFACE_ALT};
+    border: 1px solid {BORDER};
+    border-left: 3px solid {BORDER_STRONG};
+}}
+QLabel#EvoSummaryHeadline {{
+    color: {TEXT};
+    font-size: 18px;
+    font-weight: 700;
+    background: transparent;
+}}
+QLabel#EvoSummaryReason {{
+    color: {TEXT};
+    font-size: 13px;
+    background: transparent;
+}}
+QLabel#EvoSummaryNext {{
+    color: {TEXT_MUTED};
+    font-size: 12px;
+    background: transparent;
+}}
+QFrame#EvoRiskNote {{
+    background: {WARNING_SOFT};
+    border: 1px solid {WARNING_BORDER};
+    border-radius: 6px;
+}}
+QLabel#EvoRiskNoteText {{
+    color: #92400E;
+    font-size: 11px;
+    background: transparent;
+}}
+
+QFrame#EvoMetricStrip {{
+    background: {SURFACE_ALT};
+    border: 1px solid {BORDER};
+    border-radius: 8px;
+}}
+QFrame#EvoMetricTile {{
+    background: transparent;
+    border: none;
+}}
+QFrame#EvoMetricTile[border_left="true"] {{
+    border-left: 1px solid {BORDER};
+}}
+QFrame#EvoMetricTile[border_top="true"] {{
+    border-top: 1px solid {BORDER};
+}}
+QLabel#EvoMetricLabel {{
+    color: {TEXT_MUTED};
+    font-size: 11px;
+    font-weight: 600;
+    background: transparent;
+}}
+QLabel#EvoMetricPrefix {{
+    color: {TEXT_MUTED};
+    font-size: 12px;
+    font-weight: 600;
+    background: transparent;
+}}
+QLabel#EvoMetricValue {{
+    color: {TEXT};
+    font-size: 21px;
+    font-weight: 700;
+    background: transparent;
+}}
+QLabel#EvoMetricValue[tone="ok"] {{
+    color: {SUCCESS};
+}}
+QLabel#EvoMetricValue[tone="error"] {{
+    color: {DANGER};
+}}
+QLabel#EvoMetricValue[tone="warning"] {{
+    color: {WARNING};
+}}
+QLabel#EvoMetricValue[tone="neutral"] {{
+    color: {TEXT};
+}}
+QLabel#EvoMetricUnit {{
+    color: {TEXT_MUTED};
+    font-size: 11px;
+    background: transparent;
+}}
+QLabel#EvoMetricCaption {{
+    color: {TEXT_MUTED};
+    font-size: 12px;
+    background: transparent;
+}}
+QLabel#EvoMetricDetail {{
+    color: {TEXT_SUBTLE};
+    font-size: 11px;
+    background: transparent;
+}}
+QFrame#EvoSignTest {{
+    background: {SURFACE_ALT};
+    border: 1px solid {BORDER};
+    border-radius: 8px;
+}}
+QComboBox#EvoFilter {{
+    background: {SURFACE};
+    color: {TEXT};
+    border: 1px solid {BORDER_STRONG};
+    border-radius: 6px;
+    padding: 4px 8px;
+    min-height: 24px;
+}}
+
+QFrame#EvoProposalItem {{
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 8px;
+}}
+QFrame#EvoProposalItem:hover {{
+    background: {SURFACE_ALT};
+}}
+QFrame#EvoProposalItem[selected="true"] {{
+    background: {PRIMARY_SOFT};
+    border: 1px solid {PRIMARY};
+}}
+QFrame#EvoAccent {{
+    background: transparent;
+    border: none;
+    border-top-left-radius: 6px;
+    border-bottom-left-radius: 6px;
+}}
+QFrame#EvoAccent[selected="true"] {{
+    background: {PRIMARY};
+}}
+QListWidget#EvoProposalList {{
+    background: transparent;
+    border: none;
+    outline: 0;
+    padding: 0px;
+}}
+QListWidget#EvoProposalList::item {{
+    background: transparent;
+    border: none;
+    padding: 0px;
+    margin: 0px;
+}}
+QListWidget#EvoProposalList::item:selected {{
+    background: transparent;
+    color: {TEXT};
+}}
+QLabel#EvoProposalTitle {{
+    color: {TEXT};
+    font-size: 13px;
+    font-weight: 600;
+    background: transparent;
+}}
+QLabel#EvoProposalMeta {{
+    color: {TEXT_MUTED};
+    font-size: 11px;
+    background: transparent;
+}}
+QLabel#EvoProposalTime {{
+    color: {TEXT_SUBTLE};
+    font-size: 10px;
+    background: transparent;
+}}
+QLabel#EvoProposalId {{
+    color: {TEXT_SUBTLE};
+    font-family: "JetBrains Mono", "Cascadia Mono", Consolas, Menlo, monospace;
+    font-size: 10px;
+    background: transparent;
+}}
+
+QFrame#EvoEmptyPanel {{
+    background: transparent;
+    border: none;
+}}
+QLabel#EvoEmptyIcon {{
+    color: {TEXT_SUBTLE};
+    background: {SURFACE_MUTED};
+    border: 1px solid {BORDER};
+    border-radius: 18px;
+    font-size: 16px;
+    font-weight: 600;
+}}
+QLabel#EvoEmptyTitle {{
+    color: {TEXT};
+    font-size: 14px;
+    font-weight: 600;
+    background: transparent;
+}}
+QLabel#EvoEmptyHint {{
+    color: {TEXT_MUTED};
+    font-size: 12px;
+    background: transparent;
+}}
+QProgressBar#EvoBusy {{
+    background: {SURFACE_MUTED};
+    border: none;
+    border-radius: 2px;
+    max-height: 4px;
+    min-height: 4px;
+}}
+QProgressBar#EvoBusy::chunk {{
+    background: {PRIMARY};
+    border-radius: 2px;
+}}
+
+QTextBrowser#EvoDiffView {{
+    background: {SURFACE};
+    color: {TEXT};
+    border: 1px solid {BORDER};
+    border-radius: 6px;
+    padding: 8px;
+    font-family: "JetBrains Mono", "Cascadia Mono", Consolas, Menlo, monospace;
+    font-size: 11px;
+    selection-background-color: {PRIMARY_SOFT};
+}}
+QTableWidget#EvoTable {{
+    background: {SURFACE};
+    alternate-background-color: #FBFCFE;
+    border: none;
+    gridline-color: {BORDER_LIGHT};
+}}
+QTableWidget#EvoTable::item {{
+    padding: 5px 8px;
+    border-bottom: 1px solid {BORDER_LIGHT};
+}}
+QTabWidget#EvoTabs::pane {{
+    border: none;
+    background: transparent;
+}}
+
+QFrame#EvoToast {{
+    background: #1F2937;
+    border-radius: 7px;
+    border: 1px solid #374151;
+}}
+QLabel#EvoToastIcon {{
+    color: #FFFFFF;
+    font-size: 14px;
+    font-weight: 700;
+    background: transparent;
+}}
+QLabel#EvoToastText {{
+    color: #F9FAFB;
+    font-size: 12px;
+    background: transparent;
+}}
+
+QMenu {{
+    background: {SURFACE};
+    border: 1px solid {BORDER};
+    border-radius: 6px;
+    padding: 4px;
+}}
+QMenu::item {{
+    padding: 6px 18px 6px 12px;
+    border-radius: 4px;
+    color: {TEXT};
+}}
+QMenu::item:selected {{
+    background: {PRIMARY_SOFT};
+    color: {PRIMARY_HOVER};
+}}
+QMenu::item:disabled {{
+    color: {TEXT_SUBTLE};
+}}
+QMenu::separator {{
+    height: 1px;
+    background: {BORDER};
+    margin: 4px 6px;
+}}
+QToolTip {{
+    background: #1F2937;
+    color: #F9FAFB;
+    border: 1px solid #374151;
+    padding: 6px 8px;
+    font-size: 11px;
 }}
 """
 

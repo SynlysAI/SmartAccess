@@ -1,6 +1,7 @@
 """桌面端统一的状态徽标（顶栏、设置页、能力详情共用）。"""
 
 from __future__ import annotations
+
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import QLabel, QWidget
 
@@ -13,6 +14,7 @@ _STATE_BY_KIND: dict[str, str] = {
     "failed": "error",
     "draft": "warning",
     "warning": "warning",
+    "info": "info",
 }
 
 
@@ -27,11 +29,22 @@ class StatusPill(QLabel):
 
     clicked = pyqtSignal()
 
-    def __init__(self, text: str = "", parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        text: str = "",
+        parent: QWidget | None = None,
+        *,
+        clickable: bool = True,
+        compact: bool = False,
+    ) -> None:
         super().__init__(text, parent)
         self.setObjectName("StatusPill")
         self.setProperty("state", "neutral")
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setProperty("compact", "true" if compact else "false")
+        self._clickable = clickable
+        self.setCursor(
+            Qt.CursorShape.PointingHandCursor if clickable else Qt.CursorShape.ArrowCursor
+        )
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
 
     def set_state(self, text: str, kind: str | None) -> None:
@@ -42,7 +55,7 @@ class StatusPill(QLabel):
         self.style().unpolish(self)
         self.style().polish(self)
 
-    def mouseReleaseEvent(self, event) -> None:  # noqa: N802
-        if event.button() == Qt.MouseButton.LeftButton:
+    def mouseReleaseEvent(self, event) -> None:
+        if self._clickable and event.button() == Qt.MouseButton.LeftButton:
             self.clicked.emit()
         super().mouseReleaseEvent(event)

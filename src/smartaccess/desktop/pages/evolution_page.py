@@ -1,76 +1,42 @@
-"""进化页：步骤条引导 · 单主按钮 · 四个数字格 · 灰度圆点 · 标签页。
+"""进化页：左侧提案列表 + 右侧评审工作区。
 
-所有状态判断都在 ``EvolutionViewModel``（步骤条 / 主按钮 / 数字格 / 圆点 / 默认标签），
-页面只负责排版与人工确认对话框。页面内没有 RSI 智能，也没有 AI 生成文字。
+所有状态判断、指标格式化与生命周期推断都在 ``EvolutionViewModel``；页面只负责排版、
+交互与人工确认。页面内没有 RSI 智能，也没有 AI 生成文字。
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from PyQt6.QtCore import Qt, QUrl
-from PyQt6.QtGui import QColor, QDesktopServices
+from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
-    QAbstractItemView,
-    QFrame,
-    QGridLayout,
-    QHeaderView,
     QHBoxLayout,
-    QInputDialog,
     QLabel,
-    QListWidget,
-    QListWidgetItem,
-    QMenu,
     QMessageBox,
-    QPlainTextEdit,
     QPushButton,
     QSplitter,
-    QTableWidget,
-    QTableWidgetItem,
-    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
-from smartaccess.desktop.widgets.background_worker import BackgroundTask
-from smartaccess.desktop.widgets.cards import create_card
-from smartaccess.desktop.widgets.status_pill import StatusPill
-from smartaccess.desktop.widgets.table_style import configure_data_table
-from smartaccess.desktop.shell.theme import DANGER, SUCCESS, SURFACE
 from smartaccess.desktop.viewmodels.evolution_vm import (
-    ARTIFACT_LABELS,
-    CANARY_RUNS,
-    GATE_LABELS,
-    METRIC_LABELS,
-    STEP_LABELS,
     EvolutionViewModel,
-    decision_label,
-    status_label,
+    humanize_lifecycle_error,
 )
-from smartaccess.desktop.viewmodels.evolution_vm import _fmt, _signed
+from smartaccess.desktop.widgets.background_worker import BackgroundTask
+from smartaccess.desktop.widgets.evolution.detail_panel import DetailPanel
+from smartaccess.desktop.widgets.evolution.dialogs import (
+    ConfirmDialog,
+    ReasonDialog,
+    Toast,
+)
+from smartaccess.desktop.widgets.evolution.proposal_list import ProposalListPanel
+from smartaccess.desktop.widgets.status_pill import StatusPill
 from smartaccess.runtime.application.facade import RuntimeFacade
 from smartaccess.runtime.evolution.lifecycle import LifecycleError
-
-_STEP_SYMBOL = {"done": "✓", "current": "●", "pending": "·", "failed": "✗", "reverted": "↩"}
-_STEP_KIND = {"done": "ok", "current": "warning", "failed": "error"}
-_STEP_NUMBER = ("1", "2", "3", "4")
-_STATUS_KIND = {
-    "active": "active",
-    "canary": "warning",
-    "validated": "ok",
-    "approved": "ok",
-    "rejected": "error",
-    "rolled_back": "error",
-    "superseded": "warning",
-    "restore_failed": "error",
-}
-_DECISION_KIND = {"PASS": "ok", "FAIL": "error", "REQUIRES_HUMAN_REVIEW": "warning"}
-_REASONS = {
-    "validated": "写明放行理由（写入审计）：",
-    "rolled_back": "回滚原因（写入审计）：",
-    "rejected": "拒绝原因（写入审计）：",
-}
 
 
 class EvolutionPage(QWidget):
@@ -82,469 +48,275 @@ class EvolutionPage(QWidget):
         self._vm.changed.connect(self.refresh)
         self._task: BackgroundTask | None = None
         self._selected: str | None = None
-        self._detail: dict[str, Any] | None = None
-        self._rows: list[dict[str, Any]] = []
-        self._tab_key: tuple[str, str] | None = None
+        self._filter = "all"
+        self._shutdown = False
+        self._narrow_splitter: bool | None = None
 
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 18, 20, 18)
         root.setSpacing(12)
         root.addLayout(self._build_header())
 
-        splitter = QSplitter(Qt.Orientation.Horizontal)
-        splitter.setChildrenCollapsible(False)
-        splitter.addWidget(self._build_list())
-        splitter.addWidget(self._build_detail())
-        splitter.setStretchFactor(0, 0)
-        splitter.setStretchFactor(1, 1)
-        splitter.setSizes([300, 1000])
-        root.addWidget(splitter, 1)
+        self._splitter = QSplitter(Qt.Orientation.Horizontal)
+        self._splitter.setChildrenCollapsible(False)
+        self._list = ProposalListPanel(self._splitter)
+        self._list.filter_changed.connect(self._on_filter)
+        self._list.proposal_selected.connect(self._on_select)
+        self._detail = DetailPanel(self._vm, self._splitter)
+        self._detail.primary_clicked.connect(self._on_primary)
+        self._detail.reject_requested.connect(self._on_reject)
+        self._detail.evaluate_requested.connect(self._on_evaluate)
+        self._detail.open_evaluation_requested.connect(self._on_open_evaluation)
+        self._splitter.addWidget(self._list)
+        self._splitter.addWidget(self._detail)
+        self._splitter.setStretchFactor(0, 0)
+        self._splitter.setStretchFactor(1, 1)
+        self._splitter.setSizes([320, 1000])
+        root.addWidget(self._splitter, 1)
+
+        self._toast = Toast(self)
         self.refresh()
 
     # ------------------------------------------------------------------ build
     def _build_header(self) -> QHBoxLayout:
         layout = QHBoxLayout()
+        layout.setSpacing(10)
+        titles = QVBoxLayout()
+        titles.setSpacing(2)
         title = QLabel("进化")
         title.setObjectName("PageTitle")
-        self._count = QLabel("")
-        self._count.setObjectName("PageHint")
+        titles.addWidget(title)
+        subtitle = QLabel("改进提案的评测、审批与发布")
+        subtitle.setObjectName("PageHint")
+        titles.addWidget(subtitle)
+        layout.addLayout(titles)
+        layout.addStretch(1)
         self._rollout_pill = StatusPill("")
         self._rollout_pill.setVisible(False)
+        self._rollout_pill.clicked.connect(self._on_rollout_banner)
+        layout.addWidget(self._rollout_pill)
         self._refresh_btn = QPushButton("刷新")
         self._refresh_btn.setObjectName("Secondary")
         self._refresh_btn.clicked.connect(self.refresh)
-        layout.addWidget(title)
-        layout.addWidget(self._count)
-        layout.addStretch(1)
-        layout.addWidget(self._rollout_pill)
         layout.addWidget(self._refresh_btn)
         return layout
 
-    def _build_list(self) -> QWidget:
-        card, layout = create_card(margins=(12, 12, 12, 12), spacing=8)
-        layout.addWidget(self._section("改进提案"))
-        self._list = QListWidget()
-        self._list.setObjectName("ProposalList")
-        self._list.setFixedWidth(300)
-        self._list.currentItemChanged.connect(self._on_select)
-        layout.addWidget(self._list, 1)
-        self._list_hint = QLabel("")
-        self._list_hint.setObjectName("PageHint")
-        self._list_hint.setWordWrap(True)
-        layout.addWidget(self._list_hint)
-        return card
-
-    def _build_detail(self) -> QWidget:
-        card, layout = create_card(margins=(16, 14, 16, 14), spacing=14)
-        layout.addLayout(self._build_stepper())
-        layout.addLayout(self._build_hero())
-        layout.addLayout(self._build_stats())
-        self._progress = self._build_progress()
-        layout.addWidget(self._progress)
-        layout.addWidget(self._build_tabs(), 1)
-        return card
-
-    def _build_stepper(self) -> QHBoxLayout:
-        layout = QHBoxLayout()
-        layout.setSpacing(12)
-        self._step_dots: list[StatusPill] = []
-        self._step_labels: list[QLabel] = []
-        for index, label in enumerate(STEP_LABELS):
-            step = QVBoxLayout()
-            step.setSpacing(6)
-            dot = StatusPill(f" {_STEP_NUMBER[index]} ")
-            dot.setMinimumWidth(34)
-            name = QLabel(label)
-            name.setObjectName("PageHint")
-            name.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            step.addWidget(dot, 0, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
-            step.addWidget(name)
-            self._step_dots.append(dot)
-            self._step_labels.append(name)
-            layout.addLayout(step, 1)
-        return layout
-
-    def _build_hero(self) -> QHBoxLayout:
-        layout = QHBoxLayout()
-        layout.setSpacing(16)
-        left = QVBoxLayout()
-        left.setSpacing(4)
-        self._hero_meta = QLabel("")
-        self._hero_meta.setObjectName("PageHint")
-        self._hero_text = QLabel("")
-        self._hero_text.setObjectName("PageTitle")
-        self._hero_reason = QLabel("")
-        self._hero_reason.setObjectName("PageHint")
-        self._hero_reason.setWordWrap(True)
-        left.addWidget(self._hero_meta)
-        left.addWidget(self._hero_text)
-        left.addWidget(self._hero_reason)
-        layout.addLayout(left, 1)
-
-        self._primary_btn = QPushButton("")
-        self._primary_btn.setMinimumWidth(140)
-        self._primary_btn.clicked.connect(self._on_primary)
-        self._more_btn = QPushButton("更多")
-        self._more_btn.setObjectName("Secondary")
-        self._more_menu = QMenu(self._more_btn)
-        self._reject_action = self._more_menu.addAction("拒绝…", self._on_reject)
-        self._evaluate_action = self._more_menu.addAction("重新评测", self._on_evaluate)
-        self._more_menu.addSeparator()
-        self._open_action = self._more_menu.addAction("打开评测文件", self._on_open_evaluation)
-        self._more_btn.setMenu(self._more_menu)
-        layout.addWidget(self._primary_btn, 0, Qt.AlignmentFlag.AlignVCenter)
-        layout.addWidget(self._more_btn, 0, Qt.AlignmentFlag.AlignVCenter)
-        return layout
-
-    def _build_stats(self) -> QGridLayout:
-        grid = QGridLayout()
-        grid.setSpacing(16)
-        self._stat_values: list[QLabel] = []
-        self._stat_names: list[QLabel] = []
-        self._stat_captions: list[QLabel] = []
-        for column in range(4):
-            cell = QVBoxLayout()
-            cell.setSpacing(2)
-            value = QLabel("-")
-            value.setObjectName("PageTitle")
-            name = QLabel("")
-            name.setObjectName("PageHint")
-            caption = QLabel("")
-            caption.setObjectName("PageHint")
-            for widget in (name, value, caption):
-                cell.addWidget(widget)
-            grid.addLayout(cell, 0, column)
-            grid.setColumnStretch(column, 1)
-            grid.setColumnMinimumWidth(column, 150)
-            self._stat_values.append(value)
-            self._stat_names.append(name)
-            self._stat_captions.append(caption)
-        return grid
-
-    def _build_progress(self) -> QWidget:
-        box = QWidget()
-        box.setStyleSheet(f"background-color: {SURFACE};")
-        layout = QHBoxLayout(box)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
-        title = QLabel("灰度")
-        title.setObjectName("SectionTitle")
-        layout.addWidget(title)
-        self._progress_pills: list[StatusPill] = []
-        for _ in range(CANARY_RUNS):
-            pill = StatusPill("·")
-            pill.setFixedWidth(28)
-            pill.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            layout.addWidget(pill)
-            self._progress_pills.append(pill)
-        self._progress_text = QLabel("")
-        self._progress_text.setObjectName("PageHint")
-        layout.addWidget(self._progress_text)
-        layout.addStretch(1)
-        box.setVisible(False)
-        return box
-
-    def _build_tabs(self) -> QTabWidget:
-        self._tabs = QTabWidget()
-        self._tabs.addTab(self._build_change_tab(), "变更")
-        self._tabs.addTab(self._build_eval_tab(), "评测")
-        self._tabs.addTab(self._build_checks_tab(), "校验")
-        self._tabs.addTab(self._build_history_tab(), "记录")
-        return self._tabs
-
-    def _build_change_tab(self) -> QWidget:
-        page = QWidget()
-        page.setStyleSheet(f"background-color: {SURFACE};")
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(4, 8, 4, 4)
-        self._diff_meta = QLabel("")
-        self._diff_meta.setObjectName("PageHint")
-        self._diff = QPlainTextEdit()
-        self._diff.setReadOnly(True)
-        self._diff.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
-        layout.addWidget(self._diff_meta)
-        layout.addWidget(self._diff, 1)
-        return page
-
-    def _build_eval_tab(self) -> QWidget:
-        page = QWidget()
-        page.setStyleSheet(f"background-color: {SURFACE};")
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(4, 8, 4, 4)
-        self._metrics = self._table(("指标", "基线 → 候选", "Δ"))
-        self._metrics.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        layout.addWidget(self._metrics)
-        self._gates_row = QHBoxLayout()
-        self._gates_row.setSpacing(6)
-        self._gate_pills: list[StatusPill] = []
-        layout.addLayout(self._gates_row)
-        layout.addWidget(self._section("逐用例"))
-        self._case_table = self._table(("用例", "基线", "候选", "耗时"))
-        self._case_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        layout.addWidget(self._case_table, 1)
-        return page
-
-    def _build_checks_tab(self) -> QWidget:
-        page = QWidget()
-        page.setStyleSheet(f"background-color: {SURFACE};")
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(4, 8, 4, 4)
-        self._checks = self._table(("校验", "结果", "说明"))
-        self._checks.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        layout.addWidget(self._checks, 1)
-        return page
-
-    def _build_history_tab(self) -> QWidget:
-        page = QWidget()
-        page.setStyleSheet(f"background-color: {SURFACE};")
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(4, 8, 4, 4)
-        layout.addWidget(self._section("提案理由"))
-        self._rationale = QLabel("")
-        self._rationale.setObjectName("PageHint")
-        self._rationale.setWordWrap(True)
-        self._rationale.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        layout.addWidget(self._rationale)
-        layout.addWidget(self._section("迁移记录"))
-        self._history = self._table(("时间", "迁移", "操作人", "理由"))
-        self._history.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
-        layout.addWidget(self._history, 1)
-        return page
-
-    # ------------------------------------------------------------------ helpers
-    @staticmethod
-    def _section(text: str) -> QLabel:
-        label = QLabel(text)
-        label.setObjectName("SectionTitle")
-        return label
-
-    @staticmethod
-    def _table(headers: tuple[str, ...]) -> QTableWidget:
-        table = QTableWidget(0, len(headers))
-        table.setHorizontalHeaderLabels(headers)
-        table.verticalHeader().setVisible(False)
-        table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        configure_data_table(table, row_height=30, stretch_last=True)
-        return table
-
-    @staticmethod
-    def _mark(item: QTableWidgetItem, passed: bool) -> None:
-        item.setText("✓" if passed else "✗")
-        item.setForeground(QColor(SUCCESS if passed else DANGER))
-
     # ------------------------------------------------------------------ refresh
     def refresh(self) -> None:
-        self._rows = self._vm.proposals()
-        current = self._selected
-        self._list.blockSignals(True)
-        self._list.clear()
-        for row in self._rows:
-            item = QListWidgetItem(
-                f"{row['proposal_id']}\n{ARTIFACT_LABELS.get(row['artifact_type'], row['artifact_type'])} · "
-                f"{status_label(row['lifecycle_status'])}"
-                + (
-                    f" · {decision_label(row['decision'])}"
-                    if row.get("decision") and row["lifecycle_status"] == "candidate"
-                    else ""
-                )
+        all_rows = self._vm.proposals()
+        rows = self._vm.proposal_rows(self._filter)
+        ids = {row.proposal_id for row in rows}
+        if self._selected not in ids:
+            self._selected = rows[0].proposal_id if rows else None
+        self._list.set_rows(rows, self._selected, total=len(all_rows))
+        if not rows:
+            self._detail.show_empty(
+                "还没有可评审的提案"
+                if not all_rows
+                else "没有符合筛选条件的提案",
+                "提案提交后，这里会展示校验、评测、审批与灰度进度，并给出当前需要你做的事。"
+                if not all_rows
+                else "换一个筛选条件，或清除筛选查看全部提案。",
             )
-            item.setData(Qt.ItemDataRole.UserRole, row["proposal_id"])
-            self._list.addItem(item)
-            if row["proposal_id"] == current:
-                self._list.setCurrentItem(item)
-        self._list.blockSignals(False)
-        self._count.setText(f"{len(self._rows)} 条提案" if self._rows else "")
-        self._list_hint.setText("" if self._rows else "AI Agent 通过 MCP 提交后出现在这里")
+        self._refresh_rollout_banner()
 
-        rollout = self._vm.rollout_current()
-        if rollout is None:
+    def _refresh_rollout_banner(self) -> None:
+        banner = self._vm.rollout_banner()
+        if banner is None:
             self._rollout_pill.setVisible(False)
-        else:
-            done = len(rollout.get("runs") or [])
-            self._rollout_pill.setVisible(True)
-            self._rollout_pill.set_state(
-                f"灰度 {status_label(rollout.get('state'))} · {done}/{rollout.get('canary_min_runs', CANARY_RUNS)}",
-                _STATUS_KIND.get(str(rollout.get("state")), "warning"),
-            )
-        if self._selected is None and self._rows:
-            self._list.setCurrentRow(0)
-        elif self._selected is not None:
-            self._load_detail(self._selected)
-        else:
-            self._clear_detail()
-
-    def _on_select(self, current: QListWidgetItem | None, _previous=None) -> None:
-        if current is None:
             return
-        self._selected = str(current.data(Qt.ItemDataRole.UserRole))
-        self._tab_key = None
-        self._load_detail(self._selected)
+        self._rollout_pill.setVisible(True)
+        self._rollout_pill.set_state(banner.text, banner.kind)
+        self._rollout_pill.setToolTip("点击查看正在灰度 / 已转正 / 已回滚的提案")
 
-    def _clear_detail(self) -> None:
-        self._detail = None
-        self._hero_meta.setText("")
-        self._hero_text.setText("选择左侧提案")
-        self._hero_reason.setText("")
-        self._primary_btn.setVisible(False)
-        self._more_btn.setVisible(False)
-        self._progress.setVisible(False)
-        self._tabs.setVisible(False)
+    def _on_filter(self, key: str) -> None:
+        self._filter = key
+        self.refresh()
+
+    def _on_select(self, proposal_id: str) -> None:
+        self._selected = proposal_id
+        self._load_detail(proposal_id)
 
     def _load_detail(self, proposal_id: str) -> None:
         detail = self._vm.detail(proposal_id)
         if detail is None:
-            self._clear_detail()
+            self._detail.show_empty("提案不存在或已被移除", "请刷新列表后重试。")
             return
-        self._detail = detail
-        self._tabs.setVisible(True)
-        proposal = detail["proposal"]
-        status = detail["lifecycle_status"]
+        self._detail.set_detail(detail)
 
-        for index, state in enumerate(self._vm.step_states(detail)):
-            self._step_dots[index].set_state(_STEP_SYMBOL[state], _STEP_KIND.get(state))
-            font = self._step_labels[index].font()
-            font.setBold(state == "current")
-            self._step_labels[index].setFont(font)
+    def _on_rollout_banner(self) -> None:
+        banner = self._vm.rollout_banner()
+        if banner is None or not banner.proposal_id:
+            return
+        if self._filter != "all":
+            self._filter = "all"
+            self._list.set_filter("all")
+        self._list.select_proposal(banner.proposal_id)
 
-        self._hero_meta.setText(
-            f"{ARTIFACT_LABELS.get(proposal['artifact_type'], proposal['artifact_type'])} "
-            f"{proposal['artifact_id']} · {len(proposal.get('mutation') or [])} 处变更 · {detail.get('effective_risk_level')}"
-        )
-        self._hero_text.setText(self._vm.hero_text(detail))
-        self._hero_reason.setText(self._vm.reason_text(detail))
-
-        action = self._vm.primary_action(detail)
-        self._primary_btn.setText(action.label)
-        self._primary_btn.setVisible(action.kind != "none")
-        self._primary_btn.setEnabled(action.enabled)
-        self._primary_btn.setObjectName("" if action.kind == "primary" else "Secondary")
-        self._primary_btn.style().unpolish(self._primary_btn)
-        self._primary_btn.style().polish(self._primary_btn)
-        self._more_btn.setVisible(True)
-        flags = self._vm.menu_actions(detail)
-        self._reject_action.setEnabled(flags["reject"])
-        self._evaluate_action.setEnabled(flags["evaluate"])
-        self._open_action.setEnabled(flags["open"])
-
-        for index, (name, value, caption) in enumerate(self._vm.stat_cells(detail)):
-            self._stat_names[index].setText(name)
-            self._stat_values[index].setText(value)
-            self._stat_captions[index].setText(caption)
-            for widget in (self._stat_names[index], self._stat_values[index], self._stat_captions[index]):
-                widget.setVisible(True)
-        for index in range(len(self._vm.stat_cells(detail)), 4):
-            for widget in (self._stat_names[index], self._stat_values[index], self._stat_captions[index]):
-                widget.setVisible(False)
-
-        canary = detail.get("canary")
-        show_progress = status in {"canary", "active", "rolled_back"}
-        self._progress.setVisible(show_progress)
-        if show_progress and canary:
-            for pill, (symbol, kind) in zip(self._progress_pills, self._vm.run_pills(detail)):
-                pill.set_state(symbol, kind)
-            runs = canary.get("runs") or []
-            last = runs[-1]["status"] if runs else "-"
-            text = f"{len(runs)}/{canary.get('runs_required', CANARY_RUNS)}"
-            if runs:
-                text += f" · 最近 {last}"
-            if canary.get("outcome"):
-                text += f" · {canary.get('outcome')}"
-            self._progress_text.setText(text)
-
-        self._fill_change_tab(detail)
-        self._fill_eval_tab(detail)
-        self._fill_checks_tab(detail)
-        self._fill_history_tab(detail)
-        key = (proposal_id, status)
-        if key != self._tab_key:
-            self._tab_key = key
-            names = [self._tabs.tabText(i) for i in range(self._tabs.count())]
-            if self._vm.default_tab(detail) in names:
-                self._tabs.setCurrentIndex(names.index(self._vm.default_tab(detail)))
-
-    def _fill_change_tab(self, detail: dict[str, Any]) -> None:
-        self._diff_meta.setText(
-            f"基线 {str(detail.get('base_revision') or '')[7:19]} → 候选 {str(detail.get('target_revision') or '')[7:19]}"
-        )
-        self._diff.setPlainText(detail.get("diff") or detail.get("diff_error") or "无差异")
-
-    def _fill_eval_tab(self, detail: dict[str, Any]) -> None:
-        evaluation = detail.get("evaluation")
-        result = (evaluation or {}).get("result") or {}
-        metrics = result.get("metrics") or {}
-        self._metrics.setRowCount(len(metrics))
-        self._metrics.setFixedHeight(40 + 30 * max(1, len(metrics)))
-        for row, (key, values) in enumerate(metrics.items()):
-            items = (
-                METRIC_LABELS.get(key, key),
-                f"{_fmt(values.get('baseline'))} → {_fmt(values.get('candidate'))}",
-                _signed(values.get("delta")),
-            )
-            for column, text in enumerate(items):
-                self._metrics.setItem(row, column, QTableWidgetItem(text))
-        while self._gates_row.count():
-            item = self._gates_row.takeAt(0)
-            widget = item.widget()
-            if widget is not None:
-                widget.deleteLater()
-        self._gate_pills = []
-        for gate in result.get("safety_gate_results") or []:
-            pill = StatusPill(f"{GATE_LABELS.get(gate.get('gate'), gate.get('gate'))} {'✓' if gate.get('passed') else '✗'}")
-            pill.set_state(pill.text(), "ok" if gate.get("passed") else "error")
-            self._gates_row.addWidget(pill)
-            self._gate_pills.append(pill)
-        self._gates_row.addStretch(1)
-        cases = detail.get("per_case") or []
-        self._case_table.setRowCount(len(cases))
-        for row, case in enumerate(cases):
-            base = case.get("baseline") or {}
-            cand = case.get("candidate") or {}
-            self._case_table.setItem(row, 0, QTableWidgetItem(str(case.get("case_id"))))
-            for column, measure in ((1, base), (2, cand)):
-                item = QTableWidgetItem()
-                self._mark(item, bool(measure.get("passed")))
-                self._case_table.setItem(row, column, item)
-            seconds = cand.get("duration_seconds")
-            self._case_table.setItem(row, 3, QTableWidgetItem(f"{seconds:.1f}" if seconds is not None else "-"))
-
-    def _fill_checks_tab(self, detail: dict[str, Any]) -> None:
-        checks = detail.get("checks") or []
-        self._checks.setRowCount(len(checks))
-        for row, check in enumerate(checks):
-            self._checks.setItem(row, 0, QTableWidgetItem(str(check.get("name"))))
-            item = QTableWidgetItem()
-            self._mark(item, bool(check.get("passed")))
-            self._checks.setItem(row, 1, item)
-            self._checks.setItem(row, 2, QTableWidgetItem(str(check.get("detail") or "")))
-
-    def _fill_history_tab(self, detail: dict[str, Any]) -> None:
-        self._rationale.setText(str((detail.get("proposal") or {}).get("rationale") or ""))
-        transitions = detail.get("transitions") or []
-        self._history.setRowCount(len(transitions))
-        for row, item in enumerate(transitions):
-            values = (
-                str(item.get("at") or "")[11:19],
-                f"{status_label(item.get('from_status'))} → {status_label(item.get('to_status'))}",
-                str(item.get("actor") or ""),
-                str(item.get("reason") or ""),
-            )
-            for column, text in enumerate(values):
-                self._history.setItem(row, column, QTableWidgetItem(text))
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if hasattr(self, "_splitter"):
+            narrow = self.width() < 760
+            if narrow != self._narrow_splitter:
+                self._narrow_splitter = narrow
+                left = 260 if narrow else 320
+                self._splitter.setSizes([left, max(300, self.width() - left - 48)])
+        if hasattr(self, "_toast"):
+            self._toast.reposition()
 
     # ------------------------------------------------------------------ actions
-    def _run(self, task: Callable[[], Any], on_done: Callable[[Any], None]) -> None:
-        if self._task is not None and self._task.isRunning():
-            QMessageBox.information(self, "请稍候", "上一个操作还在执行。")
+    def _on_primary(self) -> None:
+        detail = self._detail.detail()
+        if not detail:
             return
-        self._task = BackgroundTask(task, self)
-        self._task.done.connect(on_done)
-        self._task.error.connect(self._on_task_error)
-        self._task.start()
+        action = self._vm.primary_action(detail)
+        if not action.enabled or action.target is None:
+            return
+        reason = ""
+        if action.needs_reason:
+            reason = self._ask_reason(action.target)
+            if not reason:
+                return
+        message, title, confirm_text = self._confirm_copy(action.target, detail)
+        if not ConfirmDialog(
+            title,
+            message,
+            self,
+            detail=self._risk_detail(detail),
+            high_risk=action.confirm_high_risk,
+            confirm_text=confirm_text,
+        ).exec():
+            return
+        self._transition(action.target, reason=reason, confirmed=action.confirm_high_risk)
 
-    def _on_task_error(self, message: str) -> None:
-        QMessageBox.warning(self, "操作被拒绝", message)
+    def _on_reject(self) -> None:
+        reason = self._ask_reason("rejected")
+        if not reason:
+            return
+        if not ConfirmDialog(
+            "确认拒绝？",
+            "拒绝后提案终止，不可复活；需要重试时请提交新的 proposal_id。",
+            self,
+            confirm_text="确认拒绝",
+        ).exec():
+            return
+        self._transition("rejected", reason=reason)
+
+    def _on_evaluate(self) -> None:
+        if not self._selected:
+            return
+        if not ConfirmDialog(
+            "重新评测？",
+            "将重新执行离线评测，并更新评测结果。评测历史会保留。",
+            self,
+            confirm_text="开始评测",
+        ).exec():
+            return
+        proposal_id = self._selected
+        self._run(
+            lambda: self._vm.evaluate(proposal_id),
+            self._on_evaluated,
+            busy_text="评测中…",
+        )
+
+    def _on_evaluated(self, result: dict[str, Any]) -> None:
         self.refresh()
+        decision = str(result.get("decision") or "")
+        status = str(result.get("status") or "")
+        if status == "failed":
+            self._toast.show_message("评测失败 · 请查看错误信息", "error")
+        elif status == "superseded":
+            self._toast.show_message("评测已取代 · 基线已更新", "warning")
+        elif status == "not_applicable":
+            self._toast.show_message("当前状态不需要评测", "info")
+        elif decision == "PASS":
+            self._toast.show_message("评测完成 · 通过")
+        elif decision == "FAIL":
+            self._toast.show_message("评测完成 · 不通过", "error")
+        elif decision == "REQUIRES_HUMAN_REVIEW":
+            self._toast.show_message("评测完成 · 需人工判断", "warning")
+        elif decision == "INSUFFICIENT_EVIDENCE":
+            self._toast.show_message("评测完成 · 证据不足", "warning")
+        else:
+            self._toast.show_message("评测完成", "info")
+
+    def _on_open_evaluation(self) -> None:
+        evaluation = (self._detail.detail() or {}).get("evaluation") or {}
+        path = evaluation.get("path") if evaluation else None
+        if path and Path(path).exists():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).parent)))
+        else:
+            self._toast.show_message("评测文件不存在或已被移动", "warning")
+
+    def _ask_reason(self, target: str) -> str:
+        copy = {
+            "validated": (
+                "人工放行理由",
+                "样本不足或结论不明确，需要人工判断。理由会写入审计；提案仍需批准后才能进入灰度。",
+                "确认放行",
+            ),
+            "rolled_back": (
+                "回滚原因",
+                "回滚会把基线写回正式配置；原因写入审计。",
+                "确认回滚",
+            ),
+            "rejected": (
+                "拒绝原因",
+                "拒绝后提案终止，不可复活；原因写入审计。",
+                "确认拒绝",
+            ),
+        }.get(target, ("理由", "理由会写入审计。", "确认"))
+        dialog = ReasonDialog(copy[0], copy[1], self, confirm_text=copy[2])
+        if dialog.exec() != ReasonDialog.DialogCode.Accepted:
+            return ""
+        return dialog.reason()
+
+    @staticmethod
+    def _confirm_copy(target: str, detail: dict[str, Any]) -> tuple[str, str, str]:
+        if target == "validated":
+            if str((detail.get("evaluation") or {}).get("decision")) == "REQUIRES_HUMAN_REVIEW":
+                return (
+                    "你正在以人工判断放行该提案；理由会写入审计。提案仍需批准后才能进入灰度。",
+                    "确认人工放行？",
+                    "确认人工放行",
+                )
+            return (
+                (
+                    "评测通过仅表示你确认离线评测结论，提案仍处于「待批准」，不会写入正式配置。"
+                    "下一步需要人工批准。"
+                ),
+                "确认评测结果？",
+                "确认标记通过",
+            )
+        if target == "approved":
+            return (
+                "批准后提案进入「待灰度」，仍不会直接生效。开始灰度后候选才会写入正式配置。",
+                "批准这条提案？",
+                "确认批准",
+            )
+        if target == "canary":
+            return (
+                (
+                    "候选将写入正式配置，接下来 5 次真实运行会被监控。任一回滚触发"
+                    "（成功率下降 10pp、未授权 R2+ 动作、证据不完整）将自动恢复基线。"
+                ),
+                "开始灰度？",
+                "开始灰度",
+            )
+        if target == "rolled_back":
+            return (
+                "将把基线写回正式配置，并记录回滚原因。",
+                "确认回滚？",
+                "确认回滚",
+            )
+        return ("继续？", "确认", "确认")
+
+    @staticmethod
+    def _risk_detail(detail: dict[str, Any]) -> str:
+        risk = str(detail.get("effective_risk_level") or "R1")
+        if risk in {"R2", "R3"}:
+            return f"有效风险 {risk}（{'中风险' if risk == 'R2' else '高风险'}）：批准前需二次确认。"
+        return ""
 
     def _transition(self, target: str, *, reason: str = "", confirmed: bool = False) -> None:
         pid = self._selected
@@ -555,49 +327,49 @@ class EvolutionPage(QWidget):
             try:
                 return self._vm.transition(pid, target, reason=reason, confirmed_high_risk=confirmed)
             except LifecycleError as exc:
-                raise RuntimeError(f"{exc.code}：{exc}") from exc
+                raise RuntimeError(humanize_lifecycle_error(exc.code, str(exc))) from exc
 
-        self._run(task, lambda _result: self.refresh())
+        self._run(task, lambda _result: self._on_transitioned(target), busy_text="提交中…")
 
-    def _ask_reason(self, target: str) -> str:
-        text, ok = QInputDialog.getText(self, "理由", _REASONS.get(target, "理由（写入审计）："))
-        return text.strip() if ok else ""
-
-    def _on_primary(self) -> None:
-        detail = self._detail
-        if not detail:
-            return
-        action = self._vm.primary_action(detail)
-        if not action.enabled or action.target is None:
-            return
-        reason = self._ask_reason(action.target) if action.needs_reason else ""
-        if action.needs_reason and not reason:
-            return
-        prompts = {
-            "validated": "标记为评测通过？",
-            "approved": "批准这条提案？",
-            "canary": "候选将写入正式配置，接下来 5 次运行被监控，任一触发自动回滚。开始灰度？",
-            "rolled_back": "把基线写回正式配置？",
+    def _on_transitioned(self, target: str) -> None:
+        self.refresh()
+        messages = {
+            "validated": ("已确认评测通过 · 提案进入待批准", "ok"),
+            "approved": ("已批准 · 提案进入待灰度", "ok"),
+            "canary": ("已开始灰度 · 候选已写入正式配置", "ok"),
+            "rolled_back": ("已回滚 · 基线已恢复", "error"),
+            "rejected": ("已拒绝 · 提案终止", "error"),
         }
-        if QMessageBox.question(self, "确认", prompts.get(action.target, "继续？")) != QMessageBox.StandardButton.Yes:
+        text, kind = messages.get(target, ("操作已完成", "info"))
+        self._toast.show_message(text, kind)
+
+    # ------------------------------------------------------------------ tasks
+    def _run(self, task: Callable[[], Any], on_done: Callable[[Any], None], *, busy_text: str) -> None:
+        if self._task is not None and self._task.isRunning():
+            self._toast.show_message("上一个操作还在执行，请稍候", "warning")
             return
-        self._transition(action.target, reason=reason, confirmed=action.confirm_high_risk)
+        self._detail.set_busy(True, busy_text)
+        self._task = BackgroundTask(task, self)
+        def _done(result: Any) -> None:
+            self._detail.set_busy(False)
+            on_done(result)
 
-    def _on_evaluate(self) -> None:
-        if self._selected:
-            self._run(lambda: self._vm.evaluate(self._selected), lambda _r: self.refresh())
+        self._task.done.connect(_done)
+        self._task.error.connect(self._on_task_error)
+        self._task.start()
 
-    def _on_reject(self) -> None:
-        reason = self._ask_reason("rejected")
-        if reason:
-            self._transition("rejected", reason=reason)
+    def _on_task_error(self, message: str) -> None:
+        self._detail.set_busy(False)
+        self.refresh()
+        self._toast.show_message(message, "error")
+        QMessageBox.warning(self, "操作未完成", message)
 
-    def _on_open_evaluation(self) -> None:
-        evaluation = (self._detail or {}).get("evaluation") or {}
-        path = evaluation.get("path") if evaluation else None
-        if path and Path(path).exists():
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(path).parent)))
-
-    def closeEvent(self, event) -> None:  # noqa: N802
+    def shutdown(self) -> None:
+        if self._shutdown:
+            return
+        self._shutdown = True
         self._vm.close()
+
+    def closeEvent(self, event) -> None:
+        self.shutdown()
         super().closeEvent(event)
