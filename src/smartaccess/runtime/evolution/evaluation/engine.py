@@ -85,7 +85,7 @@ class CaseSpec:
 
     case_id: str
     split: str
-    source: str  # rsi_case | eval_case
+    source: str  # rsi_case | eval_case | golden
     instrument_id: str = ""
     workflow_id: str = ""
 

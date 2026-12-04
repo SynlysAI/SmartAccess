@@ -38,7 +38,11 @@ from smartaccess.data_intelligence.parser_registry import (
 )
 from smartaccess.data_intelligence.parsers import ParseError, engine_for
 from smartaccess.data_intelligence.qc import QcReport, run_qc
-from smartaccess.data_intelligence.raw_store import RawStore, RawStoreError, RawVerification
+from smartaccess.data_intelligence.raw_store import (
+    RawStore,
+    RawStoreError,
+    RawVerification,
+)
 from smartaccess.shared.contracts import (
     DataAssetManifest,
     DataAssetSource,
@@ -422,12 +426,7 @@ class DataIntelligenceService:
     def _compute(self, data: bytes, spec: ParserSpec) -> tuple[dict[str, Any], QcReport, str]:
         """从原始字节重算输出、QC 与 output_hash；不读写任何缓存。"""
 
-        engine = engine_for(spec.kind)
-        config = engine.config_model.model_validate(spec.config)
-        output: dict[str, Any] = engine.parse(data, config)
-        output = {**output, "parser": spec.key, "config_hash": spec.config_hash}
-        qc = run_qc(output, spec=spec)
-        return output, qc, compute_revision(output, domain="data_output")
+        return compute_parse(data, spec)
 
     def _write_derived(
         self,
@@ -573,6 +572,21 @@ class DataIntelligenceService:
             _atomic_write_json(target, document)
             published.append(target)
         return published
+
+
+def compute_parse(data: bytes, spec: ParserSpec) -> tuple[dict[str, Any], QcReport, str]:
+    """从原始字节重算输出、QC 与 output_hash；不读写任何缓存。
+
+    数据服务、parser 评测器（M3-8）与灰度激活校验共用同一口径：同一份字节、同一份 spec → 同一结果。
+    解析失败抛引擎的 ``ParseError``，由调用方决定是记为用例失败还是报错。
+    """
+
+    engine = engine_for(spec.kind)
+    config = engine.config_model.model_validate(spec.config)
+    output: dict[str, Any] = engine.parse(data, config)
+    output = {**output, "parser": spec.key, "config_hash": spec.config_hash}
+    qc = run_qc(output, spec=spec)
+    return output, qc, compute_revision(output, domain="data_output")
 
 
 def _error(code: str, message: str, details: Mapping[str, Any] | None) -> dict[str, Any]:

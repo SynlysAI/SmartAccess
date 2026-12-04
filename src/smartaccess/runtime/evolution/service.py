@@ -63,7 +63,7 @@ class ProposalView:
 
 
 def default_evaluators(facade: Any) -> dict[str, CaseEvaluator]:
-    """按 artifact 类型装配评测器：工作流（M3-5）与锚点（M3-8）。"""
+    """按 artifact 类型装配评测器：工作流（M3-5）、锚点与 parser（M3-8）。"""
 
     evaluators: dict[str, CaseEvaluator] = {}
     try:
@@ -80,6 +80,17 @@ def default_evaluators(facade: Any) -> dict[str, CaseEvaluator]:
         evaluators["anchor"] = AnchorCaseEvaluator(vision=vision)
     except Exception:  # noqa: BLE001 - 评测器缺失不应拖垮服务
         logger.debug("anchor evaluator unavailable", exc_info=True)
+    try:
+        from .evaluation.parser_case import ParserCaseEvaluator
+
+        data_service = getattr(facade, "data_intelligence", None)
+        registry = getattr(data_service, "registry", None)
+        if registry is not None:
+            evaluators["parser"] = ParserCaseEvaluator(
+                registry=registry, workspace_dir=facade.workspace_dir()
+            )
+    except Exception:  # noqa: BLE001 - 评测器缺失不应拖垮服务
+        logger.debug("parser evaluator unavailable", exc_info=True)
     return evaluators
 
 

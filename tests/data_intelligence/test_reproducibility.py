@@ -35,10 +35,8 @@ def test_sample_output_hash_matches_the_golden_file(tmp_path: Path) -> None:
     assert result.output_hash == golden["output_hash"]
     assert result.qc is not None and result.qc.status == golden["qc_status"]
     assert result.output is not None and result.output["n_points"] == golden["n_points"]
-    assert [
-        {"index": peak["index"], "x": peak["x"], "y": peak["y"]}
-        for peak in result.output["peaks"]
-    ] == golden["peaks"]
+    # golden 钉住的是完整输出字段（M3-8 parser 评测按字段逐个比对，不做投影）
+    assert result.output["peaks"] == golden["peaks"]
     assert result.output["metadata"]["Sample"] == "S-20261130-03"
     assert service.reparse_all().ok
 
