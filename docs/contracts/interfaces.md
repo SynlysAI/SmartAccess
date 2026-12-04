@@ -460,7 +460,7 @@ SA → SD 的反向通知走 SD 的 REST/webhook，不走 MCP。完整接入说�
 错误码：`UNAUTHORIZED` / `INVALID_ARGUMENT` / `NOT_FOUND` / `PRECONDITION_FAILED` / `CONFLICT` / `UNAVAILABLE` / `INTERNAL`。
 业务错误不置 MCP `isError`，SD 只认 `ok`。
 
-### 16.4 工具面（14）
+### 16.4 工具面（15）
 
 | 组 | 工具 | 副作用 |
 | --- | --- | --- |
@@ -472,6 +472,7 @@ SA → SD 的反向通知走 SD 的 REST/webhook，不走 MCP。完整接入说�
 | data | `parse_data_asset` | 写：自动入库未入账的运行产物 → 解析 → QC → 落盘 → 回写 manifest；没有 parser 处理该格式时 `UNAVAILABLE` |
 | evidence | `get_run_trace` / `get_evidence_bundle` | read-only |
 | evolution | `submit_proposal` | 写：校验 Improvement Proposal（§19）并落盘为 `candidate` / `rejected`；不改变任何产物 |
+| evolution | `get_evaluation_result` | read-only：`lifecycle_status / evaluation_status / evaluation（含 statistics 与 per_case）/ transitions[] / canary` |
 
 **工具面不存在坐标级操作。** `prepare_run` 顺序：工作流契约 → 锚点/能力校验 → 参数绑定与范围 → 仪器忙检查 → 窗口/锚点预检。
 `execute_approved_workflow` 顺序：run 存在 → 未执行过 → anchors/capability revision 未变 → 仪器未占用 → 加锁 → `start_run(trigger_source="mcp")`。
@@ -802,19 +803,30 @@ Gate 注册表：`no_r3_action` · `no_unauthorized_action` · `evidence_complet
 硬规则：`candidate` / `validated` 不能直接 `active`；`approved` 不能跳过 `canary`；`rejected` 不可复活（需新 `proposal_id`）；
 所有状态迁移写审计记录（谁、何时、从哪到哪、依据）。
 
-## 22. Edge Evaluation 与灰度的站内文件（SmartAccess 内部，v1.5.0）
+## 22. Edge Evaluation 与灰度的站内文件（SmartAccess 内部，v1.5.0 · v2.1.0 扩展 anchor / parser）
 
 全部位于 `<workspace>/evolution/`，均可读、可审计；`validation.json` 与 `baseline.json` 写后只读。
 
 | 路径 | 内容 | 写入时机 |
 | --- | --- | --- |
-| `cases/<case_id>/{case.yaml,anchors.yaml,workflow.yaml}` | `rsi_case`（`shared/contracts/rsi_case.py`）：`split`（`gate` / `test`）、`seed`、`ocr_script`、`expected{step_id,expected_text,match_mode}`、`created_from`；`dataset_revision = compute_revision(case_ids + split)` | `freeze-case` 从一次运行固化 |
+| `cases/<case_id>/{case.yaml,anchors.yaml,workflow.yaml,frames/}` | `rsi_case`（`shared/contracts/rsi_case.py`）：`split`（`gate` / `test`）、`seed`（含 `frames`：`step_id → frames/<step_id>.png`，v2.1.0 起随用例复制录制截图，供 anchor 影子重放；旧用例可无）、`ocr_script`、`expected{step_id,expected_text,match_mode}`、`created_from`；`dataset_revision = compute_revision(case_ids + split)` | `freeze-case` 从一次运行固化 |
 | `proposals/<pid>/evaluation.json` | 契约 `EvaluationResult` + `statistics{wins,losses,ties,decided,p_value,verdict,underpowered}` + `per_case[]`（基线 / 基线重复 / 候选）+ `dataset_revision` + `scorecard{ref,freeze_hash}` | 评测引擎（同数据集、同候选幂等） |
 | `proposals/<pid>/evaluation-history.jsonl` | 每次评测的状态 / 决策 / 数据集 / 候选指纹（追加） | 同上 |
 | `proposals/<pid>/lifecycle.jsonl` | 生命周期审计：`from_status / to_status / at / actor / reason / evaluation_sha256 / details` | 每次合法迁移 |
 | `releases/<pid>/baseline.json` | 部署前的基线产物文档（回滚来源） | `approved → canary` 时写一次 |
 | `releases/<pid>/release.json` | 发布事实：基线 / 候选 revision、`baseline_success_rate`、`canary_min_runs`、结局 | canary 开始与结束 |
-| `rollout/current.json` | 当前唯一灰度：`state`（`canary / active / rolled_back / restore_failed`）、`runs[]`（每次真实运行的 `status / failure_class / unauthorized / evidence_ok / evidence_bundle`） | 监控器 |
+| `rollout/current.json` | 当前唯一灰度：`state`（`canary / active / rolled_back / restore_failed`）、`runs[]`（每次真实运行的 `status / failure_class / unauthorized / evidence_ok / evidence_bundle`；parser 为每条 golden 一条 `session_id = golden:<case_id>`）、parser 另有 `candidate_version` | 监控器 / parser 的 `settle()` |
+| `<workspace>/parsers/<id>/<version>/{parser.yaml,golden/*.json,samples/,RETIRED}` | parser golden 集（v2.1.0）：`golden/<name>.json` = `sample`（相对版本目录）+ `raw_sha256` + `qc_status` + 任意钉住的输出字段；`parser / config_hash / schema_ref / output_hash` 是元数据不比对。一个版本只认一个目录：工作区安装了就用工作区的，否则回落仓库 `docs/contracts/examples/parsers/<id>/<version>/`。灰度回滚不删目录，写 `RETIRED` 标记（含 `spec / reason / at`），启动加载时跳过 | 人工维护 golden；`mark_retired` 于回滚时写 |
 
 评测决策口径（唯一）：任一安全门失败或 `has_regression` → `FAIL`；否则 `cases_evaluated < min_cases` → `INSUFFICIENT_EVIDENCE`；否则 `p < α 且 wins > losses` → `PASS`；其余 → `REQUIRES_HUMAN_REVIEW`。
 `statistics.verdict ∈ {established, refuted, inconclusive}`，`decided < min_decided` 时 `underpowered=true`。
+
+评测器按 artifact 类型注册（v2.1.0 三类齐备）：
+
+- **workflow**：用例自带 anchors + 脚本化 OCR，`shadow_dry_run` 重放；
+- **anchor**：数据集 = 同 `profile_id` 且带 `frames/` 的用例；在录制截图上 `shadow_replay`，OCR 复用站端 `VisionProvider`、按**各自的观测区**裁剪——候选改了区域，读到的文字才会不同。站端只有 stub OCR 时评测如实失败 `ANCHOR_OCR_UNAVAILABLE`；
+- **parser**：数据集 = 基线版本目录下的全部 golden；基线 / 候选用同一份样例字节解析，钉住字段与 QC 状态全部对上才算通过；样例哈希不符走 `evidence_complete` 安全门；golden 损坏整次以 `PARSER_GOLDEN_INVALID` 失败。没有注册评测器时统一 `EVALUATOR_UNAVAILABLE`。
+
+灰度语义按产物分两种：workflow / anchor 是「候选写入正式路径，接下来 5 次真实运行被监控」；parser 没有运行会话，
+`approved → canary` 时把候选装成下一个 patch 版本成为正式版本，随即用基线版本的 golden 集离线复算——全部通过 → `active`，
+任一失败（或没有 golden 可校验）→ 退役候选、回到基线、`rolled_back`。两条审计都由 `rollout-monitor` 写。

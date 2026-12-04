@@ -58,6 +58,7 @@ SmartAccess 采用“AI 认知 + 工程落地”的双层结构化架构，不�
 ### 站端智能（v2.0 规划 · SmartAccess = Edge Evolution Runtime）
 
 > 边界：RSI Intelligence（分析、根因推理、候选生成、策略搜索）属于 ScienceDiscovery；SmartAccess 只做能力与证据、Proposal 校验、Edge Evaluation、发布生命周期与确定性失败分类，不建设独立 RSI Engine。
+> v2.1.0：M3 全部落地——锚点提案在录制截图上 `shadow_replay`（按各自观测区裁剪 OCR）、解析器提案用 golden 集离线重算；解析器灰度 = 激活升 patch 版本 + 立即 golden 校验，失败 / 回滚退役（`RETIRED`）。`scripts/demo_edge_evolution.py` 跑出 PASS / `established` 与两条回滚路径。
 > v2.0.0：代码落地「MCP 访问即可执行」——删除 `execution_grant` 契约/验签/`SMARTACCESS_GRANT_SECRET` 与 `grant_id` 审计；`prepare_run(workflow, parameters?, mode?)`，执行授权由 Unified MCP 的 Bearer token 承担（破坏性变更）。
 > v2.0.1：新增界面渐进披露式简化——进化页状态去重 / 2 个关键指标 / 证据首屏可见；数据资产空状态与元数据折叠；AI 识别能力两步向导；空跑开关、可折叠运行上下文、可折叠 MCP 调用记录；不改导航与功能。
 > v1.6.1：产品 PRD v2.1 移除 `execution_grant`，SD 通过 Unified MCP 访问即可执行；SpecLabOS 不再参与 SA 执行授权。

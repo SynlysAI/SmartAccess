@@ -7,6 +7,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from test_evaluation_engine import _ScriptedEvaluator
+from test_workflow_evaluator import _station
 
 from smartaccess.bootstrap import build_runtime_facade
 from smartaccess.runtime.domain.run_session import RunContext
@@ -14,9 +16,6 @@ from smartaccess.runtime.evolution import RolloutError
 from smartaccess.shared.config.settings import AppSettings
 from smartaccess.shared.contracts import WorkflowContract
 from smartaccess.shared.contracts.evolution import ImprovementProposal
-
-from test_evaluation_engine import _ScriptedEvaluator
-from test_workflow_evaluator import _station
 
 NOW = datetime(2026, 12, 2, 11, 0, tzinfo=UTC)
 
@@ -193,6 +192,57 @@ def test_second_canary_is_refused_and_parser_canary_is_supported(tmp_path: Path)
     assert service.rollout.status("prop_parser_001")["state"] in {"active", "rolled_back"}
     # 没走 lifecycle.transition，审计里没有 approved → canary 这一条；settle 自己补了 canary → 终态
     assert service.lifecycle.status("prop_parser_001") == service.rollout.status("prop_parser_001")["state"]
+
+
+def test_anchor_canary_deploys_candidate_and_promotes(tmp_path: Path) -> None:
+    """M3-8：锚点灰度走 save_instrument + capabilities 复核（CapabilityStore.errors 是 property）。"""
+
+    facade, anchors, _strict = _station(tmp_path)
+    service = facade.evolution
+    service.engine.register(
+        _ScriptedEvaluator({f"case_{i}": (False, True) for i in range(6)}, artifact_type="anchor")
+    )
+    proposal = ImprovementProposal.model_validate(
+        {
+            "proposal_id": "prop_anchor_canary_001",
+            "source_system": "science_discovery",
+            "artifact_type": "anchor",
+            "artifact_id": anchors.profile_id,
+            "base_revision": anchors.content_revision,
+            "mutation": [
+                {
+                    "op": "set_observe_region",
+                    "anchor_id": "search_results",
+                    "region": {"x": 0.3, "y": 0.1, "width": 0.4, "height": 0.4},
+                }
+            ],
+            "evidence_refs": [{"kind": "eval_case", "ref": "feishu_lark_search"}],
+            "risk_level": "R1",
+            "rationale": "observe region was calibrated over the navigation bar",
+            "created_at": NOW.isoformat(),
+        }
+    )
+    intake = service.submit(proposal)
+    assert intake.ok, intake.issues
+    assert service.engine.evaluate("prop_anchor_canary_001").decision == "PASS"
+    service.transition("prop_anchor_canary_001", "validated")
+    service.transition("prop_anchor_canary_001", "approved", actor="local:zhangsan")
+    before = facade.get_instrument(anchors.profile_id).content_revision
+
+    service.transition("prop_anchor_canary_001", "canary")
+
+    deployed = facade.get_instrument(anchors.profile_id)
+    assert deployed.content_revision == intake.target_revision != before
+    for _ in range(5):
+        _run_once(facade)
+    assert service.rollout.status("prop_anchor_canary_001")["state"] == "active"
+    assert service.lifecycle.status("prop_anchor_canary_001") == "active"
+    release = json.loads(
+        (tmp_path / "evolution" / "releases" / "prop_anchor_canary_001" / "baseline.json").read_text(
+            encoding="utf-8"
+        )
+    )["document"]
+    assert release["profile_id"] == anchors.profile_id
 
 
 def test_cli_transition_and_status(tmp_path: Path, capsys) -> None:

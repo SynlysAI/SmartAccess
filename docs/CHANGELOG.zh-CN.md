@@ -1,5 +1,33 @@
 # SmartAccess 功能更新日志
 
+## 2026-12-04 v2.1.0 M3-8：锚点 / 解析器提案评测与解析器灰度，M3 全部落地
+
+把 M3 最后一片补齐：三类产物（工作流 / 锚点 / 解析器）的提案都能离线评测、审批、灰度与回滚。SmartAccess 仍不生成候选、不推理。
+
+### shadow_replay 底座与锚点评测器（M3-8a / M3-8b）
+
+- `eval/runner.run_workflow_replay`：`shadow_replay` 模式下截图来自**录制帧**，自动化 provider 只回答窗口与截图（任何动作都会被记下并拒绝），OCR 走站端 `VisionProvider`、按锚点自己的观测区裁剪——候选改了观测区，读到的文字才会不同。编排器 trace 的 `provider_mode` 在 replay 下写 `replay`。
+- `rsi_case.seed.frames`（可选、向后兼容）：`freeze-case` 把每个观测步的截图复制进 `frames/<step_id>.png`，会话目录清理后仍可重放；旧用例无帧照常加载、只是不进锚点数据集。
+- `AnchorCaseEvaluator`：数据集 = 同 `profile_id` 且带帧的 `rsi_case`，每条用例以自带 workflow 在基线 / 候选 anchors 下重放，度量与工作流评测器同口径（`task_success` / `step_first_pass`，抽到 `evaluation/_measure.py` 共用）。
+- 新增 `eval/frame_oracle.py`：合成录制帧 + 几何 OCR 预言机，测试与演示在没有 OCR 引擎的机器上也能跑通 anchor 评测；生产评测用站端真实 `VisionProvider`。
+- 引擎新增 `EvaluatorUnavailable`：评测器缺失统一写 `EVALUATOR_UNAVAILABLE`，站端只有 stub OCR 时锚点重放如实写 `ANCHOR_OCR_UNAVAILABLE`，不再伪装成单条用例失败。
+
+### 解析器评测与灰度（M3-8c / M3-8d）
+
+- `data_intelligence/golden.py`：golden 放在版本目录 `golden/*.json`（`sample / raw_sha256 / qc_status` + 任意钉住的输出字段；`parser / config_hash / schema_ref / output_hash` 为元数据不比对），一个版本只认一个目录：工作区安装目录优先，内置版本回落仓库样例目录。
+- `ParserCaseEvaluator`：每条 golden 用同一份样例字节分别解析基线 / 候选，钉住字段与 QC 状态全部对上才算通过；样例哈希不符走 `evidence_complete` 安全门；golden 损坏整次以 `PARSER_GOLDEN_INVALID` 失败；解析失败记为该方不通过。`DataIntelligenceService` 抽出模块级 `compute_parse` 供评测与灰度复用。
+- parser 灰度 = **激活即离线校验**：`approved → canary` 时把候选装成下一个 patch 版本（已注册版本与磁盘目录取最大 +1，跳过退役目录）成为正式版本；lifecycle 写完 `→ canary` 审计后调用 `rollout.settle()`，用基线版本的 golden 集复算——全部通过 → `active`，任一失败或没有 golden → 退役候选、回到基线、`rolled_back`；两条审计都由 `rollout-monitor` 写。
+- 退役不删目录：`ParserRegistry.unregister` + `RETIRED` 标记（含 `spec / reason / at`），`load_installed` 跳过带标记目录；启动恢复对未校验的 parser canary 补跑 settle。
+- 进化页：解析器提案显示「开始灰度」，文案改为激活 + golden 校验口径，灰度进度按 golden 条数计。
+- 仓库样例 golden 的 `peaks` 补齐 `prominence`（完整输出字段），`test_reproducibility` 改为比对完整 peaks。
+
+### 收尾
+
+- `scripts/demo_edge_evolution.py`：固化 12 条用例（6 败 6 过）让提案 A 得到 **PASS / `established`**（7 胜 0 负 6 平，含引用的 eval case，p=0.016）；新增提案 C（锚点 `set_observe_region`，第二台站端 6 条带帧用例 → established → active）与提案 D（解析器 `set_config delimiter`，6 条 golden → established → 激活 1.0.1 → active → 人工回滚演示退役）；提案 B 仍演示 underpowered → 人工放行 → 自动回滚。
+- `facade.start_run`：启动前的 1 秒防误触等待只在 `live` 模式生效，空跑 / 影子重放不再白等。
+- 修复锚点灰度两处从未跑通的路径：监控器读 trace 的 `revisions.anchors`（此前按 `anchor` 取值永远对不上），`CapabilityStore.errors` 是 property 不是方法；补 `test_anchor_canary_deploys_candidate_and_promotes` 端到端用例。
+- 文档：`interfaces.md` §16.4 改为 15 个工具并补 `get_evaluation_result`，§22 补 `frames/`、golden 格式、`RETIRED` 与 parser 灰度语义；`mcp-server.zh-CN.md` 工具全表 15；路线图 M3 全部勾选、风险表 token 行更新；DEV-PRD 代码结构 / M3-8 / 测试 / A.9 同步；PRD §6.5 解析器灰度说明。
+
 ## 2026-12-04 v2.0.1 新增界面简化与交互凝练（渐进披露）
 
 对 edge-rsi 新增的进化页、数据资产页、AI 识别能力向导，以及监控 / 概览 / 设置中的新增入口做一次「渐进披露」式简化；保留全部功能、状态机、审计与后端契约，不改 9 项导航。

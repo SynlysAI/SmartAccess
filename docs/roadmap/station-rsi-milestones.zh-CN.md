@@ -1,6 +1,6 @@
 # SmartAccess 站端智能：分阶段里程碑与执行步骤
 
-> 版本：v2.1 规划稿 · 2026-12-01（架构边界修正：SmartAccess = Edge Evolution Runtime，RSI Intelligence 属 ScienceDiscovery）
+> 版本：v2.1 规划稿 · 2026-12-04（M3 全部落地 v2.1.0；架构边界：SmartAccess = Edge Evolution Runtime，RSI Intelligence 属 ScienceDiscovery）
 > 配套：[总体方案](../architecture/ai-native-station-overview.zh-CN.md) · [产品 PRD](../PRD-station-intelligence.zh-CN.md) · [开发 PRD](../DEV-PRD-station-intelligence.zh-CN.md)
 > **任务明细以开发 PRD 为准**，本文只定顺序、依赖、节奏与验收。
 
@@ -11,7 +11,7 @@
 | M0 可测量底座 | 1 周 | trace 能当证据用 | 同 case 重跑可复现；scorecard 可出 |
 | M1 能力与 MCP | 4–6 周 | SD 能安全操作仪器 | 全链路跑通且工具面无坐标操作 |
 | M2 数据智能 | 4–6 周 | 数据变成可解释资产 | raw → parse → QC → 解释全链路可追溯 |
-| M3 Edge Evolution Runtime | 6–8 周（M3-1～M3-9 已落地 v1.5.0） | SD 提案经 SA 验证后安全发布 | 一个 Proposal 走完 candidate→validated→approved→canary→active；配对检验成立或如实标 underpowered；演示回滚；SA 内无候选生成代码 |
+| M3 Edge Evolution Runtime | 6–8 周（M3-1～M3-10 全部落地，v2.1.0） | SD 提案经 SA 验证后安全发布 | 一个 Proposal 走完 candidate→validated→approved→canary→active；配对检验成立或如实标 underpowered；演示回滚；SA 内无候选生成代码 |
 | M4 编排（SD 主导） | — | 多仪器编排与贝叶斯优化属 ScienceDiscovery | SmartAccess 只提供受控执行与 Edge Evaluation，不立项 |
 
 **关键顺序**：M0 只做 1 周，因为它只补「MCP 必须返回的字段」；M0-7 基线采集与 M1 并行。这样 MCP 在第 2 周就能开工。
@@ -95,13 +95,13 @@ M0 契约薄切片（1 周）
 - ✅ M3-5 **工作流**提案评测器（首个场景，替代原计划的 parser 优先）：数据集 = 同 `workflow_id` 的 `rsi_case` ∪ 提案引用的 eval case；基线 / 候选在用例自带 anchors 上以 `run_workflow_offline`（stub 自动化 + `shadow_dry_run` + 脚本化 OCR）重放（v1.5.0）
 - ✅ M3-6 审批与生命周期状态机：`runtime/evolution/lifecycle.py`，契约迁移表为唯一真相源；`→ validated` 需 PASS 或 REQUIRES_HUMAN_REVIEW + 理由（human_override 入审计）；R2+ 批准二次确认；`lifecycle.jsonl` 追加审计（v1.5.0）
 - ✅ M3-7 部署后观察式灰度 + 回滚：`runtime/evolution/rollout.py`，候选写入正式路径，5 次真实运行被监控；三条触发（成功率低于评测基线 10pp / 未授权 R2+ / 证据不完整）自动回滚；回读 revision 不等记 `restore_failed`；启动恢复（v1.5.0）
-- ⏳ M3-8 Anchor / Parser 提案评测：Anchor 需编排器补 `shadow_replay` + 录制截图定位；Parser 需 golden 集与 patch 版本激活 / 退役（灰度管理器已对 parser 返回 `ARTIFACT_NOT_SUPPORTED`）
+- ✅ M3-8 Anchor / Parser 提案评测（v2.1.0）：Anchor 在录制截图上 `shadow_replay`、按各自观测区裁剪 OCR；Parser 用 golden 集离线重算，灰度 = 激活升 patch 版本 + 立即 golden 校验，失败 / 回滚退役（`RETIRED`）
 - ✅ M3-9 进化页 UI：新增「进化」导航页（提案收件 · 收件校验 · 离线评测 · 基线→候选 Diff · 生命周期 · 灰度进度 · 审批 / 拒绝 / 回滚）；无「生成候选」入口（v1.5.0）
 - ✅ M3-10 一次完整运行：`scripts/demo_edge_evolution.py` 在 stub 飞书站点跑通固化 → 提案 → 评测（如实 underpowered → 人工放行）→ 批准 → 灰度 5 次 → active → 第二条提案注入仪器变化 → 首次运行即自动回滚（v1.5.0）
 
 退出：一个 Proposal 走完 `candidate → validated → approved → canary → active`；至少一个产物 `verdict = established`；演示一次真实回滚；`tests/docs` 边界检查通过（SA 内无候选生成代码）。
 
-**当前状态（2026-12-02）**：M3-1～M3-7、M3-9、M3-10 落地（v1.5.0，`scripts/demo_edge_evolution.py` 可复现）；M3-8 的 Anchor 截图重放与 Parser golden 评测为下一片；SD 侧自动 Proposal 生成待联调。
+**当前状态（2026-12-04）**：M3-1～M3-10 全部落地（v1.5.0 → v2.1.0，`scripts/demo_edge_evolution.py` 可复现三类产物的 PASS / established、人工放行与两条回滚路径）；SD 侧自动 Proposal 生成待联调；真机灰度待排期。
 
 ### M-UI 站端智能可见化（跨 M0–M2 的产品化，v1.5.0 已落地）
 
@@ -137,9 +137,9 @@ M0 契约薄切片（1 周）
 
 ## 4. 第一步：今天就能做的三件事
 
-1. M0 / M1 / M2 / M-UI / M3-1～M3-7、M3-9、M3-10 已完成（`edge-rsi`，v1.5.0）；先跑 `scripts/demo_edge_evolution.py` 看一遍完整链路。
+1. M0 / M1 / M2 / M-UI / M3 全部完成（`edge-rsi`，v2.1.0）；先跑 `scripts/demo_edge_evolution.py` 看一遍完整链路（工作流 / 锚点 / 解析器三类提案 + 自动回滚 + parser 退役）。
 2. 下一步与 ScienceDiscovery 对齐：`get_evaluation_result` 消费（含 `statistics.verdict / underpowered`）、`REQUIRES_HUMAN_REVIEW → validated` 的人工放行语义、canary / rolled_back 状态回传。
-3. 真机：在飞书站端用桌面「进化」页走一遍真实灰度（5 次 live 运行），再补 M3-8（Anchor 截图重放、Parser golden）。
+3. 真机：在飞书站端用桌面「进化」页走一遍真实灰度（5 次 live 运行）；anchor 评测需要站端有可用的 OCR（`ocr_mode=local` 或 `api`）。
 
 ## 5. 风险与应对
 
@@ -147,7 +147,7 @@ M0 契约薄切片（1 周）
 | --- | --- | --- |
 | 真机机时拿不到 | M0-7 / M3-10 延期 | 先用计算器/串口助手验证机制，真机只做基线与 canary |
 | SD 联调排期不确定 | M1-10 阻塞 | 录制 fixture + stub agent 先跑通协议，联调只做最后确认 |
-| MCP token 管理/轮换未就绪 | 执行入口不可用 | 先用工作区 token 文件 + 手动轮换，后续补 UI 管理 |
+| MCP token 管理/轮换 | 执行入口不可用 | 已有系统设置 MCP 分组（启停 / token 轮换 / 调用记录，保存即生效）；per-client token / scope 仍不在范围 |
 | 工位机算力不足 | Edge Evaluation 与仪器争抢 | 预算 + 互斥锁 + 仅空闲时段运行 |
 | 归因不准 | SD 生成错误提案 | M0-4 单独验收，7 类各一条用例；上线后每月抽检；SA 只负责分类不负责推理 |
 | SD 提案排期 / 质量不确定 | M3-8 起阻塞 | SA 侧链路已用 stub 提案与演示脚本跑通；SD 离线产出提案后只需联调 |

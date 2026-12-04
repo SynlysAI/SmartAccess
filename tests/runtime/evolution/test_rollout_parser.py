@@ -6,12 +6,12 @@ import hashlib
 import json
 from pathlib import Path
 
+from test_parser_evaluator import Station, _sample
+
 from smartaccess.bootstrap import build_runtime_facade
 from smartaccess.data_intelligence.parser_registry import ParserRegistry
 from smartaccess.data_intelligence.service import compute_parse
 from smartaccess.shared.config.settings import AppSettings
-
-from test_parser_evaluator import Station, _sample
 
 ACTOR = "local:zhangsan"
 

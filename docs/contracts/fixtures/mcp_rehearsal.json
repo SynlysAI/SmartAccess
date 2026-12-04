@@ -3,7 +3,7 @@
   "kind": "smartaccess_mcp_rehearsal",
   "meta": {
     "recorded_at": "2026-12-04T06:27:31.940105+00:00",
-    "smartaccess_version": "2.0.1",
+    "smartaccess_version": "2.1.0",
     "mcp_sdk_version": "1.30.0",
     "transport": "streamable-http",
     "instrument_id": "通用-演示环境-Windows计算器-01",

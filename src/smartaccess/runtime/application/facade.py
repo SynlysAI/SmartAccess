@@ -3,21 +3,12 @@
 from __future__ import annotations
 
 import secrets
-from dataclasses import dataclass, replace
-from pathlib import Path
 import threading
 import time
+from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from smartaccess.runtime.application.ports import (
-    ArtifactStore,
-    AutomationProvider,
-    OcrReading,
-    PlatformClient,
-    VisionProvider,
-    WindowInfo,
-    InstrumentProfileDraftGenerator,
-)
 from smartaccess.runtime.application.anchor_service import AnchorService
 from smartaccess.runtime.application.incident_service import IncidentService
 from smartaccess.runtime.application.migration_service import (
@@ -25,14 +16,26 @@ from smartaccess.runtime.application.migration_service import (
     MigrationService,
 )
 from smartaccess.runtime.application.platform_sync_service import PlatformSyncService
+from smartaccess.runtime.application.ports import (
+    ArtifactStore,
+    AutomationProvider,
+    InstrumentProfileDraftGenerator,
+    OcrReading,
+    PlatformClient,
+    VisionProvider,
+    WindowInfo,
+)
 from smartaccess.runtime.application.run_session_service import (
     IncrementCounterService,
     RunSessionService,
 )
 from smartaccess.runtime.application.template_service import (
     TemplateRecord,
-    TemplateStats,
     TemplateService,
+    TemplateStats,
+)
+from smartaccess.runtime.application.workflow_input_resolver import (
+    resolve_runtime_input_placeholders,
 )
 from smartaccess.runtime.application.workflow_service import (
     StandardizationResult,
@@ -42,16 +45,16 @@ from smartaccess.runtime.application.workspace_service import (
     DashboardProjection,
     WorkspaceService,
 )
-from smartaccess.runtime.application.workflow_input_resolver import (
-    resolve_runtime_input_placeholders,
-)
 from smartaccess.runtime.domain.run_session import RunContext, RunSession, RunStep
 from smartaccess.runtime.orchestration import Orchestrator
 from smartaccess.shared.config.settings import AppSettings
 from smartaccess.shared.contracts.anchors import AnchorDefinition, AnchorsContract
 from smartaccess.shared.contracts.capability import InstrumentCapability
 from smartaccess.shared.contracts.run_trace import RunTraceRecord
-from smartaccess.shared.contracts.workflow import WorkflowContract, WorkflowIncrementRule
+from smartaccess.shared.contracts.workflow import (
+    WorkflowContract,
+    WorkflowIncrementRule,
+)
 from smartaccess.shared.events.bus import EventBus, Subscriber
 from smartaccess.shared.logging import get_logger
 
@@ -581,7 +584,10 @@ class RuntimeFacade:
 
         from smartaccess.runtime.adapters.vision_stub import StubVisionProvider
         from smartaccess.runtime.application.roi_resolver import resolve_anchor_roi
-        from smartaccess.station.capability_interview import read_uia_controls, scan_instrument
+        from smartaccess.station.capability_interview import (
+            read_uia_controls,
+            scan_instrument,
+        )
         from smartaccess.station.window_match import match_window
 
         profile = self.get_instrument(device_id)
@@ -978,8 +984,10 @@ class RuntimeFacade:
         def _run() -> None:
             """后台执行工作流。"""
 
-            # 启动前固定等待 1 秒，避免目标窗口弹出时与用户当前鼠标键盘操作冲突造成误触
-            time.sleep(1.0)
+            # 启动前固定等待 1 秒，避免目标窗口弹出时与用户当前鼠标键盘操作冲突造成误触；
+            # 空跑 / 影子重放不产生任何输入，不需要等
+            if session.context.executes_actions:
+                time.sleep(1.0)
             self._orchestrator.run(
                 workflow=runtime_workflow,
                 profile=profile,

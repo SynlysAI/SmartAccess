@@ -39,7 +39,6 @@ from smartaccess.data_intelligence.parser_registry import (
 from smartaccess.data_intelligence.parsers.base import ParseError
 from smartaccess.data_intelligence.service import compute_parse
 from smartaccess.shared.contracts import AnchorsContract, WorkflowContract
-from smartaccess.shared.contracts.evolution import ImprovementProposal
 from smartaccess.shared.events.bus import RuntimeEvent, RuntimeEventName
 
 from .evaluation.engine import EvaluationEngine
@@ -231,7 +230,13 @@ class RolloutManager:
             if proposal.artifact_type != "parser" and not self._capabilities_consistent(
                 proposal.artifact_id, proposal.artifact_type
             ):
-                self._restore(proposal.artifact_type, proposal.artifact_id, snapshot.document)
+                self._restore(
+                    proposal.artifact_type,
+                    proposal.artifact_id,
+                    snapshot.document,
+                    candidate_version=None,
+                    reason="active capability no longer validates against the candidate",
+                )
                 raise RolloutError(
                     "CAPABILITY_ALIGNMENT_BROKEN",
                     "active capability no longer validates against the candidate; baseline restored",
@@ -346,7 +351,9 @@ class RolloutManager:
             if session is None:
                 return
             revisions = session.context.revisions
-            used = getattr(revisions, state.artifact_type, None) if revisions is not None else None
+            # TraceRevisions 里锚点的字段名是复数 anchors；workflow 同名
+            revision_field = "anchors" if state.artifact_type == "anchor" else state.artifact_type
+            used = getattr(revisions, revision_field, None) if revisions is not None else None
             if used != state.candidate_revision:
                 return  # 不是用候选跑出来的运行（例如其他工作流 / 旧版本）
             records = list(self._facade.read_trace_records(event.session_id) or [])
@@ -704,7 +711,7 @@ class RolloutManager:
             after is None or after.lifecycle_state != "active"
         ):
             return False
-        return not any(artifact_id in message for message in capabilities.errors().values())
+        return not any(artifact_id in message for message in capabilities.errors.values())
 
     def _export_evidence(self, session_id: str) -> tuple[bool, str | None]:
         try:
