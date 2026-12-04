@@ -39,7 +39,7 @@ def test_settings_and_pill_speak_of_ai_agent_not_a_specific_product(tmp_path: Pa
 
     assert "AI Agent" in page._mcp_enabled.text()
     hint_texts = [label.text() for label in page.findChildren(QLabel)]
-    assert any("Agent 侧配置时从文件读取" in text for text in hint_texts)
+    assert any("Token 不在界面明文显示" in text for text in hint_texts)
     assert not any("ScienceDiscovery 配置时" in text for text in hint_texts)
     assert "AI Agent" in window._mcp_pill.toolTip()
     window._refresh_mcp_indicator()

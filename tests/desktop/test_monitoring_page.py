@@ -122,8 +122,9 @@ def test_dry_run_button_creates_shadow_session_without_real_input(tmp_path: Path
     automation = facade.providers()["automation"]
     page = MonitoringPage(facade)
     page._workflow_combo.setCurrentIndex(page._workflow_combo.findData("wf_test"))
+    page._dry_run_check.setChecked(True)
 
-    page._start_dry_run()
+    page._start()
     session = page._vm.active_session()
     assert session is not None and session.context.mode == "shadow_dry_run"
     status = _wait_terminal(facade, session.session_id)
@@ -135,6 +136,8 @@ def test_dry_run_button_creates_shadow_session_without_real_input(tmp_path: Path
     action_steps = [r for r in records if r.step_id != "observe_result"]
     assert action_steps and all(r.provider_mode == "dry_run" for r in action_steps)
     assert "空跑（不执行真实输入）" in page._status.text()
+    assert "运行上下文" not in page._audit.toHtml()  # 默认折叠
+    page._context_toggle.setChecked(True)
     page._refresh()
     html = page._audit.toHtml()
     assert "运行上下文" in html

@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
     QLabel,
+    QMenu,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -86,7 +87,7 @@ class DashboardPage(QWidget):
         self._refresh_baseline_summary()
 
     def _build_eval_card(self) -> QWidget:
-        """离线评测卡：运行全部 case、采集基线、查看最近结果与已有基线。"""
+        """离线评测卡：一个主操作，基线与明细降为次级入口。"""
 
         card, layout = create_card(margins=(14, 12, 14, 12), spacing=6)
         head = QHBoxLayout()
@@ -100,40 +101,41 @@ class DashboardPage(QWidget):
         self._eval_title.setFont(font)
         head.addWidget(self._eval_title)
         head.addStretch(1)
-        self._eval_details_btn = QPushButton("查看明细")
-        self._eval_details_btn.setObjectName("TableToolbarButton")
-        self._eval_details_btn.setEnabled(False)
-        self._eval_details_btn.clicked.connect(self._show_eval_details)
-        head.addWidget(self._eval_details_btn)
-        self._eval_run_btn = QPushButton("运行全部")
-        self._eval_run_btn.setObjectName("Secondary")
+        self._eval_run_btn = QPushButton("运行评测")
         self._eval_run_btn.setEnabled(cases > 0)
         self._eval_run_btn.clicked.connect(self._run_eval_all)
         head.addWidget(self._eval_run_btn)
-        self._eval_baseline_btn = QPushButton("采集基线（5 次）")
-        self._eval_baseline_btn.setObjectName("Secondary")
+        more_btn = QPushButton("更多")
+        more_btn.setObjectName("Secondary")
+        more_menu = QMenu(more_btn)
+        self._eval_baseline_btn = more_menu.addAction("采集基线（5 次）")
         self._eval_baseline_btn.setEnabled(cases > 0)
         self._eval_baseline_btn.setToolTip(
             "每个场景重复运行 5 次，按 case 所属配置的设备分组写入 workspace/rsi/baseline"
         )
-        self._eval_baseline_btn.clicked.connect(self._collect_baseline)
-        head.addWidget(self._eval_baseline_btn)
+        self._eval_baseline_btn.triggered.connect(self._collect_baseline)
+        more_btn.setMenu(more_menu)
+        head.addWidget(more_btn)
         layout.addLayout(head)
         self._eval_hint = QLabel(
-            EVAL_HINT
-            if cases
-            else "未找到离线评测场景：需要仓库内的 ai/harness/evals/cases/*.yaml（打包环境可能未携带）。"
+            EVAL_HINT if cases else "未找到离线评测场景：需要仓库内的 ai/harness/evals/cases/*.yaml（打包环境可能未携带）。"
         )
         self._eval_hint.setObjectName("PageHint")
         self._eval_hint.setWordWrap(True)
         layout.addWidget(self._eval_hint)
+        summary_row = QHBoxLayout()
         self._eval_summary = QLabel("最近一次：尚未运行" if cases else "无法运行：未找到离线评测场景")
         self._eval_summary.setWordWrap(True)
-        layout.addWidget(self._eval_summary)
+        summary_row.addWidget(self._eval_summary, 1)
         self._baseline_summary = QLabel("")
         self._baseline_summary.setObjectName("PageHint")
-        self._baseline_summary.setWordWrap(True)
-        layout.addWidget(self._baseline_summary)
+        summary_row.addWidget(self._baseline_summary)
+        self._eval_details_btn = QPushButton("查看明细")
+        self._eval_details_btn.setObjectName("TableToolbarButton")
+        self._eval_details_btn.setEnabled(False)
+        self._eval_details_btn.clicked.connect(self._show_eval_details)
+        summary_row.addWidget(self._eval_details_btn)
+        layout.addLayout(summary_row)
         self._refresh_baseline_summary()
         return card
 
@@ -202,11 +204,13 @@ class DashboardPage(QWidget):
     def _refresh_baseline_summary(self) -> None:
         baselines = self._vm.baselines()
         if not baselines:
-            self._baseline_summary.setText("尚无离线评测基线")
+            self._baseline_summary.setText("基线：尚无")
+            self._baseline_summary.setToolTip("尚无离线评测基线")
             return
         lines = ["离线评测基线（按 case 所属配置分组，不代表真实设备已连接运行）："]
         lines.extend("· " + self._vm.format_baseline(item) for item in baselines)
-        self._baseline_summary.setText("\n".join(lines))
+        self._baseline_summary.setText(f"基线：{len(baselines)} 组")
+        self._baseline_summary.setToolTip("\n".join(lines))
 
     def _show_eval_details(self) -> None:
         """以只读表格展示最近一次运行的全部场景与失败项。"""

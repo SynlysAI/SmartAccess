@@ -23,6 +23,7 @@ from PyQt6.QtWidgets import (
 )
 
 from smartaccess.desktop.widgets.cards import create_card
+from smartaccess.desktop.widgets.collapsible_section import CollapsibleSection
 from smartaccess.desktop.widgets.status_pill import StatusPill
 from smartaccess.desktop.widgets.spin_box import (
     FocusWheelDoubleSpinBox,
@@ -58,9 +59,8 @@ class SystemSettingsPage(QWidget):
         root.addLayout(self._build_header())
 
         hint = QLabel(
-            "页面配置保存在 workspace/app_state/application_settings.json。"
-            "操作系统环境变量优先级最高；服务连接类配置保存后需重启软件生效，"
-            "「AI 接管（MCP）」设置保存后立即生效。"
+            "配置保存在 workspace/app_state/application_settings.json；"
+            "连接类配置重启后生效，MCP 设置立即生效。"
         )
         hint.setObjectName("PageHint")
         hint.setWordWrap(True)
@@ -140,9 +140,7 @@ class SystemSettingsPage(QWidget):
         form.addRow("访问 Token", token_row)
         layout.addLayout(form)
 
-        token_hint = QLabel(
-            "只允许 loopback 地址；token 不在界面明文展示，Agent 侧配置时从文件读取。"
-        )
+        token_hint = QLabel("仅允许本机 loopback；Token 不在界面明文显示。")
         token_hint.setObjectName("PageHint")
         token_hint.setWordWrap(True)
         layout.addWidget(token_hint)
@@ -166,21 +164,26 @@ class SystemSettingsPage(QWidget):
         self._mcp_reason.setWordWrap(True)
         layout.addWidget(self._mcp_reason)
 
+        calls_widget = QWidget()
+        calls_layout = QVBoxLayout(calls_widget)
+        calls_layout.setContentsMargins(0, 0, 0, 0)
+        calls_layout.setSpacing(6)
         calls_header = QHBoxLayout()
-        calls_title = QLabel("最近工具调用")
-        calls_title.setObjectName("PageHint")
-        calls_header.addWidget(calls_title)
         calls_header.addStretch(1)
         self._mcp_calls_refresh_btn = QPushButton("刷新")
         self._mcp_calls_refresh_btn.setObjectName("TableToolbarButton")
         self._mcp_calls_refresh_btn.clicked.connect(self._refresh_mcp_calls)
         calls_header.addWidget(self._mcp_calls_refresh_btn)
-        layout.addLayout(calls_header)
+        calls_layout.addLayout(calls_header)
         self._mcp_calls = QPlainTextEdit()
         self._mcp_calls.setReadOnly(True)
         self._mcp_calls.setMaximumHeight(118)
         self._mcp_calls.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
-        layout.addWidget(self._mcp_calls)
+        calls_layout.addWidget(self._mcp_calls)
+        self._mcp_calls_section = CollapsibleSection(
+            "最近工具调用（10）", calls_widget, expanded=False
+        )
+        layout.addWidget(self._mcp_calls_section)
         return panel
 
     # ------------------------------------------------------------ AI 接管

@@ -13,7 +13,7 @@ from smartaccess.eval.baseline import BaselineCollection, collect_baseline
 from smartaccess.eval.runner import EvalResult, iter_case_paths, run_all_cases
 from smartaccess.runtime.application.workspace_service import DashboardProjection
 
-EVAL_HINT = "离线评测 · 结构校验 + 脚本化 OCR 的 stub 运行，不代表真实仪器能力"
+EVAL_HINT = "离线评测，不代表真实仪器能力。"
 
 
 class DashboardViewModel(ViewModel):

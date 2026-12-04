@@ -7,6 +7,7 @@ from pathlib import Path
 from PyQt6.QtCore import Qt, QUrl
 from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtWidgets import (
+    QCheckBox,
     QHBoxLayout,
     QLabel,
     QListWidget,
@@ -103,14 +104,12 @@ class MonitoringPage(QWidget):
         start_btn = QPushButton("开始")
         start_btn.clicked.connect(self._start)
         row.addWidget(start_btn)
-        dry_run_btn = QPushButton("空跑")
-        dry_run_btn.setObjectName("Secondary")
-        dry_run_btn.setToolTip(
+        self._dry_run_check = QCheckBox("空跑（不执行真实输入）")
+        self._dry_run_check.setToolTip(
             "空跑：只做动作前校验与动作后观测，不执行真实输入，也不进人工确认；"
             "wait / OCR 步骤仍会真实读取界面。"
         )
-        dry_run_btn.clicked.connect(self._start_dry_run)
-        row.addWidget(dry_run_btn)
+        row.addWidget(self._dry_run_check)
         stop_btn = QPushButton("停止")
         stop_btn.setObjectName("Danger")
         stop_btn.clicked.connect(self._stop)
@@ -156,6 +155,22 @@ class MonitoringPage(QWidget):
         layout.addWidget(self._status)
         self._timeline = TimelineTable()
         layout.addWidget(self._timeline, 1)
+        audit_head = QHBoxLayout()
+        audit_label = QLabel("会话审计")
+        audit_label.setObjectName("PageHint")
+        audit_head.addWidget(audit_label)
+        audit_head.addStretch(1)
+        self._context_toggle = QPushButton("显示运行上下文")
+        self._context_toggle.setObjectName("TableToolbarButton")
+        self._context_toggle.setCheckable(True)
+        self._context_toggle.toggled.connect(self._refresh)
+        audit_head.addWidget(self._context_toggle)
+        export_btn = QPushButton("导出证据包")
+        export_btn.setObjectName("TableToolbarButton")
+        export_btn.setToolTip("把选中会话的 trace、截图与解析产物打成内容寻址的证据包")
+        export_btn.clicked.connect(self._export_bundle)
+        audit_head.addWidget(export_btn)
+        layout.addLayout(audit_head)
         self._audit = QTextEdit()
         self._audit.setReadOnly(True)
         self._audit.setMaximumHeight(260)
@@ -178,11 +193,6 @@ class MonitoringPage(QWidget):
         clear_btn.setObjectName("Secondary")
         clear_btn.clicked.connect(self._clear_logs)
         header.addWidget(clear_btn)
-        export_btn = QPushButton("导出证据包")
-        export_btn.setObjectName("Secondary")
-        export_btn.setToolTip("把选中会话的 trace、截图与解析产物打成内容寻址的证据包")
-        export_btn.clicked.connect(self._export_bundle)
-        header.addWidget(export_btn)
         layout.addLayout(header)
         self._log = LogView()
         layout.addWidget(self._log, 1)
@@ -272,8 +282,11 @@ class MonitoringPage(QWidget):
         self._vm.set_active_session(str(session_id) if session_id else None)
 
     def _start(self) -> None:
-        """启动当前选择的工作流。"""
+        """启动当前选择的工作流；勾选「空跑」时走不执行真实输入的 dry run。"""
 
+        if self._dry_run_check.isChecked():
+            self._start_dry_run()
+            return
         workflow_id = self._workflow_combo.currentData()
         if not workflow_id:
             QMessageBox.warning(self, "无法启动", "请先在工作流设计页保存工作流")
@@ -475,7 +488,8 @@ class MonitoringPage(QWidget):
             ]
         )
         html = rich_text.panel("会话审计", body)
-        html += self._context_html(session_id)
+        if self._context_toggle.isChecked():
+            html += self._context_html(session_id)
         html += self._attribution_html(session_id)
         return html
 

@@ -35,7 +35,7 @@ def test_dashboard_shows_offline_eval_card_without_baseline(tmp_path: Path) -> N
     assert page._vm.case_count() == case_count
     assert page._eval_title.text() == f"离线评测 · {case_count} 个场景"
     assert page._eval_summary.text() == "最近一次：尚未运行"
-    assert page._baseline_summary.text() == "尚无离线评测基线"
+    assert page._baseline_summary.text() == "基线：尚无"
     assert page._eval_details_btn.isEnabled() is False
     assert "不代表真实仪器" in page._eval_hint.text()
 
@@ -104,6 +104,6 @@ def test_baseline_is_written_to_workspace_and_read_back(tmp_path: Path, monkeypa
     payload = payloads[0]
     assert "基线采集完成" in page._eval_summary.text()
     assert "尚无离线评测基线" not in page._baseline_summary.text()
-    assert "不代表真实设备已连接运行" in page._baseline_summary.text()
+    assert "不代表真实设备已连接运行" in page._baseline_summary.toolTip()
     assert page._vm.format_baseline(payload).startswith(payload["instrument_id"])
 
