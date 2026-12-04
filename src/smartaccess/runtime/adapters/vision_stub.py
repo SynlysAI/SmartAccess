@@ -9,6 +9,9 @@ from smartaccess.shared.contracts.anchors import AnchorDefinition, PixelRegion
 class StubVisionProvider:
     """用于本地运行和服务验证的 OCR 提供者。"""
 
+    #: 读数全是按 ROI 名编出来的占位文本；评测器据此拒绝把 stub 当成真实 OCR。
+    placeholder_ocr: bool = True
+
     def __init__(self, *, low_confidence_first: bool = True) -> None:
         """初始化 Stub OCR。
 

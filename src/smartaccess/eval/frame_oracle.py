@@ -64,6 +64,8 @@ def render_frame(
 class FrameOracleVision(StubVisionProvider):
     """按几何重叠返回文本的 OCR 替身：ROI 盖住哪个文本框就读哪段文字。"""
 
+    placeholder_ocr: bool = False
+
     def __init__(
         self,
         boxes: Sequence[TextBox],

@@ -30,8 +30,8 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from smartaccess.shared.contracts.evolution import (
-    Evaluator,
     EvaluationResult,
+    Evaluator,
     ImprovementProposal,
     MetricComparison,
     RegressionFailure,
@@ -52,6 +52,7 @@ logger = logging.getLogger(__name__)
 EVALUATION_FILE = "evaluation.json"
 EVALUATION_HISTORY_FILE = "evaluation-history.jsonl"
 EVALUATION_SCHEMA_VERSION = 1
+EVALUATOR_UNAVAILABLE = "EVALUATOR_UNAVAILABLE"
 
 EVALUATION_STATUSES: tuple[str, ...] = (
     "pending",
@@ -65,6 +66,17 @@ EVALUATION_STATUSES: tuple[str, ...] = (
 
 class ProposalNotFound(Exception):
     """提案不存在。"""
+
+
+class EvaluatorUnavailable(Exception):
+    """评测器无法工作（例如 anchor 重放需要真实 OCR 而站端只有 stub）。
+
+    ``code`` 是稳定的机器可读原因，引擎会把它写进 ``evaluation.json`` 的 ``error``，界面据此解释。
+    """
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
 
 
 @dataclass(frozen=True, slots=True)
@@ -287,12 +299,16 @@ class EvaluationEngine:
         if evaluator is None:
             return self._failure(
                 proposal,
-                f"no evaluator registered for artifact_type '{proposal.artifact_type}'",
+                f"{EVALUATOR_UNAVAILABLE}: no evaluator registered for artifact_type "
+                f"'{proposal.artifact_type}'",
                 started,
             )
 
         workspace_dir = self._store.workspace_dir
-        specs = evaluator.cases(proposal, workspace_dir)
+        try:
+            specs = evaluator.cases(proposal, workspace_dir)
+        except EvaluatorUnavailable as exc:
+            return self._failure(proposal, f"{exc.code}: {exc}", started)
         dataset_rev = compute_revision(
             {"cases": [{"case_id": s.case_id, "split": s.split} for s in sorted(specs, key=lambda s: (s.case_id, s.split))]},
             domain="evaluation_dataset",
@@ -341,6 +357,8 @@ class EvaluationEngine:
                     snapshot=snapshot,
                     workspace_dir=workspace_dir,
                 )
+            except EvaluatorUnavailable as exc:
+                return self._failure(proposal, f"{exc.code}: {exc}", started)
             except Exception as exc:  # noqa: BLE001 - 单条 case 失败记为候选与基线同败
                 logger.exception("evaluator failed on case %s", spec.case_id)
                 base_a = base_b = CaseMeasure(False, f"evaluator error: {exc}", evidence_ok=False)

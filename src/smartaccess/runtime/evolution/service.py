@@ -14,10 +14,20 @@ from typing import Any
 
 from smartaccess.shared.contracts.evolution import ImprovementProposal
 
-from .evaluation.engine import CaseEvaluator, EvaluationEngine, EvaluationRun, ProposalNotFound
+from .evaluation.engine import (
+    CaseEvaluator,
+    EvaluationEngine,
+    EvaluationRun,
+    ProposalNotFound,
+)
 from .evaluation.queue import EvaluationQueue
 from .lifecycle import LifecycleManager
-from .proposals import EvidenceVerifier, IntakeResult, ProposalIntake, WorkspaceArtifactResolver
+from .proposals import (
+    EvidenceVerifier,
+    IntakeResult,
+    ProposalIntake,
+    WorkspaceArtifactResolver,
+)
 from .rollout import RolloutManager
 from .store import ProposalStore, StoredProposal
 
@@ -53,7 +63,7 @@ class ProposalView:
 
 
 def default_evaluators(facade: Any) -> dict[str, CaseEvaluator]:
-    """按 artifact 类型装配评测器；工作流评测器随 M3-5 注册。"""
+    """按 artifact 类型装配评测器：工作流（M3-5）与锚点（M3-8）。"""
 
     evaluators: dict[str, CaseEvaluator] = {}
     try:
@@ -62,6 +72,14 @@ def default_evaluators(facade: Any) -> dict[str, CaseEvaluator]:
         evaluators["workflow"] = WorkflowCaseEvaluator()
     except Exception:  # noqa: BLE001 - 评测器缺失不应拖垮服务
         logger.debug("workflow evaluator unavailable", exc_info=True)
+    try:
+        from .evaluation.anchor_case import AnchorCaseEvaluator
+
+        providers = getattr(facade, "providers", None)
+        vision = providers().get("vision") if callable(providers) else None
+        evaluators["anchor"] = AnchorCaseEvaluator(vision=vision)
+    except Exception:  # noqa: BLE001 - 评测器缺失不应拖垮服务
+        logger.debug("anchor evaluator unavailable", exc_info=True)
     return evaluators
 
 

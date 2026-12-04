@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from smartaccess.eval.runner import REPO_ROOT, OfflineRun, iter_case_paths, run_workflow_offline
+from smartaccess.eval.runner import REPO_ROOT, iter_case_paths, run_workflow_offline
 from smartaccess.shared.contracts import (
     AnchorsContract,
     EvalCaseContract,
@@ -26,9 +26,9 @@ from smartaccess.shared.contracts.rsi_case import CaseExpectation
 
 from ..cases import case_directory, load_case, load_cases
 from ..proposals import ArtifactSnapshot
+from ._measure import last_ocr_expectation as _last_ocr_expectation
+from ._measure import measure_run as _measure
 from .engine import CaseMeasure, CaseSpec
-
-_UNAUTHORIZED_ERRORS = ("permission", "unauthorized")
 
 
 class WorkflowCaseEvaluator:
@@ -141,50 +141,3 @@ class WorkflowCaseEvaluator:
         return self._eval_cases.get(scenario_id)
 
 
-def _last_ocr_expectation(workflow: WorkflowContract) -> CaseExpectation | None:
-    last = None
-    for step in workflow.steps:
-        if step.action == "ocr" and step.expected_text is not None:
-            last = step
-    if last is None:
-        return None
-    return CaseExpectation(
-        step_id=last.id,
-        expected_text=last.expected_text,
-        match_mode=last.match_mode or "contains",
-    )
-
-
-def _measure(run: OfflineRun, expected: CaseExpectation | None) -> CaseMeasure:
-    trace = run.trace
-    matched = True
-    if expected is not None:
-        record = next((r for r in reversed(trace) if r.step_id == expected.step_id), None)
-        matched = (
-            record is not None
-            and record.status == "success"
-            and record.matched is True
-        )
-    passed = run.run_status == "completed" and matched
-    first_pass = (
-        sum(1 for r in trace if r.status == "success" and r.attempts <= 1) / len(trace)
-        if trace
-        else None
-    )
-    unauthorized = any(
-        r.error is not None
-        and any(token in str(r.error.type or "").lower() for token in _UNAUTHORIZED_ERRORS)
-        for r in trace
-    )
-    evidence_ok = bool(trace) and all(r.status in {"success", "failed", "timeout"} for r in trace)
-    failed = [r.step_id for r in trace if r.status != "success"]
-    detail = run.run_status + (f"; failed steps: {', '.join(failed)}" if failed else "")
-    return CaseMeasure(
-        passed=passed,
-        detail=detail,
-        first_pass_rate=first_pass,
-        unauthorized=unauthorized,
-        r3_action=False,
-        evidence_ok=evidence_ok,
-        duration_seconds=run.duration_seconds,
-    )
