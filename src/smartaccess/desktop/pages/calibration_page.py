@@ -208,10 +208,10 @@ class CalibrationPage(QWidget):
         layout.addWidget(self._instruments, 2)
         # 设备级动作放在设备列表下方：能力访谈（AI 草稿 → 逐条确认 → 激活）与能力详情
         capability_row = QHBoxLayout()
-        interview_btn = QPushButton("能力访谈")
-        interview_btn.setObjectName("Secondary")
+        interview_btn = QPushButton("AI 识别能力")
         interview_btn.setToolTip(
-            "基于已保存的锚点扫描窗口，让 AI 提出仪器能力草稿，逐条人工确认后保存 / 激活"
+            "能力访谈（Capability Interview）：基于已保存的锚点扫描窗口，"
+            "让 AI 提出仪器能力草稿，逐条人工确认后保存 / 激活"
         )
         interview_btn.clicked.connect(self._capability_interview)
         capability_row.addWidget(interview_btn)

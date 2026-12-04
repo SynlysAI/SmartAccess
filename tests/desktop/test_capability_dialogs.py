@@ -126,8 +126,8 @@ def test_wizard_scans_then_generates_draft_and_requires_every_decision(tmp_path:
     dialog = CapabilityInterviewDialog(facade, SERIAL)
 
     _wait_until(lambda: dialog._scan is not None and dialog._stack.currentIndex() == 0)
-    assert "扫描结果" in dialog._scan_summary.text()
-    assert "锚点: " in dialog._scan_summary.text()
+    assert "已扫描" in dialog._scan_summary.text()
+    assert "锚点" in dialog._scan_summary.text()
     assert dialog._next_btn.isEnabled()
 
     dialog._prompt.setPlainText("UDP 回环测试")
@@ -153,11 +153,8 @@ def test_wizard_scans_then_generates_draft_and_requires_every_decision(tmp_path:
     low = dialog._combo(2)
     assert low is not None
     low.setCurrentIndex(_CHOICES.index("排除"))
-    assert dialog._next_btn.isEnabled()
-
-    dialog._go_next()
-    assert dialog._stack.currentIndex() == 2
-    assert "排除: " in dialog._save_summary.text()
+    assert dialog._save_draft_btn.isEnabled()
+    assert "排除 1" in dialog._save_summary.toolTip()
     assert dialog._close_btn.text() == "关闭"  # 未保存前关闭 = 取消
 
     dialog._save(activate=False)
@@ -371,9 +368,9 @@ def test_calibration_page_places_capability_actions_under_saved_devices(tmp_path
     page._refresh_instruments()
 
     buttons = {b.text(): b for b in page.findChildren(QPushButton)}
-    interview_buttons = [b for b in page.findChildren(QPushButton) if b.text() == "能力访谈"]
+    interview_buttons = [b for b in page.findChildren(QPushButton) if b.text() == "AI 识别能力"]
     assert len(interview_buttons) == 1
-    assert interview_buttons[0].objectName() == "Secondary"
+    assert interview_buttons[0].objectName() == ""
     assert buttons["能力详情"].objectName() == "Secondary"
     # 锚点工具栏只剩锚点级动作
     assert [b.text() for b in page.findChildren(QPushButton) if b.objectName() == "TableToolbarButton"] == [

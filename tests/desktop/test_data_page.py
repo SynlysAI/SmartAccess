@@ -151,7 +151,8 @@ def test_filter_and_search_narrow_the_list(tmp_path: Path) -> None:
     combo.setCurrentIndex(0)
     page._search.setText("no-such-thing")
     assert page._table.rowCount() == 0
-    assert page._name_label.text() == "未选择资产"
+    assert page._detail_stack.currentIndex() == 0
+    assert page._detail_empty._title.text() == "选择一个资产查看详情"
     page._search.setText(parsed_id[-8:])
     assert page._table.rowCount() == 1 and page._table.item(0, 3).text() == "通过"
     page._search.setText("")

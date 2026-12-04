@@ -39,6 +39,7 @@ from PyQt6.QtWidgets import (
 
 from smartaccess.desktop.widgets import rich_text
 from smartaccess.desktop.widgets.background_worker import BackgroundTask
+from smartaccess.desktop.widgets.collapsible_section import CollapsibleSection
 from smartaccess.desktop.widgets.status_pill import StatusPill
 from smartaccess.desktop.widgets.table_style import NoWheelComboBox, configure_data_table
 from smartaccess.runtime.application.facade import RuntimeFacade
@@ -157,7 +158,7 @@ class ActionEditDialog(QDialog):
 
 
 class CapabilityInterviewDialog(QDialog):
-    """三阶段向导：扫描 → 逐条确认 → 保存草稿 / 激活。"""
+    """两阶段向导：扫描与生成 → 逐条确认并保存草稿 / 激活。"""
 
     def __init__(
         self,
@@ -173,10 +174,11 @@ class CapabilityInterviewDialog(QDialog):
         self._decisions: dict[str, ActionDecision] = {}
         self._task: BackgroundTask | None = None
         self._overrides: dict[str, dict[str, Any]] = {}
+        self._busy = False
         self.saved: InstrumentCapability | None = None
         self.activated: InstrumentCapability | None = None
 
-        self.setWindowTitle(f"能力访谈 · {device_id}")
+        self.setWindowTitle(f"AI 识别能力 · {device_id}")
         self.resize(960, 680)
         root = QVBoxLayout(self)
         root.setContentsMargins(18, 16, 18, 16)
@@ -187,7 +189,6 @@ class CapabilityInterviewDialog(QDialog):
         self._stack = QStackedWidget()
         self._stack.addWidget(self._build_scan_page())
         self._stack.addWidget(self._build_confirm_page())
-        self._stack.addWidget(self._build_save_page())
         root.addWidget(self._stack, 1)
         self._status = QLabel("")
         self._status.setObjectName("PageHint")
@@ -207,15 +208,20 @@ class CapabilityInterviewDialog(QDialog):
         self._scan_summary.setWordWrap(True)
         self._scan_summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self._scan_summary)
-        prompt_title = QLabel("补充说明（可选）")
-        prompt_title.setObjectName("PageHint")
-        layout.addWidget(prompt_title)
+        self._scan_details = QLabel("")
+        self._scan_details.setWordWrap(True)
+        self._scan_details.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        layout.addWidget(CollapsibleSection("扫描详情", self._scan_details, expanded=False))
         self._prompt = QPlainTextEdit()
         self._prompt.setPlaceholderText(
             "例如：这是 X 品牌的上位机，左侧是方法列表，右侧是状态栏；"
             "不要碰「删除方法」和「复位」。"
         )
-        layout.addWidget(self._prompt, 1)
+        self._prompt_section = CollapsibleSection(
+            "补充说明（可选）", self._prompt, expanded=False
+        )
+        layout.addWidget(self._prompt_section)
+        layout.addStretch(1)
         return page
 
     def _build_confirm_page(self) -> QWidget:
@@ -232,6 +238,10 @@ class CapabilityInterviewDialog(QDialog):
         self._accept_high_btn.clicked.connect(self._accept_high_confidence)
         head.addWidget(self._accept_high_btn)
         layout.addLayout(head)
+        self._save_summary = QLabel("")
+        self._save_summary.setObjectName("PageHint")
+        self._save_summary.setWordWrap(True)
+        layout.addWidget(self._save_summary)
         self._confirm_table = QTableWidget(0, len(_CONFIRM_HEADERS))
         self._confirm_table.setHorizontalHeaderLabels(_CONFIRM_HEADERS)
         configure_data_table(self._confirm_table, row_height=34)
@@ -246,26 +256,6 @@ class CapabilityInterviewDialog(QDialog):
         self._draft_warnings.setObjectName("PageHint")
         self._draft_warnings.setWordWrap(True)
         layout.addWidget(self._draft_warnings)
-        return page
-
-    def _build_save_page(self) -> QWidget:
-        page = QWidget()
-        layout = QVBoxLayout(page)
-        layout.setContentsMargins(0, 0, 0, 0)
-        self._save_summary = QLabel("")
-        self._save_summary.setWordWrap(True)
-        self._save_summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        layout.addWidget(self._save_summary, 1)
-        row = QHBoxLayout()
-        row.addStretch(1)
-        self._save_draft_btn = QPushButton("保存草稿")
-        self._save_draft_btn.setObjectName("Secondary")
-        self._save_draft_btn.clicked.connect(lambda: self._save(activate=False))
-        row.addWidget(self._save_draft_btn)
-        self._save_activate_btn = QPushButton("保存并激活")
-        self._save_activate_btn.clicked.connect(lambda: self._save(activate=True))
-        row.addWidget(self._save_activate_btn)
-        layout.addLayout(row)
         self._save_result = QLabel("")
         self._save_result.setWordWrap(True)
         self._save_result.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -283,9 +273,16 @@ class CapabilityInterviewDialog(QDialog):
         self._back_btn.setObjectName("Secondary")
         self._back_btn.clicked.connect(self._go_back)
         row.addWidget(self._back_btn)
-        self._next_btn = QPushButton("下一步")
+        self._next_btn = QPushButton("生成草稿")
         self._next_btn.clicked.connect(self._go_next)
         row.addWidget(self._next_btn)
+        self._save_draft_btn = QPushButton("保存草稿")
+        self._save_draft_btn.clicked.connect(lambda: self._save(activate=False))
+        row.addWidget(self._save_draft_btn)
+        self._save_activate_btn = QPushButton("保存并激活…")
+        self._save_activate_btn.setObjectName("Secondary")
+        self._save_activate_btn.clicked.connect(lambda: self._save(activate=True))
+        row.addWidget(self._save_activate_btn)
         self._close_btn = QPushButton("关闭")
         self._close_btn.setObjectName("Secondary")
         self._close_btn.clicked.connect(self._on_close)
@@ -300,30 +297,48 @@ class CapabilityInterviewDialog(QDialog):
     # ------------------------------------------------------------ step logic
     def _show_step(self, index: int) -> None:
         self._stack.setCurrentIndex(index)
-        self._step_label.setText(f"第 {index + 1} / 3 步 · " + ("扫描" if index == 0 else "逐条确认" if index == 1 else "保存"))
-        self._back_btn.setEnabled(index > 0)
-        self._rescan_btn.setEnabled(index == 0)
-        self._next_btn.setVisible(index < 2)
-        # 未保存前关闭就是取消；保存成功后才改成「完成」（accept，让页面刷新列表）
-        self._close_btn.setText("完成" if self.saved is not None else "关闭")
+        self._step_label.setText(
+            "第 1 / 2 步 · 扫描与生成" if index == 0 else "第 2 / 2 步 · 确认与保存"
+        )
+        self._refresh_actions()
 
     def _go_back(self) -> None:
-        if self._stack.currentIndex() > 0:
-            self._show_step(self._stack.currentIndex() - 1)
+        if self._stack.currentIndex() == 1:
+            self._show_step(0)
 
     def _go_next(self) -> None:
         if self._stack.currentIndex() == 0:
             self._start_draft()
-        elif self._stack.currentIndex() == 1:
-            self._show_step(2)
-            self._render_save_summary()
+
+    def _refresh_actions(self) -> None:
+        step = self._stack.currentIndex()
+        self._rescan_btn.setVisible(step == 0)
+        self._back_btn.setVisible(step == 1)
+        self._next_btn.setVisible(step == 0)
+        self._save_draft_btn.setVisible(step == 1)
+        self._save_activate_btn.setVisible(step == 1)
+        self._rescan_btn.setEnabled(not self._busy)
+        self._back_btn.setEnabled(not self._busy)
+        can_generate = (
+            self._scan is not None
+            and bool(self._scan.anchors)
+            and self._ai_available()
+        )
+        self._next_btn.setEnabled(not self._busy and step == 0 and can_generate)
+        complete = (
+            self._draft is not None
+            and len(self._draft.actions) > 0
+            and len(self._decisions) == len(self._draft.actions)
+        )
+        self._save_draft_btn.setEnabled(not self._busy and complete)
+        self._save_activate_btn.setEnabled(not self._busy and complete)
+        self._prompt.setEnabled(not self._busy)
+        self._close_btn.setText("完成" if self.saved is not None else "关闭")
 
     def _set_busy(self, busy: bool, text: str) -> None:
+        self._busy = busy
         self._status.setText(text)
-        self._next_btn.setEnabled(not busy)
-        self._back_btn.setEnabled(not busy and self._stack.currentIndex() > 0)
-        self._rescan_btn.setEnabled(not busy and self._stack.currentIndex() == 0)
-        self._prompt.setEnabled(not busy)
+        self._refresh_actions()
 
     def _run(self, task, on_done, on_error) -> bool:
         if self._task is not None and self._task.isRunning():
@@ -354,6 +369,11 @@ class CapabilityInterviewDialog(QDialog):
     def _on_scan_done(self, scan: InterviewScan) -> None:
         self._scan = scan
         self._set_busy(False, "")
+        self._scan_summary.setText(
+            f"已扫描：{scan.window_title or scan.instrument_id} · "
+            f"{len(scan.anchors)} 个锚点 · "
+            f"UIA {'可用' if scan.uia_available else '不可用（已降级）'}"
+        )
         rows = [
             ("设备: ", scan.instrument_id),
             ("窗口: ", scan.window_title or "-"),
@@ -369,7 +389,7 @@ class CapabilityInterviewDialog(QDialog):
             rich_text.paragraph(f"· {item}") for item in scan.warnings
         )
         status = "warning" if scan.warnings or not scan.anchors else "success"
-        self._scan_summary.setText(
+        self._scan_details.setText(
             rich_text.panel(
                 "扫描结果",
                 rich_text.field_list(rows)
@@ -377,14 +397,14 @@ class CapabilityInterviewDialog(QDialog):
                 status=status,
             )
         )
-        can_draft = bool(scan.anchors) and self._ai_available()
-        self._next_btn.setEnabled(can_draft)
+        self._prompt_section.setVisible(bool(scan.anchors))
         if not scan.anchors:
             self._status.setText("没有可访谈的锚点：请先在本页保存设备的锚点配置。")
         elif not self._ai_available():
             self._status.setText(
                 "AI 多模态能力未配置（template provider 或缺少 API Key），无法生成能力草稿。"
-        )
+            )
+        self._refresh_actions()
 
     def _ai_available(self) -> bool:
         generator = self._facade.providers().get("ai_generator")
@@ -426,11 +446,12 @@ class CapabilityInterviewDialog(QDialog):
         self._draft_warnings.setText("\n".join(f"· {item}" for item in notes))
         if not draft.actions:
             self._status.setText("草稿没有可确认的动作（模型未识别到可用动作）。")
+        self._render_save_summary()
 
     def _on_task_error(self, message: str) -> None:
         self._set_busy(False, "")
         self._status.setText(f"失败：{message}")
-        QMessageBox.critical(self, "能力访谈失败", message)
+        QMessageBox.critical(self, "AI 识别能力失败", message)
 
     # ------------------------------------------------------------ confirm
     def _fill_confirm_table(self, draft: CapabilityDraft) -> None:
@@ -543,7 +564,8 @@ class CapabilityInterviewDialog(QDialog):
         total = len(self._draft.actions) if self._draft is not None else 0
         done = len(self._decisions)
         self._progress.setText(f"已处理 {done} / {total}")
-        self._next_btn.setEnabled(total > 0 and done == total)
+        self._render_save_summary()
+        self._refresh_actions()
 
     # ---------------------------------------------------------------- save
     def _render_save_summary(self) -> None:
@@ -553,23 +575,23 @@ class CapabilityInterviewDialog(QDialog):
         counts = {"accept": 0, "modify": 0, "reject": 0, "exclude": 0}
         for decision in self._decisions.values():
             counts[decision.decision] = counts.get(decision.decision, 0) + 1
-        kept = [a.action for a in draft.actions if self._decisions[a.action.anchor_id].decision in ("accept", "modify")]
+        kept = [
+            a.action
+            for a in draft.actions
+            if (decision := self._decisions.get(a.action.anchor_id)) is not None
+            and decision.decision in ("accept", "modify")
+        ]
         accepted_ids = {a.id for a in kept}
         products = [p for p in draft.data_products if p.produced_by in accepted_ids]
-        rows = [
-            ("设备: ", draft.instrument_id),
-            ("接受: ", counts["accept"]),
-            ("修改后接受: ", counts["modify"]),
-            ("拒绝: ", counts["reject"]),
-            ("排除: ", counts["exclude"]),
-            ("将写入动作: ", len(kept)),
-            ("数据产物: ", ", ".join(p.id for p in products) or "-"),
-        ]
-        self._save_summary.setText(rich_text.panel("确认结果", rich_text.field_list(rows)))
+        self._save_summary.setText(
+            f"将写入 {len(kept)} 个动作 · {len(products)} 个数据产物"
+        )
+        self._save_summary.setToolTip(
+            f"接受 {counts['accept']} · 修改 {counts['modify']} · "
+            f"拒绝 {counts['reject']} · 排除 {counts['exclude']}"
+        )
         self._save_result.setText("")
-        self._save_draft_btn.setEnabled(True)
-        self._save_activate_btn.setEnabled(True)
-        self._next_btn.setEnabled(False)
+        self._refresh_actions()
 
     def _save(self, *, activate: bool) -> None:
         if self._draft is None:
@@ -590,8 +612,7 @@ class CapabilityInterviewDialog(QDialog):
             detail = "；".join(issues) if issues else str(exc)
             self._save_result.setStyleSheet(f"color: {DANGER};")
             self._save_result.setText(f"未保存：{detail}")
-            self._save_draft_btn.setEnabled(True)
-            self._save_activate_btn.setEnabled(True)
+            self._refresh_actions()
             return
         self._save_result.setStyleSheet(f"color: {SUCCESS};")
         self._save_result.setText(
@@ -600,8 +621,7 @@ class CapabilityInterviewDialog(QDialog):
             "共享 CapabilityStore 已重新加载，MCP 工具面立即可见。"
             + ("\n激活是人工确认，不代表系统已自动完成 3 次回归。" if activate else "")
         )
-        self._close_btn.setText("完成")
-        self._next_btn.setEnabled(False)
+        self._refresh_actions()
 
 
 class CapabilityDetailDialog(QDialog):

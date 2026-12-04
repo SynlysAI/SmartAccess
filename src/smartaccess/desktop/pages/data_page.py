@@ -16,18 +16,20 @@ from PyQt6.QtWidgets import (
     QAbstractItemView,
     QDialog,
     QFileDialog,
-    QFormLayout,
     QFrame,
     QGridLayout,
     QHBoxLayout,
     QInputDialog,
     QLabel,
     QLineEdit,
+    QMenu,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSplitter,
+    QStackedWidget,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -38,6 +40,8 @@ from PyQt6.QtWidgets import (
 from smartaccess.desktop.viewmodels.data_page_vm import DataPageViewModel
 from smartaccess.desktop.widgets.background_worker import BackgroundTask
 from smartaccess.desktop.widgets.cards import create_card
+from smartaccess.desktop.widgets.collapsible_section import CollapsibleSection
+from smartaccess.desktop.widgets.empty_state import EmptyState
 from smartaccess.desktop.widgets.spectrum_plot import SpectrumPlot
 from smartaccess.desktop.widgets.table_style import NoWheelComboBox, configure_data_table
 from smartaccess.desktop.shell.theme import (
@@ -60,6 +64,25 @@ QC_COLORS = {
     "fail": (DANGER, "#FFF1F2", "#FECDD3"),
 }
 
+RAW_KEY_FIELDS: tuple[tuple[str, str], ...] = (
+    ("sha256", "SHA-256"),
+    ("bytes", "大小"),
+    ("original_name", "原始文件名"),
+    ("instrument_id", "仪器"),
+    ("sample_id", "样品"),
+    ("acquired_at", "采集时间"),
+)
+RAW_MORE_FIELDS: tuple[tuple[str, str], ...] = (
+    ("format", "格式"),
+    ("ingested_at", "入库时间"),
+    ("experiment_id", "实验 / 平台任务"),
+    ("run_session_id", "运行会话"),
+    ("origin_label", "来源"),
+    ("data_type_label", "采集分类"),
+    ("source_path", "来源路径"),
+    ("raw_path", "原始库位置"),
+)
+
 
 class DataPage(QWidget):
     """数据资产浏览、解析与 QC 查看页面。"""
@@ -80,8 +103,22 @@ class DataPage(QWidget):
         root.addLayout(self._build_header())
 
         stats_card, stats_layout = create_card(margins=(14, 12, 14, 12), spacing=10)
+        stats_row = QHBoxLayout()
+        stats_row.setSpacing(10)
         self._stats = QGridLayout()
-        stats_layout.addLayout(self._stats)
+        stats_row.addLayout(self._stats, 1)
+        self._refresh_btn = QPushButton("刷新")
+        self._refresh_btn.setObjectName("TableToolbarButton")
+        self._refresh_btn.clicked.connect(self.refresh)
+        stats_row.addWidget(self._refresh_btn)
+        self._verify_btn = QPushButton("复算校验")
+        self._verify_btn.setObjectName("TableToolbarButton")
+        self._verify_btn.setToolTip(
+            "对每条解析记录从原始字节重算并比对哈希；只读，不修复、不覆盖任何结果"
+        )
+        self._verify_btn.clicked.connect(self._run_verify)
+        stats_row.addWidget(self._verify_btn)
+        stats_layout.addLayout(stats_row)
         root.addWidget(stats_card)
         self._verify_status = QLabel("")
         self._verify_status.setObjectName("PageHint")
@@ -106,25 +143,13 @@ class DataPage(QWidget):
         title = QLabel("数据资产")
         title.setObjectName("PageTitle")
         layout.addWidget(title)
-        hint = QLabel("原始文件只读 · 内容寻址 · 解析可复现 · QC 可追溯")
+        hint = QLabel("原始文件只读 · 解析可复现 · QC 可追溯")
         hint.setObjectName("PageHint")
         layout.addWidget(hint)
         layout.addStretch(1)
-        self._refresh_btn = QPushButton("刷新")
-        self._refresh_btn.setObjectName("Secondary")
-        self._refresh_btn.clicked.connect(self.refresh)
-        layout.addWidget(self._refresh_btn)
         self._ingest_btn = QPushButton("入库文件…")
-        self._ingest_btn.setObjectName("Secondary")
         self._ingest_btn.clicked.connect(self._ingest_file)
         layout.addWidget(self._ingest_btn)
-        self._verify_btn = QPushButton("复算校验")
-        self._verify_btn.setObjectName("Secondary")
-        self._verify_btn.setToolTip(
-            "对每条解析记录从原始字节重算并比对哈希；只读，不修复、不覆盖任何结果"
-        )
-        self._verify_btn.clicked.connect(self._run_verify)
-        layout.addWidget(self._verify_btn)
         return layout
 
     def _build_list_panel(self) -> QWidget:
@@ -160,6 +185,17 @@ class DataPage(QWidget):
 
     def _build_detail_panel(self) -> QWidget:
         card, layout = create_card(margins=(14, 12, 14, 12), spacing=8)
+        self._detail_stack = QStackedWidget()
+        self._detail_empty = EmptyState(
+            "选择一个资产查看详情",
+            "从左侧列表选择文件，查看原始信息、解析结果与 QC。",
+        )
+        self._detail_empty.set_action("入库文件…", self._ingest_file)
+        self._detail_stack.addWidget(self._detail_empty)
+        content = QWidget()
+        content_layout = QVBoxLayout(content)
+        content_layout.setContentsMargins(0, 0, 0, 0)
+        content_layout.setSpacing(8)
         head = QHBoxLayout()
         head.setSpacing(10)
         self._name_label = QLabel("未选择资产")
@@ -168,18 +204,21 @@ class DataPage(QWidget):
         self._qc_badge = QLabel("—")
         self._qc_badge.setObjectName("QcBadge")
         head.addWidget(self._qc_badge, 0)
-        layout.addLayout(head)
+        content_layout.addLayout(head)
         self._meta_label = QLabel("")
         self._meta_label.setObjectName("PageHint")
         self._meta_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self._meta_label.setWordWrap(True)
-        layout.addWidget(self._meta_label)
+        content_layout.addWidget(self._meta_label)
 
         self._tabs = QTabWidget()
         self._tabs.addTab(self._build_raw_tab(), "原始")
         self._tabs.addTab(self._build_parse_tab(), "解析")
         self._tabs.addTab(self._build_qc_tab(), "QC")
-        layout.addWidget(self._tabs, 1)
+        content_layout.addWidget(self._tabs, 1)
+        self._detail_content = content
+        self._detail_stack.addWidget(content)
+        layout.addWidget(self._detail_stack, 1)
         return card
 
     def _build_raw_tab(self) -> QWidget:
@@ -187,7 +226,7 @@ class DataPage(QWidget):
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 10, 0, 0)
         layout.setSpacing(8)
-        principle = QLabel("只读 · 内容寻址 · 修改即新版本：原始文件入库后不可更改，文件变了就是另一份资产。")
+        principle = QLabel("原始文件只读；内容寻址，修改即新版本。")
         principle.setObjectName("PageHint")
         principle.setWordWrap(True)
         layout.addWidget(principle)
@@ -195,33 +234,44 @@ class DataPage(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         body = QWidget()
-        form = QFormLayout(body)
-        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight)
-        form.setHorizontalSpacing(16)
-        form.setVerticalSpacing(8)
+        body_layout = QVBoxLayout(body)
+        body_layout.setContentsMargins(0, 0, 0, 0)
+        body_layout.setSpacing(8)
         self._raw_fields: dict[str, QLabel] = {}
-        for key, label in (
-            ("sha256", "SHA-256"),
-            ("bytes", "大小"),
-            ("original_name", "原始文件名"),
-            ("format", "格式"),
-            ("acquired_at", "采集时间"),
-            ("ingested_at", "入库时间"),
-            ("instrument_id", "仪器"),
-            ("sample_id", "样品"),
-            ("experiment_id", "实验 / 平台任务"),
-            ("run_session_id", "运行会话"),
-            ("origin_label", "来源"),
-            ("data_type_label", "采集分类"),
-            ("source_path", "来源路径"),
-            ("raw_path", "原始库位置"),
-        ):
+
+        key_grid = QGridLayout()
+        key_grid.setHorizontalSpacing(16)
+        key_grid.setVerticalSpacing(6)
+        key_grid.setColumnStretch(1, 1)
+        for row, (key, label) in enumerate(RAW_KEY_FIELDS):
+            key_grid.addWidget(QLabel(label), row, 0)
             value = QLabel("—")
             value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             value.setWordWrap(True)
-            form.addRow(QLabel(label), value)
+            value.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+            key_grid.addWidget(value, row, 1)
             self._raw_fields[key] = value
+        body_layout.addLayout(key_grid)
+
+        more = QWidget()
+        more_grid = QGridLayout(more)
+        more_grid.setContentsMargins(0, 0, 0, 0)
+        more_grid.setHorizontalSpacing(16)
+        more_grid.setVerticalSpacing(6)
+        more_grid.setColumnStretch(1, 1)
+        for row, (key, label) in enumerate(RAW_MORE_FIELDS):
+            more_grid.addWidget(QLabel(label), row, 0)
+            value = QLabel("—")
+            value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            value.setWordWrap(True)
+            value.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+            more_grid.addWidget(value, row, 1)
+            self._raw_fields[key] = value
+        self._more_meta_section = CollapsibleSection("更多元数据", more, expanded=False)
+        body_layout.addWidget(self._more_meta_section)
+        body_layout.addStretch(1)
         scroll.setWidget(body)
         layout.addWidget(scroll, 1)
 
@@ -230,14 +280,16 @@ class DataPage(QWidget):
         self._open_source_btn = QPushButton("打开来源文件")
         self._open_source_btn.setObjectName("Secondary")
         self._open_source_btn.clicked.connect(self._open_source)
-        self._open_raw_btn = QPushButton("原始库位置")
-        self._open_raw_btn.setObjectName("Secondary")
-        self._open_raw_btn.clicked.connect(self._open_raw_folder)
-        self._copy_hash_btn = QPushButton("复制哈希")
-        self._copy_hash_btn.setObjectName("Secondary")
-        self._copy_hash_btn.clicked.connect(self._copy_hash)
-        for button in (self._open_source_btn, self._open_raw_btn, self._copy_hash_btn):
-            actions.addWidget(button)
+        actions.addWidget(self._open_source_btn)
+        more_btn = QPushButton("更多")
+        more_btn.setObjectName("Secondary")
+        more_menu = QMenu(more_btn)
+        self._open_raw_btn = more_menu.addAction("原始库位置")
+        self._open_raw_btn.triggered.connect(self._open_raw_folder)
+        self._copy_hash_btn = more_menu.addAction("复制哈希")
+        self._copy_hash_btn.triggered.connect(self._copy_hash)
+        more_btn.setMenu(more_menu)
+        actions.addWidget(more_btn)
         actions.addStretch(1)
         layout.addLayout(actions)
         return page
@@ -255,11 +307,14 @@ class DataPage(QWidget):
         self._parse_btn = QPushButton("解析")
         self._parse_btn.clicked.connect(lambda: self._run_parse(force=False))
         controls.addWidget(self._parse_btn)
-        self._reparse_btn = QPushButton("重新解析")
-        self._reparse_btn.setObjectName("Secondary")
+        parse_more_btn = QPushButton("更多")
+        parse_more_btn.setObjectName("Secondary")
+        parse_more_menu = QMenu(parse_more_btn)
+        self._reparse_btn = parse_more_menu.addAction("重新解析")
         self._reparse_btn.setToolTip("跳过缓存，从原始字节重算并重新落盘")
-        self._reparse_btn.clicked.connect(lambda: self._run_parse(force=True))
-        controls.addWidget(self._reparse_btn)
+        self._reparse_btn.triggered.connect(lambda: self._run_parse(force=True))
+        parse_more_btn.setMenu(parse_more_menu)
+        controls.addWidget(parse_more_btn)
         self._parse_status = QLabel("")
         self._parse_status.setObjectName("PageHint")
         self._parse_status.setWordWrap(True)
@@ -478,23 +533,9 @@ class DataPage(QWidget):
         self._detail = detail
         self._last_output = None
         if detail is None:
-            self._name_label.setText("未选择资产")
-            self._meta_label.setText("")
-            self._set_badge(self._qc_badge, None)
-            for label in self._raw_fields.values():
-                label.setText("—")
-            self._plot.set_spectrum(None)
-            self._hash_label.setText("")
-            self._parse_status.setText("")
-            self._peaks_table.setRowCount(0)
-            self._json_view.clear()
-            self._fill_summary({})
-            self._set_badge(self._qc_badge_big, None)
-            self._qc_summary.setText("")
-            self._qc_table.setRowCount(0)
-            for button in (self._open_source_btn, self._open_raw_btn, self._copy_hash_btn, self._open_output_btn):
-                button.setEnabled(False)
+            self._detail_stack.setCurrentWidget(self._detail_empty)
             return
+        self._detail_stack.setCurrentWidget(self._detail_content)
 
         raw = detail["raw"]
         self._name_label.setText(raw["original_name"])
@@ -518,7 +559,9 @@ class DataPage(QWidget):
             "raw_path": self._vm.workspace_dir.joinpath(*raw["path"].split("/")).as_posix(),
         }
         for key, label in self._raw_fields.items():
-            label.setText(str(values.get(key, "—")))
+            value = str(values.get(key, "—"))
+            label.setText(value.replace("/", "/\u200b") if key in {"source_path", "raw_path"} else value)
+            label.setToolTip(value)
         self._open_source_btn.setEnabled(bool(source.get("path")) and Path(source["path"]).is_file())
         self._open_raw_btn.setEnabled(True)
         self._copy_hash_btn.setEnabled(True)
