@@ -2,8 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QLabel, QProgressBar, QSizePolicy, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import (
+    QLabel,
+    QProgressBar,
+    QPushButton,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
 
 
 class EmptyState(QWidget):
@@ -34,6 +43,11 @@ class EmptyState(QWidget):
         self._hint.setMinimumHeight(54)
         self._hint.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         layout.addWidget(self._hint, 0, Qt.AlignmentFlag.AlignHCenter)
+        self._action_callback: Callable[[], None] | None = None
+        self._action = QPushButton(self)
+        self._action.hide()
+        self._action.clicked.connect(self._on_action)
+        layout.addWidget(self._action, 0, Qt.AlignmentFlag.AlignHCenter)
         self._busy = QProgressBar(self)
         self._busy.setObjectName("EvoBusy")
         self._busy.setRange(0, 0)
@@ -49,6 +63,30 @@ class EmptyState(QWidget):
         self._title.setText(title)
         self._hint.setText(hint)
         self._hint.setVisible(bool(hint))
+
+    def set_action(
+        self,
+        text: str,
+        callback: Callable[[], None],
+        *,
+        primary: bool = True,
+    ) -> None:
+        """给空状态一个明确的下一步动作。"""
+
+        self._action_callback = callback
+        self._action.setText(text)
+        self._action.setObjectName("" if primary else "Secondary")
+        self._action.show()
+
+    def clear_action(self) -> None:
+        """移除空状态动作。"""
+
+        self._action_callback = None
+        self._action.hide()
+
+    def _on_action(self) -> None:
+        if self._action_callback is not None:
+            self._action_callback()
 
     def set_busy(self, busy: bool) -> None:
         self._busy.setVisible(busy)

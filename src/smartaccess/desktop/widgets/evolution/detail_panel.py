@@ -55,7 +55,7 @@ class DetailPanel(QStackedWidget):
         self._busy = False
         self._eyebrow_text = ""
         self._headline_text = ""
-        self._id_text = ""
+        self._eyebrow_tip = ""
 
         self._scroll = QScrollArea(self)
         self._scroll.setObjectName("EvoScroll")
@@ -77,7 +77,7 @@ class DetailPanel(QStackedWidget):
     def _build_card(self) -> None:
         layout = QVBoxLayout(self._card)
         layout.setContentsMargins(20, 18, 20, 18)
-        layout.setSpacing(13)
+        layout.setSpacing(12)
 
         top = QHBoxLayout()
         top.setSpacing(8)
@@ -94,40 +94,6 @@ class DetailPanel(QStackedWidget):
         self._headline.setWordWrap(True)
         layout.addWidget(self._headline)
 
-        self._id_line = QLabel("", self._card)
-        self._id_line.setObjectName("EvoMono")
-        self._id_line.setWordWrap(True)
-        layout.addWidget(self._id_line)
-
-        status = QGridLayout()
-        status.setContentsMargins(0, 2, 0, 2)
-        status.setHorizontalSpacing(10)
-        status.setVerticalSpacing(6)
-        self._status_values: list[QWidget] = []
-        for index, caption in enumerate(("生命周期", "评测结论")):
-            cap = QLabel(caption, self._card)
-            cap.setObjectName("EvoStatusCaption")
-            value: QWidget = StatusPill("", self._card, clickable=False)
-            self._status_values.append(value)
-            group = QHBoxLayout()
-            group.setSpacing(6)
-            group.addWidget(cap)
-            group.addWidget(value)
-            group.addStretch(1)
-            status.addLayout(group, index // 2, index % 2)
-        status.setColumnStretch(0, 1)
-        status.setColumnStretch(1, 1)
-        layout.addLayout(status)
-
-        stage_head = QHBoxLayout()
-        stage_head.setSpacing(8)
-        stage_head.addWidget(self._section("当前阶段"))
-        self._position = QLabel("", self._card)
-        self._position.setObjectName("EvoSectionMeta")
-        self._position.setWordWrap(True)
-        stage_head.addStretch(1)
-        stage_head.addWidget(self._position)
-        layout.addLayout(stage_head)
         self._stepper = LifecycleStepper(self._card)
         layout.addWidget(self._stepper)
         self._canary = CanaryProgressBar(self._card)
@@ -143,9 +109,6 @@ class DetailPanel(QStackedWidget):
         summary_layout = QVBoxLayout(self._summary_text)
         summary_layout.setContentsMargins(0, 0, 0, 0)
         summary_layout.setSpacing(4)
-        eyebrow = QLabel("当前结论", self._summary_text)
-        eyebrow.setObjectName("EvoEyebrow")
-        summary_layout.addWidget(eyebrow)
         self._summary_headline = QLabel("", self._summary_text)
         self._summary_headline.setObjectName("EvoSummaryHeadline")
         self._summary_headline.setWordWrap(True)
@@ -211,18 +174,24 @@ class DetailPanel(QStackedWidget):
 
         eval_head = QHBoxLayout()
         eval_head.setSpacing(8)
-        eval_head.addWidget(self._section("评测结果"))
+        self._eval_title = QLabel("评测结果", self._card)
+        self._eval_title.setObjectName("EvoSectionMeta")
+        eval_head.addWidget(self._eval_title)
         self._eval_meta = QLabel("", self._card)
         self._eval_meta.setObjectName("EvoSectionMeta")
         self._eval_meta.setWordWrap(True)
-        eval_head.addStretch(1)
-        eval_head.addWidget(self._eval_meta)
+        eval_head.addWidget(self._eval_meta, 1)
+        self._eval_all_btn = QPushButton("查看全部指标", self._card)
+        self._eval_all_btn.setObjectName("TableToolbarButton")
+        self._eval_all_btn.clicked.connect(self._show_all_metrics)
+        eval_head.addWidget(self._eval_all_btn)
         layout.addLayout(eval_head)
         self._metrics = MetricStrip(self._card)
+        self._metrics.tile_clicked.connect(lambda _key: self._show_all_metrics())
         layout.addWidget(self._metrics)
 
         self._tabs = EvidenceTabs(self._card)
-        self._tabs.setMinimumHeight(280)
+        self._tabs.setMinimumHeight(320)
         layout.addWidget(self._tabs, 1)
 
     @staticmethod
@@ -237,6 +206,7 @@ class DetailPanel(QStackedWidget):
         self._detail = None
         self._primary_btn.hide()
         self._more_btn.hide()
+        self._eval_all_btn.hide()
         self._empty.set_content(title, hint, icon="◌")
         self.setCurrentWidget(self._empty)
 
@@ -258,8 +228,17 @@ class DetailPanel(QStackedWidget):
             "workflow": "工作流",
             "parser": "解析器",
         }.get(str(proposal.get("artifact_type")), str(proposal.get("artifact_type")))
+        received = format_timestamp(str(detail.get("received_at") or ""))
         self._eyebrow_text = (
             f"{artifact_label} · {proposal.get('artifact_id', '')} · 来源 ScienceDiscovery"
+            f" · 提交于 {received}"
+        )
+        lifecycle = self._vm.lifecycle_status_view(detail)
+        evaluation = self._vm.evaluation_status_view(detail)
+        self._eyebrow_tip = (
+            f"提案 ID {proposal_id}\n"
+            f"生命周期：{lifecycle.label}\n"
+            f"评测结论：{evaluation.label}"
         )
         self._risk_pill.set_state(
             f"风险 {detail.get('effective_risk_level', 'R1')}",
@@ -269,18 +248,13 @@ class DetailPanel(QStackedWidget):
             f"有效风险等级：{detail.get('effective_risk_level', 'R1')}"
         )
         self._headline_text = proposal_title(proposal)
-        received = format_timestamp(str(detail.get("received_at") or ""))
-        self._id_text = f"提案 ID {proposal_id} · 提交于 {received}"
         self._apply_text_width()
-
-        lifecycle = self._vm.lifecycle_status_view(detail)
-        evaluation = self._vm.evaluation_status_view(detail)
-        self._set_status_pill(0, lifecycle, "")
-        self._set_status_pill(1, evaluation, "")
 
         view = self._vm.lifecycle_view(detail)
         self._stepper.set_steps(view.steps)
-        self._position.setText(view.position_text)
+        self._stepper.setToolTip(
+            "\n".join(f"{index + 1}. {step.label} · {step.detail}" for index, step in enumerate(view.steps))
+        )
         progress = self._vm.canary_progress(detail)
         self._canary.set_progress(progress)
 
@@ -318,6 +292,8 @@ class DetailPanel(QStackedWidget):
         self._more_btn.setEnabled(not self._busy)
 
         status = str(detail.get("evaluation_status") or "")
+        self._eval_all_btn.setVisible(bool(detail.get("evaluation")))
+        self._eval_all_btn.setEnabled(bool(detail.get("evaluation")))
         if status == "running":
             self._eval_meta.setText("评测进行中")
             self._metrics.set_empty("评测进行中", "离线评测通常在几十秒内完成，完成后自动更新。", busy=True)
@@ -335,7 +311,7 @@ class DetailPanel(QStackedWidget):
             self._metrics.set_empty("尚未评测", "通过校验后自动开始离线评测；也可以在「更多」中重新评测。")
         else:
             self._eval_meta.setText(evaluation_meta(detail))
-            tiles = self._vm.metric_tiles(detail)
+            tiles = self._vm.primary_metric_tiles(detail)
             if tiles:
                 self._metrics.set_tiles(tiles)
             else:
@@ -346,11 +322,10 @@ class DetailPanel(QStackedWidget):
         self._relayout_summary()
         QTimer.singleShot(0, self._relayout_summary)
 
-    def _set_status_pill(self, index: int, view, prefix: str) -> None:
-        widget = self._status_values[index]
-        if isinstance(widget, StatusPill):
-            widget.set_state(f"{prefix} {view.label}".strip(), view.kind)
-            widget.setToolTip(view.tooltip)
+    def _show_all_metrics(self) -> None:
+        """切到「评测」标签页，查看完整指标、安全门与逐用例。"""
+
+        self._tabs.setCurrentIndex(self._tab_index("评测"))
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -359,7 +334,7 @@ class DetailPanel(QStackedWidget):
             self._relayout_summary()
 
     def _apply_text_width(self) -> None:
-        if not all(hasattr(self, name) for name in ("_eyebrow", "_headline", "_id_line")):
+        if not all(hasattr(self, name) for name in ("_eyebrow", "_headline")):
             return
         narrow = self.width() < 340
         if narrow:
@@ -368,12 +343,11 @@ class DetailPanel(QStackedWidget):
                     self._eyebrow_text, Qt.TextElideMode.ElideRight, max(80, self.width() - 40)
                 )
             )
-            self._eyebrow.setToolTip(self._eyebrow_text)
+            self._eyebrow.setToolTip(self._eyebrow_tip or self._eyebrow_text)
         else:
             self._eyebrow.setText(self._eyebrow_text)
-            self._eyebrow.setToolTip("")
+            self._eyebrow.setToolTip(self._eyebrow_tip)
         self._headline.setText(self._headline_text if not narrow else _break_identifier(self._headline_text))
-        self._id_line.setText(self._id_text if not narrow else _break_identifier(self._id_text))
 
     def _relayout_summary(self) -> None:
         wide = self._summary.width() >= 640

@@ -55,8 +55,8 @@ def test_lifecycle_stepper_states_and_responsive_height() -> None:
         )
     )
     assert stepper.states() == ["done", "current", "pending", "pending"]
-    assert stepper.heightForWidth(600) == 76
-    assert stepper.heightForWidth(400) == 58
+    assert stepper.heightForWidth(600) == 64
+    assert stepper.heightForWidth(400) == 52
     stepper.resize(800, 76)
     stepper.show()
     QApplication.processEvents()
@@ -95,12 +95,12 @@ def test_proposal_list_item_shows_title_and_dual_status() -> None:
         received_sort="2026-12-03T11:00:00",
     )
     item = ProposalListItem(row)
-    item.resize(300, 94)
+    item.resize(300, 76)
     item.show()
     QApplication.processEvents()
     assert item._lifecycle_pill.text() == "阶段 待评测"
     assert item._evaluation_pill.text() == "评测 通过"
-    assert "prop_1" in item._id.text()
+    assert "prop_1" in item._title.toolTip()
     item.set_selected(True)
     assert item.property("selected") == "true"
     assert item._accent.property("selected") == "true"

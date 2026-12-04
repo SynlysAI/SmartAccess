@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -21,8 +21,12 @@ from smartaccess.desktop.widgets.empty_state import EmptyState
 class MetricTileWidget(QFrame):
     """单个指标格；由外层指标带统一提供背景与分隔线。"""
 
+    clicked = pyqtSignal(str)
+
     def __init__(self, tile: MetricTile, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self._key = tile.key
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setObjectName("EvoMetricTile")
         self.setProperty("border_left", "false")
         self.setProperty("border_top", "false")
@@ -59,7 +63,13 @@ class MetricTileWidget(QFrame):
         self._detail.setWordWrap(True)
         layout.addWidget(self._detail)
 
+    def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit(self._key)
+        super().mouseReleaseEvent(event)
+
     def set_tile(self, tile: MetricTile) -> None:
+        self._key = tile.key
         self._label.setText(tile.label)
         self._prefix.setText(tile.prefix)
         self._prefix.setVisible(bool(tile.prefix))
@@ -75,6 +85,8 @@ class MetricTileWidget(QFrame):
 
 class MetricStrip(QFrame):
     """指标数据带；窄窗口自动从 4 列重排为 2 列或 1 列。"""
+
+    tile_clicked = pyqtSignal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -100,6 +112,8 @@ class MetricStrip(QFrame):
             self._grid.removeWidget(tile_widget)
             tile_widget.deleteLater()
         self._tiles = [MetricTileWidget(tile, self._grid_host) for tile in tiles]
+        for tile_widget in self._tiles:
+            tile_widget.clicked.connect(self.tile_clicked.emit)
         self._stack.setCurrentIndex(0)
         self._relayout(force=True)
 

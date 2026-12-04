@@ -86,7 +86,7 @@ class EvolutionPage(QWidget):
         title = QLabel("进化")
         title.setObjectName("PageTitle")
         titles.addWidget(title)
-        subtitle = QLabel("改进提案的评测、审批与发布")
+        subtitle = QLabel("审核改进提案，确认后灰度生效")
         subtitle.setObjectName("PageHint")
         titles.addWidget(subtitle)
         layout.addLayout(titles)
@@ -110,14 +110,19 @@ class EvolutionPage(QWidget):
             self._selected = rows[0].proposal_id if rows else None
         self._list.set_rows(rows, self._selected, total=len(all_rows))
         if not rows:
-            self._detail.show_empty(
-                "还没有可评审的提案"
-                if not all_rows
-                else "没有符合筛选条件的提案",
-                "提案提交后，这里会展示校验、评测、审批与灰度进度，并给出当前需要你做的事。"
-                if not all_rows
-                else "换一个筛选条件，或清除筛选查看全部提案。",
-            )
+            if not all_rows:
+                self._detail.show_empty(
+                    "还没有可评审的提案",
+                    "ScienceDiscovery 会基于本站评测用例与失败归因提交改进提案；"
+                    "这里负责校验、评测、审批、灰度与回滚。",
+                )
+                self._detail._empty.set_action("刷新", self.refresh, primary=False)
+            else:
+                self._detail.show_empty(
+                    "没有符合筛选条件的提案",
+                    "换一个筛选条件，或清除筛选查看全部提案。",
+                )
+                self._detail._empty.set_action("清除筛选", self._list.clear_filter, primary=False)
         self._refresh_rollout_banner()
 
     def _refresh_rollout_banner(self) -> None:

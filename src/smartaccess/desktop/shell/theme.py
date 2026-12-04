@@ -820,6 +820,29 @@ QLabel#EvoToastText {{
     background: transparent;
 }}
 
+QFrame#CollapsibleSection {{
+    background: transparent;
+    border: none;
+}}
+QToolButton#CollapsibleHeader {{
+    border: none;
+    border-bottom: 1px solid {BORDER_LIGHT};
+    border-radius: 0;
+    background: transparent;
+    padding: 5px 2px;
+    color: {TEXT_MUTED};
+    font-size: 12px;
+    font-weight: 600;
+    text-align: left;
+}}
+QToolButton#CollapsibleHeader:hover {{
+    color: {PRIMARY_HOVER};
+}}
+QWidget#CollapsibleContent {{
+    background: transparent;
+    border: none;
+}}
+
 QMenu {{
     background: {SURFACE};
     border: 1px solid {BORDER};

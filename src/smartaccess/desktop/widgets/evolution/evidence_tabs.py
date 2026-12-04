@@ -34,6 +34,7 @@ from smartaccess.desktop.viewmodels.evolution_vm import (
     ResultRow,
     SignTestView,
 )
+from smartaccess.desktop.widgets.collapsible_section import CollapsibleSection
 from smartaccess.desktop.widgets.empty_state import EmptyState
 from smartaccess.desktop.widgets.evolution.diff_view import DiffView
 from smartaccess.desktop.widgets.table_style import configure_data_table
@@ -112,7 +113,7 @@ class EvidenceTabs(QTabWidget):
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setFixedHeight(260)
+        scroll.setFixedHeight(320)
         scroll.setWidget(page)
         return scroll
 
@@ -135,9 +136,11 @@ class EvidenceTabs(QTabWidget):
         self._mutation_table = self._table(("#", "目标", "变更", "新值"))
         self._mutation_table.setMaximumHeight(150)
         content_layout.addWidget(self._mutation_table)
-        content_layout.addWidget(self._section("配置差异（YAML）"))
         self._diff_view = DiffView(content)
-        content_layout.addWidget(self._diff_view, 1)
+        self._diff_section = CollapsibleSection(
+            "查看 YAML 差异", self._diff_view, content, expanded=False
+        )
+        content_layout.addWidget(self._diff_section, 1)
         self._change_stack.addWidget(content)
 
         self._change_empty = EmptyState("", "", self._change_stack)
@@ -282,6 +285,7 @@ class EvidenceTabs(QTabWidget):
         self._change_meta.setText(data.diff_meta)
         self._fill_mutation_table(data)
         self._diff_view.set_diff(data.diff_text, data.diff_meta)
+        self._diff_section.setVisible(bool(data.diff_text))
 
     def _set_eval(self, data: EvidenceData) -> None:
         status = data.evaluation_status

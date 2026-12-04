@@ -44,20 +44,20 @@ class LifecycleStepper(QWidget):
         return [step.state for step in self._steps]
 
     def heightForWidth(self, width: int) -> int:
-        return 76 if width >= 560 else 58
+        return 64 if width >= 560 else 52
 
     def sizeHint(self) -> QSize:
         return QSize(420, self.heightForWidth(420))
 
     def minimumSizeHint(self) -> QSize:
-        return QSize(240, 58)
+        return QSize(240, 52)
 
     def paintEvent(self, event) -> None:
         if not self._steps:
             return
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        content = self.rect().adjusted(8, 10, -8, -6)
+        content = self.rect().adjusted(8, 8, -8, -4)
         count = len(self._steps)
         if count == 0:
             return
@@ -129,17 +129,17 @@ class LifecycleStepper(QWidget):
             painter.setPen(QColor(label_color))
             label_rect = (
                 int(cx - column / 2 + 2),
-                center_y + radius + 7,
+                center_y + radius + 5,
                 int(column - 4),
-                18,
+                15,
             )
             text = painter.fontMetrics().elidedText(step.label, Qt.TextElideMode.ElideRight, label_rect[2])
             painter.drawText(*label_rect, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, text)
-            if show_detail and step.detail:
+            if show_detail and step.detail and state == "current":
                 detail_font.setBold(False)
                 painter.setFont(detail_font)
                 painter.setPen(QColor(TEXT_SUBTLE if state != "current" else PRIMARY_HOVER))
-                detail_rect = (label_rect[0], label_rect[1] + 18, label_rect[2], 16)
+                detail_rect = (label_rect[0], label_rect[1] + 15, label_rect[2], 13)
                 detail = painter.fontMetrics().elidedText(step.detail, Qt.TextElideMode.ElideRight, detail_rect[2])
                 painter.drawText(*detail_rect, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop, detail)
         painter.end()
@@ -191,12 +191,6 @@ class CanaryProgressBar(QWidget):
         layout.setSpacing(4)
         row = QHBoxLayout()
         row.setSpacing(10)
-        self._title = QLabel("灰度进度")
-        self._title.setObjectName("EvoBody")
-        font = self._title.font()
-        font.setBold(True)
-        self._title.setFont(font)
-        row.addWidget(self._title)
         self._bar = _SegmentBar(self)
         row.addWidget(self._bar, 1)
         self._text = QLabel("")
@@ -206,10 +200,6 @@ class CanaryProgressBar(QWidget):
         self._text.setFont(font)
         row.addWidget(self._text)
         layout.addLayout(row)
-        self._note = QLabel("")
-        self._note.setObjectName("EvoMicro")
-        self._note.setWordWrap(True)
-        layout.addWidget(self._note)
         self.setVisible(False)
 
     def set_progress(self, progress: CanaryProgress) -> None:
@@ -218,5 +208,5 @@ class CanaryProgressBar(QWidget):
             return
         self._bar.set_segments(progress.segments)
         self._text.setText(progress.text)
-        self._note.setText(progress.note)
-        self._note.setStyleSheet(f"color: {DANGER if progress.kind == 'error' else TEXT_SUBTLE};")
+        self._text.setToolTip(progress.note)
+        self._text.setStyleSheet(f"color: {DANGER if progress.kind == 'error' else TEXT_SUBTLE};")

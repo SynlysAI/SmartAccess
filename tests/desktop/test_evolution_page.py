@@ -111,15 +111,15 @@ def test_pass_proposal_renders_business_title_steps_metrics_and_evidence(tmp_pat
     assert page._detail._primary_btn.isEnabled()
     assert page._detail._stepper.states() == ["done", "current", "pending", "pending"]
     assert page._detail._stepper._steps[1].detail == "通过 · 待确认"
-    assert page._detail._position.text() == "第 2 步 / 共 4 步"
     assert page._detail._summary_reason.text() == "6 胜 0 负，p = 0.031"
 
     tiles = page._detail._metrics._tiles
-    assert [tile._label.text() for tile in tiles] == ["评测用例", "成功率", "一次通过率", "配对检验"]
-    assert [tile._value.text() for tile in tiles] == ["6", "+100.0", "+50.0", "0.031"]
-    assert [tile._unit.text() for tile in tiles] == ["条", "个百分点", "个百分点", ""]
-    assert tiles[1]._caption.text() == "基线 0% → 候选 100%"
-    assert tiles[3]._caption.text() == "差异显著 · 候选更优"
+    assert [tile._label.text() for tile in tiles] == ["成功率", "配对检验"]
+    assert [tile._value.text() for tile in tiles] == ["+100.0", "0.031"]
+    assert [tile._unit.text() for tile in tiles] == ["个百分点", ""]
+    assert tiles[0]._caption.text() == "基线 0% → 候选 100%"
+    assert tiles[1]._caption.text() == "差异显著 · 候选更优"
+    assert page._detail._eval_all_btn.isEnabled()
 
     tabs = page._detail._tabs
     assert tabs.tabText(tabs.currentIndex()) == "评测"
@@ -213,7 +213,7 @@ def test_human_review_primary_asks_reason_and_records_override(tmp_path: Path, m
 
     assert page._detail._summary_headline.text() == "样本不足，需要人工判断"
     assert "样本不足" in page._detail._summary_reason.text()
-    assert page._detail._metrics._tiles[3]._caption.text() == "样本不足 · 不能判断"
+    assert page._detail._metrics._tiles[1]._caption.text() == "样本不足 · 不能判断"
     assert page._detail._primary_btn.text() == "人工判断…"
 
     _patch_dialogs(monkeypatch, reason="已复核 2 次真机运行")
@@ -296,8 +296,8 @@ def test_fail_decision_marks_step_failed(tmp_path: Path) -> None:
     assert page._detail._summary_headline.text() == "评测不通过，不能进入审批"
     assert page._detail._summary_reason.text() == "1 条回归"
     assert page._detail._primary_btn.isHidden()
-    assert page._detail._metrics._tiles[1]._value.text() == "+66.7"
-    assert page._detail._metrics._tiles[1]._value.property("tone") == "warning"
+    assert page._detail._metrics._tiles[0]._value.text() == "+66.7"
+    assert page._detail._metrics._tiles[0]._value.property("tone") == "warning"
     page._vm.close()
 
 

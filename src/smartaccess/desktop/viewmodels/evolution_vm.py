@@ -1002,6 +1002,13 @@ class EvolutionViewModel(ViewModel):
         return rows
 
     @staticmethod
+    def primary_metric_tiles(detail: dict[str, Any]) -> list[MetricTile]:
+        """首屏只展示两个决策相关指标：成功率变化与配对检验；完整指标见「评测」标签页。"""
+
+        tiles = {tile.key: tile for tile in EvolutionViewModel.metric_tiles(detail)}
+        return [tiles[key] for key in ("task_success_rate", "p_value") if key in tiles]
+
+    @staticmethod
     def evidence_data(detail: dict[str, Any]) -> EvidenceData:
         evaluation = detail.get("evaluation") or {}
         return EvidenceData(

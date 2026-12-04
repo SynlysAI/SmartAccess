@@ -34,7 +34,6 @@ class ProposalListItem(QFrame):
         self._row = row
         self._title_text = row.title
         self._meta_text = f"{row.artifact_label} · {row.artifact_id}"
-        self._id_text = row.proposal_id
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(10, 8, 10, 8)
@@ -82,13 +81,9 @@ class ProposalListItem(QFrame):
         bottom.addWidget(self._time, 0)
         content.addLayout(bottom)
 
-        self._id = QLabel(self)
-        self._id.setObjectName("EvoProposalId")
-        self._id.setToolTip(row.proposal_id)
-        content.addWidget(self._id)
         layout.addLayout(content, 1)
         self.set_selected(False)
-        self.setFixedHeight(94)
+        self.setFixedHeight(76)
         self._apply_elide()
         for child in self.findChildren(QWidget):
             child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
@@ -114,8 +109,7 @@ class ProposalListItem(QFrame):
         meta_width = max(80, width - 82)
         meta_metrics = QFontMetrics(self._meta.font())
         self._meta.setText(meta_metrics.elidedText(self._meta_text, Qt.TextElideMode.ElideRight, meta_width))
-        id_metrics = QFontMetrics(self._id.font())
-        self._id.setText(id_metrics.elidedText(self._id_text, Qt.TextElideMode.ElideRight, width))
+
 
 
 class ProposalListPanel(QFrame):
@@ -140,6 +134,7 @@ class ProposalListPanel(QFrame):
         head.addWidget(title)
         self._count = QLabel("")
         self._count.setObjectName("EvoSectionMeta")
+        self._count.setToolTip("按提交时间倒序")
         head.addWidget(self._count)
         head.addStretch(1)
         layout.addLayout(head)
@@ -182,10 +177,6 @@ class ProposalListPanel(QFrame):
         self._stack.addWidget(empty_page)
         layout.addWidget(self._stack, 1)
 
-        self._footer = QLabel("")
-        self._footer.setObjectName("EvoMicro")
-        layout.addWidget(self._footer)
-
         self._rows: list[ProposalRow] = []
         self._selected_id: str | None = None
         self._total: int | None = None
@@ -225,11 +216,9 @@ class ProposalListPanel(QFrame):
         )
         if rows:
             self._stack.setCurrentIndex(0)
-            self._footer.setText("按提交时间倒序")
             self._clear_filter.hide()
         else:
             self._stack.setCurrentIndex(1)
-            self._footer.setText("")
             if filtered:
                 self._empty.set_content(
                     "没有符合筛选条件的提案",
@@ -239,9 +228,8 @@ class ProposalListPanel(QFrame):
                 self._clear_filter.show()
             else:
                 self._empty.set_content(
-                    "还没有改进提案",
-                    "ScienceDiscovery 会基于本站积累的评测用例与失败归因提交改进提案；"
-                    "这里负责校验、评测、审批、灰度与回滚。",
+                    "暂无提案",
+                    "提交后会出现在这里。",
                     icon="◌",
                 )
                 self._clear_filter.hide()
@@ -255,7 +243,7 @@ class ProposalListPanel(QFrame):
         # QListWidgetItem.setSizeHint 需要 QSize；这里返回尺寸以避免循环导入。
         from PyQt6.QtCore import QSize
 
-        return QSize(0, 94)
+        return QSize(0, 76)
 
     def set_filter(self, key: str) -> None:
         index = self._filter.findData(key)
