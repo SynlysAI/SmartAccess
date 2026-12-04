@@ -74,7 +74,7 @@ class _RecordingServer:
 
 
 def test_mcp_tool_descriptions_are_agent_generic(tmp_path: Path) -> None:
-    toolset = StationToolset(facade=_facade(tmp_path), grant_secret=None)
+    toolset = StationToolset(facade=_facade(tmp_path))
     server = _RecordingServer()
 
     names = register_tools(server, toolset)

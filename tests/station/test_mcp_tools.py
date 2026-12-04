@@ -16,17 +16,14 @@ from smartaccess.runtime.evolution import CHECK_NAMES
 from smartaccess.shared.config.settings import AppSettings
 from smartaccess.shared.contracts import (
     AnchorsContract,
-    ExecutionGrant,
     WorkflowContract,
     load_yaml_contract,
 )
-from smartaccess.station.grant import issue_grant
 from smartaccess.station.mcp_tools import StationToolError, StationToolset
 from smartaccess.station.run_lock import InstrumentRunLock
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = REPO_ROOT / "docs/contracts/examples"
-SECRET = "unit-test-grant-secret"
 NOW = datetime(2026, 11, 30, 9, 30, tzinfo=timezone(timedelta(hours=8)))
 CALC = "通用-演示环境-Windows计算器-01"
 SERIAL = "serial_debug_assistant_udp"
@@ -48,7 +45,7 @@ class Clock:
 class Station:
     """把门面、工具面、stub 自动化装在一起，并脚本化 OCR。"""
 
-    def __init__(self, tmp_path: Path, *, instruments: tuple[str, ...], secret: str | None = SECRET):
+    def __init__(self, tmp_path: Path, *, instruments: tuple[str, ...]):
         self.facade = build_runtime_facade(
             AppSettings(workspace_dir=tmp_path, ocr_mode="stub")
         )
@@ -68,10 +65,7 @@ class Station:
             roi=anchor.id, text=OCR_SCRIPT.get(anchor.id, ""), confidence=0.95
         )
         self.clock = Clock(NOW)
-        self.tools = StationToolset(
-            facade=self.facade, grant_secret=secret, clock=self.clock
-        )
-        self._counter = 0
+        self.tools = StationToolset(facade=self.facade, clock=self.clock)
 
     def show_window(self, title: str) -> None:
         self.automation._window_title = title
@@ -84,26 +78,6 @@ class Station:
 
     def raw_workflow(self, name: str) -> dict:
         return yaml.safe_load((EXAMPLES / name / "workflow.yaml").read_text("utf-8"))
-
-    def grant(
-        self, workflow: WorkflowContract, instrument_id: str, *, sign: bool = True, **overrides
-    ) -> dict:
-        payload = {
-            "grant_id": f"grant_{self._counter}",
-            "subject": "user:zhangsan",
-            "instrument_id": instrument_id,
-            "workflow_revision": workflow.content_revision,
-            "parameters": {"value": {"min": 1024, "max": 65535}},
-            "scope": ["execute"],
-            "issued_at": (self.clock.now - timedelta(minutes=10)).isoformat(),
-            "expires_at": (self.clock.now + timedelta(hours=2)).isoformat(),
-            "approver": "user:lisi",
-        }
-        self._counter += 1
-        payload.update(overrides)
-        grant = ExecutionGrant.model_validate(payload)
-        signed = issue_grant(grant, secret=SECRET) if sign else grant
-        return signed.model_dump(mode="json")
 
     def wait_until_finished(self, session_id: str, timeout: float = 20.0) -> RunSessionStatus:
         import time
@@ -215,32 +189,9 @@ def test_validate_workflow_ok_and_issues(calc: Station) -> None:
     assert excinfo.value.code == "INVALID_ARGUMENT"
 
 
-def test_prepare_run_without_valid_grant_is_denied_with_zero_ui_actions(serial: Station) -> None:
-    workflow = serial.workflow("serial_debug_assistant_udp")
-    unsigned = serial.grant(workflow, SERIAL, sign=False)
-    with pytest.raises(StationToolError) as excinfo:
-        serial.tools.prepare_run(unsigned, serial.raw_workflow("serial_debug_assistant_udp"))
-    assert excinfo.value.code == "PERMISSION_DENIED"
-    assert excinfo.value.details["step"] == "signature"
-    assert serial.automation.actions == []
-
-
-def test_prepare_run_requires_configured_secret(serial: Station, tmp_path: Path) -> None:
-    workflow = serial.workflow("serial_debug_assistant_udp")
-    grant = serial.grant(workflow, SERIAL)
-    no_secret = StationToolset(
-        facade=serial.facade, workspace_dir=tmp_path, grant_secret=None, clock=serial.clock
-    )
-    with pytest.raises(StationToolError) as excinfo:
-        no_secret.prepare_run(grant, serial.raw_workflow("serial_debug_assistant_udp"))
-    assert excinfo.value.code == "PERMISSION_DENIED"
-    assert "SMARTACCESS_GRANT_SECRET" in excinfo.value.message
-
-
 def test_prepare_run_happy_path_and_precheck(serial: Station) -> None:
-    workflow = serial.workflow("serial_debug_assistant_udp")
     prepared = serial.tools.prepare_run(
-        serial.grant(workflow, SERIAL), serial.raw_workflow("serial_debug_assistant_udp")
+        serial.raw_workflow("serial_debug_assistant_udp")
     )
     assert prepared["run_id"].startswith("run_")
     assert prepared["precheck"]["window"]["present"] is True
@@ -250,35 +201,20 @@ def test_prepare_run_happy_path_and_precheck(serial: Station) -> None:
 
 
 def test_prepare_run_rejects_window_missing(serial: Station) -> None:
-    workflow = serial.workflow("serial_debug_assistant_udp")
     serial.show_window("Nothing Open")
     with pytest.raises(StationToolError) as excinfo:
         serial.tools.prepare_run(
-            serial.grant(workflow, SERIAL), serial.raw_workflow("serial_debug_assistant_udp")
+            serial.raw_workflow("serial_debug_assistant_udp")
         )
     assert excinfo.value.code == "PRECONDITION_FAILED"
     assert excinfo.value.details["precheck"]["window"]["present"] is False
 
 
-def test_prepare_run_parameter_outside_grant_range(serial: Station) -> None:
-    raw = serial.raw_workflow("serial_debug_assistant_udp")
-    raw["steps"][1]["value"] = "{input}"
-    workflow = WorkflowContract.model_validate(raw)
-    # 在 capability 范围内、但超出授权范围 → 这是授权问题，不是参数问题
-    grant = serial.grant(workflow, SERIAL, parameters={"value": {"min": 1024, "max": 2000}})
-    with pytest.raises(StationToolError) as excinfo:
-        serial.tools.prepare_run(grant, raw, parameters={"set_local_port": 8889})
-    assert excinfo.value.code == "PERMISSION_DENIED"
-    assert excinfo.value.details["step"] == "parameters"
-
-
 def test_prepare_run_parameter_outside_capability_range(serial: Station) -> None:
     raw = serial.raw_workflow("serial_debug_assistant_udp")
     raw["steps"][1]["value"] = "{input}"
-    workflow = WorkflowContract.model_validate(raw)
-    grant = serial.grant(workflow, SERIAL, parameters={"value": {"min": 0, "max": 70000}})
     with pytest.raises(StationToolError) as excinfo:
-        serial.tools.prepare_run(grant, raw, parameters={"set_local_port": 80})
+        serial.tools.prepare_run(raw, parameters={"set_local_port": 80})
     assert excinfo.value.code == "INVALID_ARGUMENT"
     assert any("out of range" in issue for issue in excinfo.value.details["issues"])
 
@@ -286,18 +222,15 @@ def test_prepare_run_parameter_outside_capability_range(serial: Station) -> None
 def test_prepare_run_missing_runtime_input(serial: Station) -> None:
     raw = serial.raw_workflow("serial_debug_assistant_udp")
     raw["steps"][1]["value"] = "{input}"
-    workflow = WorkflowContract.model_validate(raw)
     with pytest.raises(StationToolError) as excinfo:
-        serial.tools.prepare_run(serial.grant(workflow, SERIAL), raw)
+        serial.tools.prepare_run(raw)
     assert excinfo.value.code == "INVALID_ARGUMENT"
     assert any("runtime input is missing" in issue for issue in excinfo.value.details["issues"])
 
 
 def test_prepare_run_rejects_unsupported_mode(serial: Station) -> None:
-    workflow = serial.workflow("serial_debug_assistant_udp")
     with pytest.raises(StationToolError) as excinfo:
         serial.tools.prepare_run(
-            serial.grant(workflow, SERIAL),
             serial.raw_workflow("serial_debug_assistant_udp"),
             mode="shadow_replay",
         )
@@ -305,14 +238,13 @@ def test_prepare_run_rejects_unsupported_mode(serial: Station) -> None:
 
 
 def test_prepare_run_conflicts_when_instrument_busy(serial: Station) -> None:
-    workflow = serial.workflow("serial_debug_assistant_udp")
     running = serial.facade._run_sessions.create_session(
         "wf_other", device_id=SERIAL, trigger_source="local"
     )
     running.status = RunSessionStatus.RUNNING
     with pytest.raises(StationToolError) as excinfo:
         serial.tools.prepare_run(
-            serial.grant(workflow, SERIAL), serial.raw_workflow("serial_debug_assistant_udp")
+            serial.raw_workflow("serial_debug_assistant_udp")
         )
     assert excinfo.value.code == "CONFLICT"
     assert excinfo.value.details["session_id"] == running.session_id
@@ -324,25 +256,22 @@ def test_execute_requires_prepared_run(serial: Station) -> None:
     assert excinfo.value.code == "NOT_FOUND"
 
 
-def test_execute_rejects_expired_grant(serial: Station) -> None:
-    workflow = serial.workflow("serial_debug_assistant_udp")
+def test_execute_rejects_expired_prepared_run(serial: Station) -> None:
     prepared = serial.tools.prepare_run(
-        serial.grant(workflow, SERIAL), serial.raw_workflow("serial_debug_assistant_udp")
+        serial.raw_workflow("serial_debug_assistant_udp")
     )
-    serial.clock.now += timedelta(hours=3)
+    serial.clock.now += timedelta(hours=2)
     with pytest.raises(StationToolError) as excinfo:
         serial.tools.execute_approved_workflow(prepared["run_id"])
-    assert excinfo.value.code == "PERMISSION_DENIED"
-    assert excinfo.value.details["step"] == "validity"
+    assert excinfo.value.code == "NOT_FOUND"
     assert serial.automation.actions == []
     with pytest.raises(StationToolError):
         serial.tools.execute_approved_workflow(prepared["run_id"])  # 已被丢弃
 
 
 def test_execute_rejects_when_anchors_changed_since_prepare(serial: Station) -> None:
-    workflow = serial.workflow("serial_debug_assistant_udp")
     prepared = serial.tools.prepare_run(
-        serial.grant(workflow, SERIAL), serial.raw_workflow("serial_debug_assistant_udp")
+        serial.raw_workflow("serial_debug_assistant_udp")
     )
     anchors = serial.facade.get_instrument(SERIAL)
     anchors.anchors[0].notes = "edited after prepare"
@@ -353,10 +282,8 @@ def test_execute_rejects_when_anchors_changed_since_prepare(serial: Station) -> 
     assert serial.automation.actions == []
 
 
-def test_execute_happy_path_records_grant_and_locks_instrument(serial: Station) -> None:
-    workflow = serial.workflow("serial_debug_assistant_udp")
-    grant = serial.grant(workflow, SERIAL)
-    prepared = serial.tools.prepare_run(grant, serial.raw_workflow("serial_debug_assistant_udp"))
+def test_execute_happy_path_records_context_and_locks_instrument(serial: Station) -> None:
+    prepared = serial.tools.prepare_run(serial.raw_workflow("serial_debug_assistant_udp"))
     result = serial.tools.execute_approved_workflow(prepared["run_id"])
     session_id = result["session_id"]
     assert result["mode"] == "live"
@@ -371,18 +298,17 @@ def test_execute_happy_path_records_grant_and_locks_instrument(serial: Station) 
     assert serial.wait_until_finished(session_id) == RunSessionStatus.COMPLETED
     session = serial.facade.get_session(session_id)
     assert session.trigger_source == "mcp"
-    assert session.context.grant_id == grant["grant_id"]
+    assert not hasattr(session.context, "grant_id")
     trace = serial.tools.get_run_trace(session_id)
-    assert all(r["grant_id"] == grant["grant_id"] for r in trace["records"])
+    assert all("grant_id" not in r for r in trace["records"])
     assert all(r["mode"] == "live" for r in trace["records"])
     # 终态后锁被惰性回收
     assert serial.tools.get_instrument_state(SERIAL)["busy_reason"] is None
 
 
 def test_execute_dry_run_never_touches_instrument(calc: Station) -> None:
-    workflow = calc.workflow("windows_calculator")
     prepared = calc.tools.prepare_run(
-        calc.grant(workflow, CALC, parameters={}), calc.raw_workflow("windows_calculator"),
+        calc.raw_workflow("windows_calculator"),
         mode="shadow_dry_run",
     )
     result = calc.tools.execute_approved_workflow(prepared["run_id"])
@@ -393,16 +319,14 @@ def test_execute_dry_run_never_touches_instrument(calc: Station) -> None:
 
 
 def test_cancel_run_before_and_after_execution(serial: Station) -> None:
-    workflow = serial.workflow("serial_debug_assistant_udp")
-    grant = serial.grant(workflow, SERIAL)
-    first = serial.tools.prepare_run(grant, serial.raw_workflow("serial_debug_assistant_udp"))
+    first = serial.tools.prepare_run(serial.raw_workflow("serial_debug_assistant_udp"))
     discarded = serial.tools.cancel_run(first["run_id"])
     assert discarded["cancel_requested"] is True
     with pytest.raises(StationToolError) as excinfo:
         serial.tools.execute_approved_workflow(first["run_id"])
     assert excinfo.value.code == "NOT_FOUND"
 
-    second = serial.tools.prepare_run(grant, serial.raw_workflow("serial_debug_assistant_udp"))
+    second = serial.tools.prepare_run(serial.raw_workflow("serial_debug_assistant_udp"))
     executed = serial.tools.execute_approved_workflow(second["run_id"])
     cancelled = serial.tools.cancel_run(second["run_id"])
     assert cancelled["cancel_requested"] is True
@@ -415,9 +339,8 @@ def test_cancel_run_before_and_after_execution(serial: Station) -> None:
 
 # ---------------------------------------------------------------------- data
 def test_list_data_assets_pages_through_run_artifacts(calc: Station) -> None:
-    workflow = calc.workflow("windows_calculator")
     prepared = calc.tools.prepare_run(
-        calc.grant(workflow, CALC, parameters={}), calc.raw_workflow("windows_calculator")
+        calc.raw_workflow("windows_calculator")
     )
     session_id = calc.tools.execute_approved_workflow(prepared["run_id"])["session_id"]
     calc.wait_until_finished(session_id)
@@ -457,9 +380,8 @@ def test_get_run_trace_cursor_and_not_found(calc: Station) -> None:
     with pytest.raises(StationToolError) as excinfo:
         calc.tools.get_run_trace("run_nope")
     assert excinfo.value.code == "NOT_FOUND"
-    workflow = calc.workflow("windows_calculator")
     prepared = calc.tools.prepare_run(
-        calc.grant(workflow, CALC, parameters={}), calc.raw_workflow("windows_calculator")
+        calc.raw_workflow("windows_calculator")
     )
     session_id = calc.tools.execute_approved_workflow(prepared["run_id"])["session_id"]
     calc.wait_until_finished(session_id)
@@ -479,9 +401,8 @@ def test_get_evidence_bundle(calc: Station) -> None:
     with pytest.raises(StationToolError) as excinfo:
         calc.tools.get_evidence_bundle("run_nope")
     assert excinfo.value.code == "NOT_FOUND"
-    workflow = calc.workflow("windows_calculator")
     prepared = calc.tools.prepare_run(
-        calc.grant(workflow, CALC, parameters={}), calc.raw_workflow("windows_calculator")
+        calc.raw_workflow("windows_calculator")
     )
     session_id = calc.tools.execute_approved_workflow(prepared["run_id"])["session_id"]
     calc.wait_until_finished(session_id)

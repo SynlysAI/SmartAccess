@@ -47,7 +47,7 @@ _TERMINAL = {
     RuntimeEventName.RUN_FAILED,
     RuntimeEventName.RUN_CANCELLED,
 }
-_UNAUTHORIZED_ERRORS = ("permission", "unauthorized", "grant")
+_UNAUTHORIZED_ERRORS = ("permission", "unauthorized")
 
 
 class RolloutError(Exception):

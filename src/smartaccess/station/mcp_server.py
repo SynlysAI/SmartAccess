@@ -52,7 +52,7 @@ SERVER_INSTRUCTIONS = (
     "SmartAccess station capabilities. Every tool returns an envelope "
     "{ok, data|error, trace_id}. There are no coordinate-level tools: the smallest "
     "executable unit is a workflow validated against the instrument capability and "
-    "authorized by an execution_grant (prepare_run -> execute_approved_workflow)."
+    "authorized by the MCP bearer token (prepare_run -> execute_approved_workflow)."
 )
 
 
@@ -322,20 +322,19 @@ def register_tools(
         )
 
     def prepare_run(
-        grant: dict[str, Any],
         workflow: dict[str, Any],
         parameters: dict[str, Any] | None = None,
         mode: str = "live",
     ) -> ToolResponse:
-        """Verify the execution_grant, validate the workflow, bind parameters and precheck the instrument. Returns a run_id; does not touch the instrument. parameters: {step_id: value | {param: value}}. mode: live | shadow_dry_run."""
+        """Validate the workflow, bind parameters and precheck the instrument. Returns a run_id; does not touch the instrument. parameters: {step_id: value | {param: value}}. mode: live | shadow_dry_run."""
 
         return _env(
             "prepare_run",
-            lambda: toolset.prepare_run(grant, workflow, parameters, mode),
+            lambda: toolset.prepare_run(workflow, parameters, mode),
         )
 
     def execute_approved_workflow(run_id: str) -> ToolResponse:
-        """Execute a prepared run on the real instrument (destructive). Re-checks grant validity, revisions and the instrument lock; returns a session_id."""
+        """Execute a prepared run on the real instrument (destructive). Re-checks revisions and the instrument lock; returns a session_id."""
 
         return _env(
             "execute_approved_workflow",
@@ -551,7 +550,7 @@ def start_mcp_server(
 
     if call_log is None:
         call_log = McpCallLog(facade.workspace_dir())
-    toolset = toolset or StationToolset(facade=facade, grant_secret=settings.grant_secret)
+    toolset = toolset or StationToolset(facade=facade)
     token, token_path = (
         (settings.mcp_token, None)
         if settings.mcp_token

@@ -95,7 +95,6 @@ def test_tool_surface_in_fixture_has_no_coordinate_tools(recorded: dict) -> None
     assert by_name["execute_approved_workflow"]["annotations"]["destructiveHint"] is True
     assert by_name["list_instruments"]["annotations"]["readOnlyHint"] is True
     assert set(by_name["prepare_run"]["inputSchema"]["properties"]) == {
-        "grant",
         "workflow",
         "parameters",
         "mode",
@@ -129,10 +128,10 @@ def test_happy_path_pages_reconnects_and_bundles(recorded: dict) -> None:
     assert bundle["manifest"]["session_id"] == session_id
     assert bundle["manifest"]["mode"] == "live"
     assert bundle["manifest"]["revisions"]["workflow"].startswith("sha256:")
-    # 每条轨迹都带授权与模式审计字段
+    # 每条轨迹都带模式审计字段；grant_id 已移除
     for record in last["records"]:
         assert record["mode"] == "live"
-        assert record["grant_id"].startswith("grant_rehearsal_")
+        assert "grant_id" not in record
 
 
 def test_cancel_semantics_and_draft_gate_are_recorded(recorded: dict) -> None:
@@ -170,13 +169,10 @@ def test_cancel_semantics_and_draft_gate_are_recorded(recorded: dict) -> None:
     assert mcp_error["isError"] is True and mcp_error["structuredContent"] is None
 
 
-def test_fixture_never_contains_token_or_secret(tmp_path: Path) -> None:
+def test_fixture_never_contains_token(tmp_path: Path) -> None:
     token = secrets.token_urlsafe(24)
-    secret = secrets.token_urlsafe(24)
     with tempfile.TemporaryDirectory(prefix="sa-rehearsal-leak-") as tmp:
-        handle, _facade, workflow = build_embedded_station(
-            Path(tmp), token=token, grant_secret=secret
-        )
+        handle, _facade, workflow = build_embedded_station(Path(tmp), token=token)
         try:
             report = asyncio.run(
                 rehearse(
@@ -184,7 +180,6 @@ def test_fixture_never_contains_token_or_secret(tmp_path: Path) -> None:
                     token,
                     workflow=workflow,
                     instrument_id=DEFAULT_INSTRUMENT,
-                    grant_secret=secret,
                 )
             )
         finally:
@@ -193,11 +188,8 @@ def test_fixture_never_contains_token_or_secret(tmp_path: Path) -> None:
     report.write(output)
     text = output.read_text(encoding="utf-8")
     assert token not in text
-    assert secret not in text
     assert "Bearer " not in text
-    # grant 签名是录制的（SD 要看到形状），但密钥本身不可能从中还原
-    grant = report.step("prepare_run").arguments["grant"]
-    assert grant["signature"].startswith("HS256:")
+    assert "grant" not in report.step("prepare_run").arguments
 
 
 def test_cli_records_fixture_and_rejects_external_mode_without_credentials(

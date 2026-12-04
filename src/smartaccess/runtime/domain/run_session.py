@@ -16,7 +16,6 @@ class RunContext:
     mode: RunMode = "live"
     experiment_id: str | None = None
     case_id: str | None = None
-    grant_id: str | None = None
     revisions: TraceRevisions | None = None
 
     @property

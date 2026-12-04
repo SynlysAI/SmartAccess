@@ -7,7 +7,7 @@ SmartAccess 是唯一的 MCP Server；这个模块是工具面的全部业务逻
 
 1. **工具面没有坐标级操作。** 能执行的最小单位是「已校验的工作流」；
    ``resolve_anchor`` 只返回候选框与观测结果，不具备点击能力。
-2. **所有真实执行必须过三道关：** grant 验签 → revision 复核 → 运行锁。
+2. **所有真实执行必须过三道关：** 工作流/能力校验 → revision 复核 → 运行锁。
    任一失败都不产生部分执行。
 3. **失败走结构化错误码。** 工具抛 ``StationToolError``，传输层转成
    ``{ok: false, error: {code, message, details}}``，不抛给 MCP 的 isError。
@@ -21,7 +21,7 @@ import re
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -50,7 +50,6 @@ from smartaccess.shared.contracts.capability import (
     InstrumentCapability,
 )
 from smartaccess.shared.contracts.evolution.proposal import ImprovementProposal
-from smartaccess.shared.contracts.grant import ExecutionGrant
 from smartaccess.shared.contracts.run_trace import RunMode
 from smartaccess.shared.contracts.validation import validate_workflow_against_anchors
 from smartaccess.shared.contracts.workflow import WorkflowContract
@@ -61,12 +60,12 @@ from smartaccess.station.capability import (
     validate_workflow_against_capability,
 )
 from smartaccess.station.evidence import export_session_bundle
-from smartaccess.station.grant import verify_grant
 from smartaccess.station.run_lock import InstrumentRunLock
 from smartaccess.station.window_match import match_window
 
 SCHEMA_VERSION = 1
 SUPPORTED_MODES: tuple[str, ...] = ("live", "shadow_dry_run")
+PREPARED_RUN_TTL = timedelta(hours=1)
 DEFAULT_TRACE_PAGE = 200
 DEFAULT_ASSET_PAGE = 50
 _ASSET_ID = re.compile(r"^asset_[A-Za-z0-9_-]{8,64}$")
@@ -106,7 +105,6 @@ class PreparedRun:
     workflow: WorkflowContract
     runtime_inputs: dict[str, str]
     mode: RunMode
-    grant: ExecutionGrant
     typed_parameters: dict[str, dict[str, Any]]
     anchors_revision: str
     workflow_revision: str
@@ -126,7 +124,6 @@ class StationToolset:
         *,
         facade: RuntimeFacade,
         workspace_dir: str | Path | None = None,
-        grant_secret: str | None = None,
         clock: Callable[[], datetime] | None = None,
     ) -> None:
         """初始化工具面。
@@ -134,13 +131,11 @@ class StationToolset:
         Args:
             facade: 运行时门面（与桌面 UI 共用同一实例）。
             workspace_dir: 工作区目录；缺省取门面的工作区。
-            grant_secret: grant 验签密钥；为空时所有执行都被拒绝。
             clock: 可注入的当前时间（测试用）。
         """
 
         self._facade = facade
         self._workspace = Path(workspace_dir) if workspace_dir else facade.workspace_dir()
-        self._secret = grant_secret
         self._now = clock or (lambda: datetime.now(timezone.utc))
         shared = getattr(facade, "capabilities", None)
         self._capabilities = shared if shared is not None else CapabilityStore(self._workspace)
@@ -461,12 +456,11 @@ class StationToolset:
 
     def prepare_run(
         self,
-        grant: Mapping[str, Any],
         workflow: Mapping[str, Any],
         parameters: Mapping[str, Any] | None = None,
         mode: str = "live",
     ) -> dict[str, Any]:
-        """校验授权与工作流，生成待执行的 run；不触碰仪器。"""
+        """校验工作流与能力，生成待执行的 run；不触碰仪器。"""
 
         if mode not in SUPPORTED_MODES:
             raise StationToolError(
@@ -474,17 +468,9 @@ class StationToolset:
                 f"mode '{mode}' is not supported; use one of {list(SUPPORTED_MODES)}",
                 {"supported_modes": list(SUPPORTED_MODES)},
             )
-        try:
-            grant_model = ExecutionGrant.model_validate(dict(grant or {}))
-        except ValidationError as exc:
-            raise StationToolError(
-                "INVALID_ARGUMENT",
-                "grant failed contract validation",
-                {"errors": exc.errors(include_url=False)},
-            ) from exc
-        instrument_id = grant_model.instrument_id
-        profile = self._instrument(instrument_id)
         contract = self._parse_workflow(workflow)
+        instrument_id = str(contract.metadata.anchor_profile)
+        profile = self._instrument(instrument_id)
 
         issues = list(validate_workflow_against_anchors(contract, profile))
         capability = self._capability(instrument_id)
@@ -516,25 +502,6 @@ class StationToolset:
                 "INVALID_ARGUMENT", "workflow is not executable", {"issues": issues}
             )
 
-        if self._secret is None:
-            raise StationToolError(
-                "PERMISSION_DENIED",
-                "grant verification is unavailable: SMARTACCESS_GRANT_SECRET is not configured",
-                {"step": "signature"},
-            )
-        decision = verify_grant(
-            grant_model,
-            secret=self._secret,
-            now=self._now(),
-            instrument_id=instrument_id,
-            workflow_revision=contract.content_revision,
-            parameters=typed,
-        )
-        if not decision.ok:
-            raise StationToolError(
-                "PERMISSION_DENIED", decision.message, {"step": decision.step, **decision.details}
-            )
-
         busy = self._busy_reason(instrument_id)
         if busy is not None:
             raise StationToolError(
@@ -550,19 +517,19 @@ class StationToolset:
             )
 
         run_id = f"run_{uuid.uuid4().hex[:12]}"
-        expires_at = grant_model.expires_at
+        prepared_at = self._now()
+        expires_at = prepared_at + PREPARED_RUN_TTL
         prepared = PreparedRun(
             run_id=run_id,
             instrument_id=instrument_id,
             workflow=contract,
             runtime_inputs=runtime_inputs,
             mode=mode,  # type: ignore[arg-type]
-            grant=grant_model,
             typed_parameters=typed,
             anchors_revision=profile.content_revision,
             workflow_revision=contract.content_revision,
             capability_revision=self._revision_of(capability),
-            prepared_at=self._now(),
+            prepared_at=prepared_at,
             expires_at=expires_at,
             experiment_id=contract.metadata.experiment_id,
             precheck=precheck,
@@ -575,16 +542,13 @@ class StationToolset:
             "instrument_id": instrument_id,
             "workflow_id": contract.metadata.workflow_id,
             "mode": mode,
-            "grant_id": grant_model.grant_id,
-            "subject": grant_model.subject,
-            "approver": grant_model.approver,
             "experiment_id": prepared.experiment_id,
             "workflow_revision": prepared.workflow_revision,
             "anchors_revision": prepared.anchors_revision,
             "capability_revision": prepared.capability_revision,
             "parameters": typed,
             "precheck": precheck,
-            "prepared_at": prepared.prepared_at.isoformat(),
+            "prepared_at": prepared_at.isoformat(),
             "expires_at": expires_at.isoformat(),
         }
 
@@ -606,9 +570,9 @@ class StationToolset:
         if now > prepared.expires_at:
             del self._prepared[run_id]
             raise StationToolError(
-                "PERMISSION_DENIED",
-                "grant expired before execution",
-                {"step": "validity", "expires_at": prepared.expires_at.isoformat()},
+                "NOT_FOUND",
+                "prepared run expired before execution",
+                {"run_id": run_id, "expires_at": prepared.expires_at.isoformat()},
             )
         profile = self._instrument(prepared.instrument_id)
         if profile.content_revision != prepared.anchors_revision:
@@ -633,22 +597,6 @@ class StationToolset:
                 f"instrument capability became '{capability.lifecycle}' since prepare_run",
                 {"capability_lifecycle": capability.lifecycle},
             )
-        if self._secret is None:
-            raise StationToolError(
-                "PERMISSION_DENIED", "grant verification is unavailable", {"step": "signature"}
-            )
-        decision = verify_grant(
-            prepared.grant,
-            secret=self._secret,
-            now=now,
-            instrument_id=prepared.instrument_id,
-            workflow_revision=prepared.workflow_revision,
-            parameters=prepared.typed_parameters,
-        )
-        if not decision.ok:
-            raise StationToolError(
-                "PERMISSION_DENIED", decision.message, {"step": decision.step, **decision.details}
-            )
         busy = self._busy_reason(prepared.instrument_id)
         if busy is not None:
             raise StationToolError(
@@ -671,7 +619,6 @@ class StationToolset:
             context=RunContext(
                 mode=prepared.mode,
                 experiment_id=prepared.experiment_id,
-                grant_id=prepared.grant.grant_id,
             ),
         )
         prepared.session_id = session.session_id
@@ -683,7 +630,6 @@ class StationToolset:
             "instrument_id": prepared.instrument_id,
             "workflow_id": prepared.workflow.metadata.workflow_id,
             "mode": prepared.mode,
-            "grant_id": prepared.grant.grant_id,
             "status": str(session.status.value),
         }
 

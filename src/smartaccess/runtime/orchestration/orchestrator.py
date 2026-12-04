@@ -1211,7 +1211,6 @@ class Orchestrator:
             experiment_id=session.context.experiment_id,
             revisions=session.context.revisions,
             mode=session.context.mode,
-            grant_id=session.context.grant_id,
         )
         if status != "success":
             classification = classify_failure(

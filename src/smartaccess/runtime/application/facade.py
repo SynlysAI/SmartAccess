@@ -945,7 +945,7 @@ class RuntimeFacade:
             background: 是否在后台线程运行。
             runtime_inputs: 运行前填写的输入步骤值。
             trigger_source: 发起来源，local 为本地界面，remote 为云端远程任务。
-            context: 站端运行上下文（模式 / 实验 ID / grant / revisions）；缺省为 live。
+            context: 站端运行上下文（模式 / 实验 ID / revisions）；缺省为 live。
 
         Returns:
             创建的运行会话。
@@ -1423,7 +1423,7 @@ class RuntimeFacade:
         return items
 
     def run_context_summary(self, session_id: str) -> dict[str, Any] | None:
-        """返回一次运行的上下文摘要（模式、触发来源、grant、实验与 revisions）。
+        """返回一次运行的上下文摘要（模式、触发来源、实验与 revisions）。
 
         Args:
             session_id: 运行会话 ID。
@@ -1450,10 +1450,6 @@ class RuntimeFacade:
                 context.experiment_id if context is not None else None
             )
             or (record.experiment_id if record else None),
-            "grant_id": (
-                context.grant_id if context is not None else None
-            )
-            or (record.grant_id if record else None),
             "revisions": revisions.model_dump(exclude_none=True) if revisions is not None else {},
             "provider_modes": sorted(
                 {item.provider_mode for item in records if item.provider_mode}

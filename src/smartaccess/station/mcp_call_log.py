@@ -5,7 +5,7 @@ ScienceDiscovery 每调用一次 SA 工具都经过 ``mcp_server._envelope()``�
 
 约束：
 
-- 不记录请求体、响应体、token、grant 等任何业务内容，一行记录里只有元数据；
+- 不记录请求体、响应体、token 等任何业务内容，一行记录里只有元数据；
 - 内存环形缓冲（默认 200 条）供 UI 读取最近 N 条，启动时从文件尾部回填；
 - 同步追加到 ``<workspace>/station/mcp_calls.jsonl``，超过大小阈值轮转为 ``.jsonl.1``；
 - 读取时跳过损坏行；写入加锁，MCP 线程与 UI 线程可并发。

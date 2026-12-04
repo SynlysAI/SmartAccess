@@ -248,7 +248,7 @@ def test_mcp_get_evaluation_result_round_trip(tmp_path: Path) -> None:
     bench = Bench(tmp_path)
     bench.service.engine.register(_ScriptedEvaluator({f"case_{i}": (False, True) for i in range(6)}))
     intake = bench.service.submit(bench.proposal())
-    toolset = StationToolset(facade=bench.facade, grant_secret="s")
+    toolset = StationToolset(facade=bench.facade)
 
     pending = toolset.get_evaluation_result(intake.proposal_id)
     assert pending["evaluation_status"] in {"pending", "running", "done"}
@@ -267,7 +267,7 @@ def test_mcp_get_evaluation_result_round_trip(tmp_path: Path) -> None:
 
 def test_tool_surface_registers_fifteen_tools(tmp_path: Path) -> None:
     bench = Bench(tmp_path)
-    toolset = StationToolset(facade=bench.facade, grant_secret="s")
+    toolset = StationToolset(facade=bench.facade)
 
     class _Server:
         def __init__(self) -> None:

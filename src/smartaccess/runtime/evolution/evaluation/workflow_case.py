@@ -28,7 +28,7 @@ from ..cases import case_directory, load_case, load_cases
 from ..proposals import ArtifactSnapshot
 from .engine import CaseMeasure, CaseSpec
 
-_UNAUTHORIZED_ERRORS = ("permission", "unauthorized", "grant")
+_UNAUTHORIZED_ERRORS = ("permission", "unauthorized")
 
 
 class WorkflowCaseEvaluator:

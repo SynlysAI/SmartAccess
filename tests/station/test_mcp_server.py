@@ -61,7 +61,6 @@ def server(tmp_path: Path):
             ocr_mode="stub",
             mcp_enabled=True,
             mcp_port=0,
-            grant_secret="secret",
         ),
         facade,
     )
@@ -131,7 +130,7 @@ def test_tool_surface_has_no_coordinate_level_tools(server) -> None:
                 assert "[workflow]" in tools["prepare_run"].description
                 # 参数 schema 由显式签名生成
                 properties = tools["prepare_run"].inputSchema["properties"]
-                assert set(properties) == {"grant", "workflow", "parameters", "mode"}
+                assert set(properties) == {"workflow", "parameters", "mode"}
 
     asyncio.run(run())
 

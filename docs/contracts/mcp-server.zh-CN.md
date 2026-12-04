@@ -1,6 +1,6 @@
 # Unified MCP Server（ScienceDiscovery → SmartAccess）
 
-> 版本：schema_version 1 · 对应 SmartAccess v1.6.1 · 2026-12-04
+> 版本：schema_version 1 · 对应 SmartAccess v2.0.0 · 2026-12-04
 > v2.1 文档变更：移除 `execution_grant`，MCP token 即执行授权。
 > 上游：[三仓库总体方案](../architecture/ai-native-station-overview.zh-CN.md) · [开发 PRD §4](../DEV-PRD-station-intelligence.zh-CN.md)
 > 字段级契约：[interfaces.md](interfaces.md) §14–§21

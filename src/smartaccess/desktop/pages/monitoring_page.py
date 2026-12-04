@@ -480,7 +480,7 @@ class MonitoringPage(QWidget):
         return html
 
     def _context_html(self, session_id: str) -> str:
-        """运行上下文：模式 / 触发来源 / 实验 / grant / revisions / provider_mode。"""
+        """运行上下文：模式 / 触发来源 / 实验 / revisions / provider_mode。"""
 
         context = self._vm.run_context(session_id)
         if not context:
@@ -494,7 +494,6 @@ class MonitoringPage(QWidget):
             ("模式: ", _MODE_LABEL.get(context.get("mode"), context.get("mode") or "-")),
             ("触发来源: ", context.get("trigger_source") or "-"),
             ("实验 ID: ", context.get("experiment_id") or "-"),
-            ("Grant: ", context.get("grant_id") or "-"),
             ("revisions: ", "；".join(revision_bits) or "-"),
             ("执行方式: ", "、".join(context.get("provider_modes") or []) or "-"),
         ]

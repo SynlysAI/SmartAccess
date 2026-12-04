@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from .base import ContractModel, FlexibleContractModel, NonEmptyStr
 
@@ -58,6 +58,15 @@ class TraceRevisions(FlexibleContractModel):
 class RunTraceRecord(ContractModel):
     """run_trace.jsonl 中的一条步骤级事实记录。"""
 
+    @model_validator(mode="before")
+    @classmethod
+    def _drop_legacy_grant_id(cls, data: Any) -> Any:
+        """v2.0.0 起移除 grant_id；读取旧 trace 时丢弃该字段以保持兼容。"""
+
+        if isinstance(data, dict):
+            data.pop("grant_id", None)
+        return data
+
     timestamp: datetime
     session_id: NonEmptyStr
     workflow_id: NonEmptyStr
@@ -92,7 +101,6 @@ class RunTraceRecord(ContractModel):
     failure_evidence: dict[str, Any] | None = None
     evidence_bundle: str | None = None
     mode: RunMode | None = None
-    grant_id: str | None = None
 
     @property
     def effective_mode(self) -> RunMode:

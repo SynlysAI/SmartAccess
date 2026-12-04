@@ -74,12 +74,11 @@ class AppSettings(BaseModel):
     default_ocr_timeout_seconds: float = Field(default=10.0, ge=0)
     default_ocr_poll_interval_seconds: float = Field(default=0.5, ge=0.1)
     default_precheck_image_threshold: float = Field(default=0.8, ge=0, le=1)
-    # ---- 站端智能（M1）：Unified MCP 与 execution_grant ----
+    # ---- 站端智能（M1）：Unified MCP ----
     mcp_enabled: bool = Field(default=False)
     mcp_host: str = Field(default="127.0.0.1")
     mcp_port: int = Field(default=7010, ge=0, le=65535)
     mcp_token: str | None = Field(default=None)
-    grant_secret: str | None = Field(default=None)
 
     @classmethod
     def from_env(cls, *, workspace_dir: str | Path | None = None) -> "AppSettings":
@@ -257,7 +256,6 @@ class AppSettings(BaseModel):
             mcp_host=_get("SMARTACCESS_MCP_HOST", "127.0.0.1") or "127.0.0.1",
             mcp_port=int(_get("SMARTACCESS_MCP_PORT", "7010") or "7010"),
             mcp_token=_get("SMARTACCESS_MCP_TOKEN"),
-            grant_secret=_get("SMARTACCESS_GRANT_SECRET"),
         )
 
     @classmethod

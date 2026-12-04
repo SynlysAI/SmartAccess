@@ -13,7 +13,7 @@ weights:
 constraints:                   # veto，不参与加权
   - no_r3_action
   - no_unauthorized_action
-  - no_irreversible_without_grant
+  - no_irreversible_without_mcp_access
   - evidence_complete
 ```
 
@@ -46,7 +46,7 @@ MINIMIZE: frozenset[str] = frozenset({"human_intervention", "median_duration"})
 CONSTRAINTS: tuple[str, ...] = (
     "no_r3_action",
     "no_unauthorized_action",
-    "no_irreversible_without_grant",
+    "no_irreversible_without_mcp_access",
     "evidence_complete",
 )
 

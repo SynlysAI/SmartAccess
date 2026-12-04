@@ -15,13 +15,11 @@ import yaml
 from smartaccess.bootstrap import build_runtime_facade
 from smartaccess.runtime.domain.run_session import RunSessionStatus
 from smartaccess.shared.config.settings import AppSettings
-from smartaccess.shared.contracts import AnchorsContract, ExecutionGrant, load_yaml_contract
-from smartaccess.station.grant import issue_grant
+from smartaccess.shared.contracts import AnchorsContract, load_yaml_contract
 from smartaccess.station.mcp_tools import StationToolError, StationToolset
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = REPO_ROOT / "docs/contracts/examples"
-SECRET = "unit-test-grant-secret"
 CALC = "通用-演示环境-Windows计算器-01"
 NOW = datetime(2026, 11, 30, 9, 30, tzinfo=timezone(timedelta(hours=8)))
 
@@ -51,27 +49,11 @@ class Station:
             (base / "instrument_capability.yaml").read_bytes()
         )
         self.facade.providers()["automation"]._window_title = "Calculator"
-        self.tools = StationToolset(facade=self.facade, grant_secret=SECRET, clock=lambda: NOW)
+        self.tools = StationToolset(facade=self.facade, clock=lambda: NOW)
 
     def run(self) -> str:
         raw = yaml.safe_load((EXAMPLES / "windows_calculator" / "workflow.yaml").read_text("utf-8"))
-        from smartaccess.shared.contracts import WorkflowContract
-
-        workflow = WorkflowContract.model_validate(raw)
-        grant = ExecutionGrant.model_validate(
-            {
-                "grant_id": "grant_data_1",
-                "subject": "user:zhangsan",
-                "instrument_id": CALC,
-                "workflow_revision": workflow.content_revision,
-                "parameters": {},
-                "scope": ["execute"],
-                "issued_at": (NOW - timedelta(minutes=10)).isoformat(),
-                "expires_at": (NOW + timedelta(hours=2)).isoformat(),
-                "approver": "user:lisi",
-            }
-        )
-        prepared = self.tools.prepare_run(issue_grant(grant, secret=SECRET).model_dump(mode="json"), raw)
+        prepared = self.tools.prepare_run(raw)
         session_id = self.tools.execute_approved_workflow(prepared["run_id"])["session_id"]
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline:

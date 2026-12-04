@@ -166,7 +166,7 @@ class MonitoringViewModel(ViewModel):
         return session
 
     def run_context(self, session_id: str | None) -> dict | None:
-        """返回运行上下文摘要（模式 / 触发来源 / grant / revisions）。"""
+        """返回运行上下文摘要（模式 / 触发来源 / revisions）。"""
 
         if not session_id:
             return None

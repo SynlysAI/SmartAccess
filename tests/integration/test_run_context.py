@@ -38,10 +38,7 @@ def test_live_run_records_revisions_mode_and_audit_fields(tmp_path: Path) -> Non
     session = facade.start_run(
         workflow=workflow,
         background=False,
-        context=RunContext(
-            experiment_id="exp_20261130_01",
-            grant_id="grant_20261130_0007",
-        ),
+        context=RunContext(experiment_id="exp_20261130_01"),
     )
 
     assert session.status == RunSessionStatus.COMPLETED
@@ -51,7 +48,7 @@ def test_live_run_records_revisions_mode_and_audit_fields(tmp_path: Path) -> Non
     for record in records:
         assert record.mode == "live"
         assert record.experiment_id == "exp_20261130_01"
-        assert record.grant_id == "grant_20261130_0007"
+        assert "grant_id" not in record.model_dump()
         assert record.revisions is not None
         assert record.revisions.anchors == anchors.content_revision
         assert record.revisions.workflow == workflow.content_revision
@@ -94,3 +91,23 @@ def test_read_trace_records_falls_back_to_disk(tmp_path: Path) -> None:
     restored = fresh.read_trace_records(session.session_id)
     assert [r.model_dump() for r in restored] == [r.model_dump() for r in written]
     assert restored[0].revisions is not None
+
+
+def test_legacy_trace_with_grant_id_still_loads() -> None:
+    """v2.0.0 移除 grant_id，但旧 trace 文件仍需可读。"""
+
+    from smartaccess.shared.contracts.run_trace import RunTraceRecord
+
+    record = RunTraceRecord.model_validate(
+        {
+            "timestamp": "2026-12-02T02:56:58Z",
+            "session_id": "run_legacy",
+            "workflow_id": "wf_legacy",
+            "step_id": "open_search",
+            "action": {"type": "click"},
+            "wait_strategy": {"type": "fixed_wait", "wait_seconds": 1.0},
+            "status": "success",
+            "grant_id": "grant_legacy",
+        }
+    )
+    assert "grant_id" not in record.model_dump()

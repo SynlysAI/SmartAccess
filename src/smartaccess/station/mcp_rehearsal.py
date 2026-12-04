@@ -13,7 +13,6 @@ smartaccess-mcp-rehearsal --output docs/contracts/fixtures/mcp_rehearsal.json
 # 2) 对着一台真实的、已开启 MCP 的 SmartAccess 桌面端跑同一套脚本
 smartaccess-mcp-rehearsal --url http://127.0.0.1:7010/mcp \
     --token-file workspace/station/mcp_token --workflow path/to/workflow.yaml
-# grant 密钥从 SMARTACCESS_GRANT_SECRET 读取
 ```
 
 覆盖的路径：
@@ -26,7 +25,7 @@ smartaccess-mcp-rehearsal --url http://127.0.0.1:7010/mcp \
   `prepare_run` 拒绝（PRECONDITION_FAILED，仅内嵌模式）、MCP 层参数校验错误（isError）；
 - HTTP 层：`/healthz` 免鉴权、无 token 访问 `/mcp` 得 401 信封。
 
-fixture 里**不含** token 与 grant 密钥；grant 签名用的是一次性随机密钥。
+fixture 里**不含** token。
 """
 
 from __future__ import annotations
@@ -36,22 +35,20 @@ import asyncio
 import importlib
 import inspect
 import json
-import os
 import secrets
 import sys
 import tempfile
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import httpx
 
 from smartaccess import __version__
-from smartaccess.shared.contracts import ExecutionGrant, WorkflowContract, load_yaml_contract
-from smartaccess.station.grant import issue_grant
+from smartaccess.shared.contracts import WorkflowContract, load_yaml_contract
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_FIXTURE = REPO_ROOT / "docs/contracts/fixtures/mcp_rehearsal.json"
@@ -129,7 +126,6 @@ class RehearsalReport:
                 "meta.recorded_at",
                 "steps[*].elapsed_ms",
                 "steps[*].response.structuredContent.trace_id",
-                "steps[*].request.arguments.grant.signature",
                 "steps[*].request.arguments.run_id",
                 "steps[*].response.structuredContent.data.run_id",
                 "steps[*].response.structuredContent.data.session_id",
@@ -260,9 +256,6 @@ async def rehearse(
     *,
     workflow: WorkflowContract,
     instrument_id: str,
-    grant_secret: str,
-    subject: str = "user:rehearsal",
-    approver: str = "user:rehearsal-approver",
     before_draft_gate: Callable[[], None] | None = None,
     after_draft_gate: Callable[[], None] | None = None,
 ) -> RehearsalReport:
@@ -273,9 +266,6 @@ async def rehearse(
         token: Bearer token。
         workflow: 要执行的工作流（SD 会把它作为 JSON 内联传入）。
         instrument_id: 目标仪器。
-        grant_secret: 本地签发 grant 的密钥（模拟 SpecLabOS）。
-        subject: grant 的 subject。
-        approver: grant 的 approver。
         before_draft_gate: 站端回调：把能力切到 draft（仅内嵌模式提供）。
         after_draft_gate: 站端回调：把能力激活回 active。
 
@@ -296,7 +286,7 @@ async def rehearse(
             "transport": "streamable-http",
             "instrument_id": instrument_id,
             "workflow_id": workflow.metadata.workflow_id,
-            "secrets": "ephemeral; token and grant secret are never recorded",
+            "secrets": "ephemeral; token is never recorded",
         }
     )
     raw_workflow = json.loads(workflow.model_dump_json(exclude_none=True))
@@ -327,25 +317,6 @@ async def rehearse(
         )
         if anonymous.status_code != 401 or anonymous.json()["error"]["code"] != "UNAUTHORIZED":
             raise RehearsalFailure("POST /mcp without token must return 401 UNAUTHORIZED")
-
-    def issue(workflow_revision: str) -> dict[str, Any]:
-        """本地扮演 SpecLabOS：用共享密钥签一张 grant。"""
-
-        now = datetime.now(timezone.utc)
-        grant = ExecutionGrant.model_validate(
-            {
-                "grant_id": f"grant_rehearsal_{secrets.token_hex(3)}",
-                "subject": subject,
-                "instrument_id": instrument_id,
-                "workflow_revision": workflow_revision,
-                "parameters": {},
-                "scope": ["execute"],
-                "issued_at": now.isoformat(),
-                "expires_at": (now + timedelta(hours=1)).isoformat(),
-                "approver": approver,
-            }
-        )
-        return issue_grant(grant, secret=grant_secret).model_dump(mode="json")
 
     # ---- 会话 1：发现 → 校验 → 准备 → 执行 → 第一页轨迹，然后「断开」
     async with _connect(url, token) as (read, write, _):
@@ -385,7 +356,7 @@ async def rehearse(
             prepared = await client.call(
                 "prepare_run",
                 "prepare_run",
-                {"grant": issue(workflow_revision), "workflow": raw_workflow},
+                {"workflow": raw_workflow},
             )
             run_id = prepared["data"]["run_id"]
             executed = await client.call(
@@ -457,7 +428,7 @@ async def rehearse(
             prepared2 = await client.call(
                 "prepare_run_for_cancel",
                 "prepare_run",
-                {"grant": issue(workflow_revision), "workflow": raw_workflow},
+                {"workflow": raw_workflow},
             )
             await client.call(
                 "cancel_prepared_run", "cancel_run", {"run_id": prepared2["data"]["run_id"]}
@@ -473,7 +444,7 @@ async def rehearse(
             prepared3 = await client.call(
                 "prepare_run_for_cancel_while_running",
                 "prepare_run",
-                {"grant": issue(workflow_revision), "workflow": raw_workflow},
+                {"workflow": raw_workflow},
             )
             executed3 = await client.call(
                 "execute_then_cancel",
@@ -504,7 +475,7 @@ async def rehearse(
                     await client.call(
                         "prepare_run_draft_refused",
                         "prepare_run",
-                        {"grant": issue(workflow_revision), "workflow": raw_workflow},
+                        {"workflow": raw_workflow},
                         expect_error="PRECONDITION_FAILED",
                     )
                 finally:
@@ -512,7 +483,7 @@ async def rehearse(
                 activated = await client.call(
                     "prepare_run_after_activation",
                     "prepare_run",
-                    {"grant": issue(workflow_revision), "workflow": raw_workflow},
+                    {"workflow": raw_workflow},
                 )
                 await client.call(
                     "cancel_after_activation",
@@ -532,7 +503,7 @@ def _sdk_version(name: str) -> str | None:
 
 
 # ------------------------------------------------------------------ embedded
-def build_embedded_station(workspace_dir: Path, *, token: str, grant_secret: str):
+def build_embedded_station(workspace_dir: Path, *, token: str):
     """用 stub 自动化 + 脚本化 OCR 装一台「计算器」站点，并启动 MCP Server。
 
     Returns:
@@ -567,7 +538,6 @@ def build_embedded_station(workspace_dir: Path, *, token: str, grant_secret: str
             mcp_enabled=True,
             mcp_port=0,
             mcp_token=token,
-            grant_secret=grant_secret,
         ),
         facade,
     )
@@ -582,11 +552,8 @@ def run_embedded(*, output: Path | None = DEFAULT_FIXTURE) -> RehearsalReport:
     from smartaccess.station.capability import capability_path
 
     token = secrets.token_urlsafe(24)
-    grant_secret = secrets.token_urlsafe(24)
     with tempfile.TemporaryDirectory(prefix="sa-mcp-rehearsal-") as tmp:
-        handle, facade, workflow = build_embedded_station(
-            Path(tmp), token=token, grant_secret=grant_secret
-        )
+        handle, facade, workflow = build_embedded_station(Path(tmp), token=token)
         try:
             path = capability_path(Path(tmp), DEFAULT_INSTRUMENT)
             active_yaml = path.read_text(encoding="utf-8")
@@ -607,7 +574,6 @@ def run_embedded(*, output: Path | None = DEFAULT_FIXTURE) -> RehearsalReport:
                     token,
                     workflow=workflow,
                     instrument_id=DEFAULT_INSTRUMENT,
-                    grant_secret=grant_secret,
                     before_draft_gate=set_draft,
                     after_draft_gate=set_active,
                 )
@@ -628,11 +594,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--url", default=None, help="外部端点；省略时启动内嵌 stub 站点")
     parser.add_argument("--token", default=None, help="Bearer token（外部模式）")
     parser.add_argument("--token-file", default=None, help="从文件读 token（外部模式）")
-    parser.add_argument(
-        "--grant-secret",
-        default=None,
-        help="签发 grant 的密钥；缺省读 SMARTACCESS_GRANT_SECRET",
-    )
     parser.add_argument("--instrument-id", default=DEFAULT_INSTRUMENT, help="目标仪器")
     parser.add_argument("--workflow", default=str(DEFAULT_WORKFLOW), help="工作流 YAML 路径")
     parser.add_argument("--output", default=str(DEFAULT_FIXTURE), help="fixture 输出路径")
@@ -650,12 +611,8 @@ def main(argv: list[str] | None = None) -> int:
                 if args.token_file
                 else None
             )
-            secret = args.grant_secret or os.getenv("SMARTACCESS_GRANT_SECRET")
-            if not token or not secret:
-                print(
-                    "外部模式需要 --token/--token-file 与 --grant-secret（或 SMARTACCESS_GRANT_SECRET）",
-                    file=sys.stderr,
-                )
+            if not token:
+                print("外部模式需要 --token/--token-file", file=sys.stderr)
                 return 2
             report = asyncio.run(
                 rehearse(
@@ -663,7 +620,6 @@ def main(argv: list[str] | None = None) -> int:
                     token,
                     workflow=workflow,
                     instrument_id=args.instrument_id,
-                    grant_secret=secret,
                 )
             )
             if args.output:

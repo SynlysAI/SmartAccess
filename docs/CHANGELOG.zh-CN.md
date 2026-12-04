@@ -1,5 +1,16 @@
 # SmartAccess 功能更新日志
 
+## 2026-12-04 v2.0.0 移除 execution_grant：MCP 访问即可执行
+
+代码落地 v1.6.1 的产品决策：删除 `execution_grant` 契约、签发/验签、`SMARTACCESS_GRANT_SECRET` 与 `grant_id` 审计；`prepare_run` 不再接收 grant，`instrument_id` 从 `workflow.metadata.anchor_profile` 解析；执行授权由 Unified MCP 的 Bearer token 承担。这是 MCP 契约的破坏性变更（`prepare_run` 签名变化、grant 相关 `PERMISSION_DENIED` 移除、`RunContext.grant_id` 移除），主版本号升到 2.0.0。
+
+- **契约**：删除 `shared/contracts/grant.py` 与 `station/grant.py`；`RunContext` / `RunTraceRecord` 移除 `grant_id`（旧 trace 读取时丢弃该字段以保持兼容）；错误码移除 grant 相关 `PERMISSION_DENIED`，token 缺失/错误统一 `UNAUTHORIZED`。
+- **工具面**：`prepare_run(workflow, parameters?, mode?)`；`execute_approved_workflow(run_id)` 不再复核 grant；prepared run 改为 1 小时 TTL，过期返回 `NOT_FOUND`；参数范围只由 capability 负责。
+- **配置**：移除 `SMARTACCESS_GRANT_SECRET` / `AppSettings.grant_secret`；MCP 访问只依赖 `SMARTACCESS_MCP_TOKEN` / `station/mcp_token`。
+- **联调**：`smartaccess-mcp-rehearsal` 不再需要 `--grant-secret`；fixture 重新录制，移除 grant 字段。
+- **UI/审计**：运行上下文移除 Grant 行；trace 不再写 `grant_id`。
+- **测试**：删除 `test_grant.py`；更新 MCP/工具面/联调/集成/进化测试；fixture 版本与结构同步。
+
 ## 2026-12-04 v1.6.1 产品决策变更：移除 execution_grant，MCP 访问即可执行
 
 产品 PRD 与关联文档改为「SD 通过 Unified MCP 访问即可执行」：SD 不再向 SpecLabOS 申请/透传 `execution_grant`，MCP Bearer token 即执行授权边界。SpecLabOS 仍是账号/样品/预约/ACL/审计的业务治理层，但不再是 SA 执行授权的前置依赖。
