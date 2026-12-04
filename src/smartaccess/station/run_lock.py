@@ -1,7 +1,8 @@
 """按仪器加的运行锁。
 
 规则（开发 PRD 附录 D.2）：按 ``instrument_id`` 加锁；``live`` 与
-``shadow_dry_run`` 互斥，``shadow_replay`` 不互斥（M1 还未开放 replay）。
+``shadow_dry_run`` 互斥，``shadow_replay`` 不互斥（M3-8 起用于 anchor 评测：只读录制截图，
+不碰仪器，可以在临时站点上与真实运行并行）。
 
 锁的释放是惰性的：持有者绑定了会话后，只要会话进入终态
 （completed / failed / cancelled / archived），下一次查询就会自动回收。

@@ -1202,9 +1202,10 @@ class Orchestrator:
             status=status,
             error=error,
             provider_mode=(
-                "dry_run"
-                if not session.context.executes_actions
-                and step.action not in ("wait", "ocr")
+                "replay"
+                if session.context.mode == "shadow_replay"
+                else "dry_run"
+                if not session.context.executes_actions and step.action not in ("wait", "ocr")
                 else "real"
             ),
             case_id=session.context.case_id,

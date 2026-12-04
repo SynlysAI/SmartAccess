@@ -5,6 +5,8 @@
 - ``anchors.yaml`` / ``workflow.yaml``：运行所依赖的两份产物的副本（固化那一刻的版本）；
 - ``ocr_script``：trace 里每个锚点**最后一次** ``actual_text``——离线重放时按锚点原样返回；
 - ``expected``：最后一个 OCR 观测步的 ``step_id / expected_text / match_mode``。
+- ``frames/``：trace 里每个观测步的截图文件副本（``seed.frames`` 记 ``step_id → 相对路径``），
+   供 M3-8 anchor 影子重放；会话目录被清理后用例仍可重放。会话没有落盘截图（内存 artifact store）时不写。
 
 没有模型调用、网络或设备 I/O。``dataset_revision`` 以 ``compute_revision(case_ids + split)`` 计算，
 与用例内容无关，只标识"这一批评的是哪些 case、怎么切分"。
@@ -13,6 +15,7 @@
 from __future__ import annotations
 
 import re
+import shutil
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -33,6 +36,7 @@ CASES_DIRNAME = "evolution/cases"
 CASE_FILE = "case.yaml"
 ANCHORS_FILE = "anchors.yaml"
 WORKFLOW_FILE = "workflow.yaml"
+FRAMES_DIRNAME = "frames"
 
 _CASE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 _UNSAFE = re.compile(r"[^A-Za-z0-9_.-]+")
@@ -60,6 +64,21 @@ class FrozenCase:
     directory: Path
     anchors: AnchorsContract
     workflow: WorkflowContract
+
+    @property
+    def replayable(self) -> bool:
+        """是否带录制截图（anchor 影子重放的必要条件）。"""
+
+        return bool(self.contract.seed.frames)
+
+    def frame_path(self, step_id: str) -> Path | None:
+        """某一步的录制截图路径；未录制或文件已丢失返回 ``None``。"""
+
+        relative = self.contract.seed.frames.get(step_id)
+        if not relative:
+            return None
+        path = self.directory / relative
+        return path if path.is_file() else None
 
 
 def cases_root(workspace_dir: str | Path) -> Path:
@@ -148,6 +167,15 @@ def freeze_case_from_session(
     directory = case_directory(facade.workspace_dir(), resolved_id)
     if directory.exists():
         raise CaseError(f"case '{resolved_id}' already exists at {directory}")
+    frame_sources: dict[str, Path] = {}
+    for record in records:
+        screenshot = getattr(record, "screenshot_path", None)
+        step_id = str(getattr(record, "step_id", "") or "")
+        if not screenshot or not step_id:
+            continue
+        source = Path(str(screenshot))
+        if source.is_file():
+            frame_sources[step_id] = source
     contract = RsiCaseContract.model_validate(
         {
             "schema_version": 1,
@@ -165,6 +193,9 @@ def freeze_case_from_session(
                     for record in records
                     if getattr(record, "screenshot_path", None)
                 ],
+                frames={
+                    step_id: f"{FRAMES_DIRNAME}/{_frame_name(step_id)}" for step_id in frame_sources
+                },
             ).model_dump(mode="json"),
             "ocr_script": ocr_script,
             "expected": CaseExpectation(
@@ -183,9 +214,19 @@ def freeze_case_from_session(
         dump_yaml_contract(contract, directory / CASE_FILE)
         dump_yaml_contract(anchors, directory / ANCHORS_FILE)
         dump_yaml_contract(workflow, directory / WORKFLOW_FILE)
+        for step_id, source in frame_sources.items():
+            target = directory / FRAMES_DIRNAME / _frame_name(step_id)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, target)
     except OSError as exc:
         raise CaseError(f"cannot persist case '{resolved_id}': {exc}") from exc
     return FrozenCase(contract=contract, directory=directory, anchors=anchors, workflow=workflow)
+
+
+def _frame_name(step_id: str) -> str:
+    """帧文件名：步骤 ID 折叠非法字符，杜绝路径穿越。"""
+
+    return _UNSAFE.sub("_", step_id).strip("_")[:120] + ".png"
 
 
 def load_case(directory: str | Path) -> FrozenCase:

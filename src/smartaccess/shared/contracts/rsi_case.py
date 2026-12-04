@@ -8,7 +8,8 @@
 <workspace>/evolution/cases/<case_id>/
 ├── case.yaml        # 本契约
 ├── anchors.yaml     # 固化时的设备锚点配置副本
-└── workflow.yaml    # 固化时的工作流副本
+├── workflow.yaml    # 固化时的工作流副本
+└── frames/          # 每个观测步的录制截图（M3-8 anchor 重放用；旧用例可无）
 ```
 
 ``split`` 把数据集切成 ``gate``（放行门：基线必须通过、候选不得回归）与 ``test``（held-out：只统计上报）。
@@ -23,8 +24,8 @@ from typing import Literal
 from pydantic import Field, field_validator
 
 from .base import ContractModel, NonEmptyStr
-from .revision import compute_revision
 from .evolution.proposal import MatchMode, ProposalIdStr
+from .revision import compute_revision
 
 RSI_CASE_SCHEMA_VERSION = 1
 
@@ -33,12 +34,15 @@ CASE_SPLITS: tuple[str, ...] = ("gate", "test")
 
 
 class CaseSeed(ContractModel):
-    """固化时的事实来源：三处 revision 与证据包。"""
+    """固化时的事实来源：三处 revision、证据包与录制截图。"""
 
     anchors_revision: str
     workflow_revision: str
     trace_bundle: str | None = None
     screenshots: list[str] = Field(default_factory=list)
+    # M3-8：step_id → 用例目录内的相对路径（``frames/<step_id>.png``）。
+    # 只有录制了截图的用例才能做 anchor 影子重放；旧用例没有这个字段，照常加载。
+    frames: dict[str, str] = Field(default_factory=dict)
 
 
 class CaseExpectation(ContractModel):

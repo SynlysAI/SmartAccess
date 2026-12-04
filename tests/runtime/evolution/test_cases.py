@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+import yaml
 
 from smartaccess.bootstrap import build_runtime_facade
 from smartaccess.cli import evolution as cli
@@ -113,6 +114,34 @@ def test_load_case_roundtrip_and_dataset_revision(tmp_path: Path) -> None:
     assert dataset_revision([gate]) == dataset_revision([gate])
     assert dataset_revision([gate]) != dataset_revision([test])
     assert dataset_revision([gate, test]) == dataset_revision([test, gate])
+
+
+def test_freeze_copies_recorded_frames_and_legacy_cases_still_load(tmp_path: Path) -> None:
+    """M3-8：截图随用例落盘才能在会话清理后重放；没有 frames 的旧用例照常加载、只是不可重放。"""
+
+    facade, _anchors, workflow = _station(tmp_path)
+    session = _run(facade, _strict_workflow(workflow))
+    frozen = freeze_case_from_session(facade, session.session_id, clock=lambda: NOW)
+
+    assert frozen.replayable
+    frame = frozen.frame_path("observe_results")
+    assert frame is not None
+    assert frozen.contract.seed.frames["observe_results"] == "frames/observe_results.png"
+    source = next(
+        r
+        for r in facade.read_trace_records(session.session_id)
+        if r.step_id == "observe_results"
+    ).screenshot_path
+    assert frame.read_bytes() == Path(source).read_bytes()
+
+    doc = yaml.safe_load((frozen.directory / "case.yaml").read_text(encoding="utf-8"))
+    doc["seed"].pop("frames")
+    (frozen.directory / "case.yaml").write_text(
+        yaml.safe_dump(doc, allow_unicode=True), encoding="utf-8"
+    )
+    legacy = load_case(frozen.directory)
+    assert not legacy.replayable
+    assert legacy.frame_path("observe_results") is None
 
 
 def test_freeze_rejects_duplicate_unknown_and_invalid_ids(tmp_path: Path) -> None:
