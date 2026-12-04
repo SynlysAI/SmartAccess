@@ -12,6 +12,10 @@
 三条回滚触发（DEV-PRD）：成功率低于评测基线 10pp；任何 R2/R3 未授权动作；证据完整率 < 100%。
 恢复基线后回读 ``content_revision`` 必须等于 ``baseline_revision``，否则状态记 ``restore_failed`` 并在界面红条提示，
 绝不静默。
+
+parser 没有运行会话，灰度语义不同（M3-8）：批准后候选装成下一个 patch 版本成为正式版本，随即用基线版本的
+golden 集离线复算——全部通过 → ``active``，任一失败（或没有 golden 可校验）→ 退役候选、回到基线、
+``rolled_back``。不等待真实流量；校验在 ``lifecycle`` 写完 ``→ canary`` 审计后由 ``settle()`` 同步完成。
 """
 
 from __future__ import annotations
@@ -24,6 +28,16 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from smartaccess.data_intelligence.golden import GoldenError, load_goldens
+from smartaccess.data_intelligence.parser_registry import (
+    PARSERS_DIR,
+    ParserError,
+    ParserRegistry,
+    ParserSpec,
+    parse_hint,
+)
+from smartaccess.data_intelligence.parsers.base import ParseError
+from smartaccess.data_intelligence.service import compute_parse
 from smartaccess.shared.contracts import AnchorsContract, WorkflowContract
 from smartaccess.shared.contracts.evolution import ImprovementProposal
 from smartaccess.shared.events.bus import RuntimeEvent, RuntimeEventName
@@ -91,6 +105,7 @@ class RolloutState:
     state: str = "canary"  # canary | active | rolled_back | restore_failed
     outcome: str | None = None
     runs: list[CanaryRun] = field(default_factory=list)
+    candidate_version: str | None = None  # parser：激活时分配的 patch 版本号
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -119,6 +134,7 @@ class RolloutState:
             state=str(payload.get("state") or "canary"),
             outcome=payload.get("outcome"),
             runs=runs,
+            candidate_version=payload.get("candidate_version"),
         )
 
 
@@ -176,10 +192,10 @@ class RolloutManager:
             if stored is None:
                 raise RolloutError("NOT_FOUND", f"proposal '{proposal_id}' is not stored")
             proposal, snapshot, candidate_doc, candidate_revision = self._engine.candidate(stored)
-            if proposal.artifact_type not in {"anchor", "workflow"}:
+            if proposal.artifact_type not in {"anchor", "workflow", "parser"}:
                 raise RolloutError(
                     "ARTIFACT_NOT_SUPPORTED",
-                    f"canary for artifact_type '{proposal.artifact_type}' is not supported yet",
+                    f"canary for artifact_type '{proposal.artifact_type}' is not supported",
                 )
             release_dir = self._release_dir(proposal_id)
             release_dir.mkdir(parents=True, exist_ok=True)
@@ -191,16 +207,30 @@ class RolloutManager:
                 metric = evaluation.result.metrics.get("task_success_rate")
                 baseline_rate = metric.baseline if metric is not None else None
 
-            self._write_candidate(proposal.artifact_type, proposal.artifact_id, candidate_doc)
+            candidate_version: str | None = None
+            min_runs = CANARY_MIN_RUNS
+            if proposal.artifact_type == "parser":
+                candidate_version = self._activate_parser(snapshot, candidate_doc)
+                min_runs = len(self._parser_goldens(snapshot.document))
+            else:
+                self._write_candidate(proposal.artifact_type, proposal.artifact_id, candidate_doc)
             effective = self._current_revision(proposal.artifact_type, proposal.artifact_id)
             if effective != candidate_revision:
-                self._restore(proposal.artifact_type, proposal.artifact_id, snapshot.document)
+                self._restore(
+                    proposal.artifact_type,
+                    proposal.artifact_id,
+                    snapshot.document,
+                    candidate_version=candidate_version,
+                    reason="candidate did not land with the expected revision",
+                )
                 raise RolloutError(
                     "EFFECTIVE_REVISION_MISMATCH",
                     "candidate did not land with the expected revision; baseline restored",
                     {"expected": candidate_revision, "effective": effective},
                 )
-            if not self._capabilities_consistent(proposal.artifact_id, proposal.artifact_type):
+            if proposal.artifact_type != "parser" and not self._capabilities_consistent(
+                proposal.artifact_id, proposal.artifact_type
+            ):
                 self._restore(proposal.artifact_type, proposal.artifact_id, snapshot.document)
                 raise RolloutError(
                     "CAPABILITY_ALIGNMENT_BROKEN",
@@ -217,8 +247,9 @@ class RolloutManager:
                 started_at=self._now().isoformat(),
                 actor=actor,
                 reason=reason,
-                canary_min_runs=CANARY_MIN_RUNS,
+                canary_min_runs=min_runs,
                 baseline_success_rate=baseline_rate,
+                candidate_version=candidate_version,
             )
             self._write_json(
                 release_dir / RELEASE_FILE,
@@ -253,7 +284,13 @@ class RolloutManager:
                 self._save_current()
                 raise RolloutError("BASELINE_MISSING", state.outcome)
             baseline = json.loads(baseline_path.read_text(encoding="utf-8"))["document"]
-            self._restore(state.artifact_type, state.artifact_id, baseline)
+            self._restore(
+                state.artifact_type,
+                state.artifact_id,
+                baseline,
+                candidate_version=state.candidate_version,
+                reason=reason,
+            )
             effective = self._current_revision(state.artifact_type, state.artifact_id)
             if effective != state.baseline_revision:
                 state.state = "restore_failed"
@@ -303,6 +340,8 @@ class RolloutManager:
             state = self._current
             if state is None or state.state != "canary":
                 return
+            if state.artifact_type == "parser":
+                return  # parser 灰度由 settle() 用 golden 集校验，不看运行会话
             session = self._facade.get_session(event.session_id)
             if session is None:
                 return
@@ -367,6 +406,193 @@ class RolloutManager:
                     reason=state.outcome,
                 )
 
+    # ------------------------------------------------------------------ parser canary
+    def settle(self, proposal_id: str) -> str | None:
+        """parser 灰度的"监控器"：激活后立即用基线版本的 golden 集离线复算。
+
+        全部通过 → ``active``；任一失败或没有 golden 可校验 → 退役候选、回到基线、``rolled_back``。
+        anchor / workflow 由 ``on_event`` 按真实运行驱动，这里直接返回 ``None``。
+        由 lifecycle 在写完 ``→ canary`` 审计后调用；返回最终状态（供调用方与测试断言）。
+        """
+
+        with self._lock:
+            state = self._current
+            if (
+                state is None
+                or state.proposal_id != proposal_id
+                or state.state != "canary"
+                or state.artifact_type != "parser"
+            ):
+                return None
+            try:
+                baseline = ParserSpec.model_validate(self._load_baseline_document(proposal_id))
+                goldens = load_goldens(baseline, workspace_dir=self.workspace_dir)
+            except (OSError, ValueError, GoldenError) as exc:
+                self._finish_parser(
+                    state,
+                    [],
+                    failure=f"无法加载 golden 集：{exc}",
+                )
+                return state.state
+
+            effective = self._active_parser_spec(state.artifact_id)
+            if effective is None or effective.config_hash != state.candidate_revision:
+                self._finish_parser(
+                    state,
+                    [],
+                    failure=f"正式版本已不是候选（{effective.key if effective is not None else '缺失'}）",
+                )
+                return state.state
+
+            runs: list[CanaryRun] = []
+            for golden in goldens:
+                data = golden.sample.read_bytes()
+                intact = golden.sample_intact(data)
+                failed: list[str] = []
+                try:
+                    output, qc, _ = compute_parse(data, effective)
+                    failed = golden.mismatches(output, qc.status)
+                except (ParseError, ValueError) as exc:
+                    failed = [f"parse error: {exc}"]
+                ok = intact and not failed
+                runs.append(
+                    CanaryRun(
+                        session_id=f"golden:{golden.case_id}",
+                        status="completed" if ok else "failed",
+                        at=self._now().isoformat(),
+                        failure_class=None if ok else ("evidence_tampered" if not intact else "golden_mismatch"),
+                        evidence_ok=intact,
+                    )
+                )
+            if not runs:
+                self._finish_parser(state, [], failure="基线版本没有 golden 可供激活校验")
+                return state.state
+            self._finish_parser(state, runs, failure=None)
+            return state.state
+
+    def _finish_parser(
+        self,
+        state: RolloutState,
+        runs: list[CanaryRun],
+        *,
+        failure: str | None,
+    ) -> None:
+        """把校验结果落成终态：有失败 → 回滚 + ``rolled_back``；否则 ``active``。两条审计都由这里写。"""
+
+        state.runs = runs
+        if failure is not None or any(run.status != "completed" for run in runs):
+            bad = failure or (
+                f"激活校验失败：{sum(1 for run in runs if run.status != 'completed')}/{len(runs)} 条 golden 不通过"
+                f"（{', '.join(run.session_id for run in runs if run.status != 'completed')}）"
+            )
+            try:
+                self.rollback(state.proposal_id, actor="rollout-monitor", reason=bad)
+            except RolloutError as exc:
+                logger.error("parser canary rollback failed for %s: %s", state.proposal_id, exc)
+                return
+            self._lifecycle.append(
+                state.proposal_id,
+                "canary",
+                "rolled_back",
+                actor="rollout-monitor",
+                reason=bad,
+                details={"runs": [asdict(run) for run in runs]},
+            )
+            return
+        state.state = "active"
+        state.outcome = f"{len(runs)}/{state.canary_min_runs} goldens verified"
+        self._save_current()
+        self._patch_release(
+            self._release_dir(state.proposal_id),
+            {"state": "active", "outcome": state.outcome, "runs": [asdict(run) for run in runs]},
+        )
+        self._lifecycle.append(
+            state.proposal_id,
+            "canary",
+            "active",
+            actor="rollout-monitor",
+            reason=state.outcome,
+            details={"runs": [asdict(run) for run in runs]},
+        )
+
+    def _activate_parser(self, snapshot: Any, candidate_doc: dict[str, Any]) -> str:
+        """把候选装成下一个 patch 版本并注册，成为正式版本；返回分配到的版本号。"""
+
+        registry = self._parser_registry()
+        base = ParserSpec.model_validate(snapshot.document)
+        active = registry.get(base.id)
+        if active is None or active.key != base.key:
+            raise RolloutError(
+                "NOT_ACTIVE_VERSION",
+                f"parser {base.key} is no longer the active version "
+                f"({active.key if active is not None else 'missing'}); proposal must target the active version",
+            )
+        version = registry.next_patch_version(base.id, root=self._parsers_root())
+        if version is None:
+            raise RolloutError("PARSER_NOT_FOUND", f"parser {base.id} has no versions to patch")
+        spec = ParserSpec.model_validate({**candidate_doc, "version": version})
+        try:
+            registry.install(self._parsers_root(), spec)
+        except ParserError as exc:
+            raise RolloutError(exc.code, str(exc), exc.details) from exc
+        registry.register(spec)
+        return version
+
+    def _retire_parser(self, artifact_id: str, candidate_version: str | None, *, reason: str) -> None:
+        """下线候选版本：从注册表移除 + 目录打 ``RETIRED`` 标记；最高版本随之回落到基线。"""
+
+        if not candidate_version:
+            return
+        registry = self._parser_registry()
+        try:
+            parser_id, _ = parse_hint(artifact_id)
+        except ParserError as exc:
+            raise RolloutError(exc.code, str(exc), exc.details) from exc
+        key = f"{parser_id}@{candidate_version}"
+        registry.unregister(key)
+        registry.mark_retired(
+            self._parsers_root(),
+            parser_id,
+            candidate_version,
+            {"reason": reason, "at": self._now().isoformat()},
+        )
+
+    def _active_parser_spec(self, artifact_id: str) -> ParserSpec | None:
+        """正式版本 = 该 id 的最高非退役版本（与 ``artifact_id`` 里是否写了版本无关）。"""
+
+        registry = self._parser_registry()
+        try:
+            parser_id, _ = parse_hint(artifact_id)
+        except ParserError as exc:
+            raise RolloutError(exc.code, str(exc), exc.details) from exc
+        return registry.get(parser_id)
+
+    def _parser_goldens(self, baseline_document: dict[str, Any]) -> list[Any]:
+        try:
+            return load_goldens(
+                ParserSpec.model_validate(baseline_document), workspace_dir=self.workspace_dir
+            )
+        except GoldenError:
+            return []
+
+    def _load_baseline_document(self, proposal_id: str) -> dict[str, Any]:
+        path = self._release_dir(proposal_id) / BASELINE_FILE
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        document = payload.get("document")
+        if not isinstance(document, dict):
+            raise ValueError(f"baseline backup at {path} has no document")
+        return document
+
+    def _parser_registry(self) -> ParserRegistry:
+        service = getattr(self._facade, "data_intelligence", None)
+        registry = getattr(service, "registry", None)
+        if registry is None:
+            raise RolloutError("PARSER_REGISTRY_UNAVAILABLE", "data intelligence registry is not assembled")
+        return registry
+
+    def _parsers_root(self) -> Path:
+        return self.workspace_dir / PARSERS_DIR
+
     def _evaluate_triggers(self, state: RolloutState) -> str | None:
         if not state.runs:
             return None
@@ -388,7 +614,10 @@ class RolloutManager:
         return None
 
     def recover(self) -> None:
-        """启动恢复：canary 续接监控；候选已被改动则回滚；restore_failed 原样暴露。"""
+        """启动恢复：canary 续接监控；候选已被改动则回滚；restore_failed 原样暴露。
+
+        parser 的 canary 若还没校验过（激活后、settle 前断电），补跑一次 settle——golden 复算是确定性的。
+        """
 
         with self._lock:
             state = self._current
@@ -411,6 +640,8 @@ class RolloutManager:
                     )
                 except RolloutError as exc:
                     logger.error("startup recovery failed for %s: %s", state.proposal_id, exc)
+            elif state.artifact_type == "parser" and not state.runs:
+                self.settle(state.proposal_id)
 
     def close(self) -> None:
         """取消事件订阅。"""
@@ -427,7 +658,20 @@ class RolloutManager:
         else:
             raise RolloutError("ARTIFACT_NOT_SUPPORTED", artifact_type)
 
-    def _restore(self, artifact_type: str, artifact_id: str, document: dict[str, Any]) -> None:
+    def _restore(
+        self,
+        artifact_type: str,
+        artifact_id: str,
+        document: dict[str, Any],
+        *,
+        candidate_version: str | None,
+        reason: str,
+    ) -> None:
+        """把基线写回正式路径。anchor / workflow 是覆盖写；parser 是退役候选版本，让最高版本回落到基线。"""
+
+        if artifact_type == "parser":
+            self._retire_parser(artifact_id, candidate_version, reason=reason)
+            return
         self._write_candidate(artifact_type, artifact_id, document)
         if artifact_type == "anchor":
             self._reload_capabilities()
@@ -436,6 +680,9 @@ class RolloutManager:
         if artifact_type == "anchor":
             profile = self._facade.get_instrument(artifact_id)
             return profile.content_revision if profile is not None else None
+        if artifact_type == "parser":
+            spec = self._active_parser_spec(artifact_id)
+            return spec.config_hash if spec is not None else None
         workflow = self._facade.get_workflow(artifact_id)
         return workflow.content_revision if workflow is not None else None
 

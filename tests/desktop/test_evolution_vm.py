@@ -198,13 +198,44 @@ def test_evaluation_failure_and_restore_failure_are_explicit() -> None:
     assert EvolutionViewModel.step_states(restore) == ["done", "done", "done", "failed"]
 
 
-def test_status_groups_and_parser_canary_guard() -> None:
+def test_status_groups_and_parser_canary_copy() -> None:
     assert EvolutionViewModel.status_group("candidate") == "action"
     assert EvolutionViewModel.status_group("canary") == "running"
     assert EvolutionViewModel.status_group("rejected") == "closed"
     parser = _detail("approved", artifact_type="parser")
-    assert EvolutionViewModel.primary_action(parser).kind == "none"
-    assert "暂不支持灰度" in EvolutionViewModel.summary_view(parser).next_step
+    action = EvolutionViewModel.primary_action(parser)
+    assert action.label == "开始灰度" and action.target == "canary"
+    approved = EvolutionViewModel.summary_view(parser)
+    assert approved.headline == "已批准，等待激活"
+    assert "golden" in approved.next_step
+
+    # 激活即校验：parser 的 canary 进度按 golden 条数计，不等真实运行
+    parser = _detail("approved", artifact_type="parser")
+    active = _detail(
+        "active",
+        artifact_type="parser",
+        canary={
+            "state": "active",
+            "artifact_type": "parser",
+            "runs_done": 6,
+            "runs_required": 6,
+            "runs": [{"status": "completed", "session_id": "golden:g1"}] * 6,
+            "outcome": "6/6 goldens verified",
+        },
+    )
+    assert "6 条 golden" in EvolutionViewModel.summary_view(active).reason
+    progress = EvolutionViewModel.canary_progress(active)
+    assert "6 / 6 条 golden" in progress.text
+    assert progress.segments == ("done",) * 6
+
+
+def test_workflow_canary_copy_still_counts_runs() -> None:
+    workflow = _detail(
+        "active",
+        canary={"state": "active", "runs_done": 5, "runs_required": 5, "runs": [{"status": "completed"}] * 5},
+    )
+    assert "5 次灰度运行" in EvolutionViewModel.summary_view(workflow).reason
+    assert "5 / 5 次运行" in EvolutionViewModel.canary_progress(workflow).text
 
 
 def test_humanize_issue_and_lifecycle_error() -> None:

@@ -295,6 +295,15 @@ class EvolutionPage(QWidget):
                 "确认批准",
             )
         if target == "canary":
+            if str((detail.get("proposal") or {}).get("artifact_type") or "") == "parser":
+                return (
+                    (
+                        "候选会装成下一个 patch 版本并立即成为正式版本，随后用基线版本的 golden 集"
+                        "离线复算；全部通过即生效，任一失败会自动退役候选并回到基线。不等待真实流量。"
+                    ),
+                    "激活并校验？",
+                    "开始灰度",
+                )
             return (
                 (
                     "候选将写入正式配置，接下来 5 次真实运行会被监控。任一回滚触发"

@@ -7,16 +7,20 @@
   所以同一份原始文件、同一版本、同一配置 → 同一 ``output_hash``；
 - 安装到工作区的版本目录（``<workspace>/parsers/<id>/<version>/``）写后只读，
   内置版本在代码里，不在工作区落盘。
+- 灰度回滚（M3-8）不删目录：写一个 ``RETIRED`` 标记把版本下线，``load_installed`` 跳过带标记的目录，
+  目录本身留作审计。
 
 注册表只认声明式 spec；引擎是代码，不会从工作区加载可执行内容。
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import uuid
 from collections.abc import Iterable
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +34,7 @@ from smartaccess.shared.contracts.revision import compute_revision
 PARSERS_DIR = "parsers"
 SPEC_FILENAME = "parser.yaml"
 SPEC_SUFFIX = ".yaml"
+RETIRED_FILE = "RETIRED"
 _ID = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 _VERSION = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 _FORMAT = re.compile(r"^[a-z0-9]{1,16}$")
@@ -229,6 +234,28 @@ class ParserRegistry:
         self._specs[spec.key] = spec
         return spec
 
+    def unregister(self, key: str) -> ParserSpec | None:
+        """下线一个版本（灰度回滚用）；返回被移除的 spec，不存在返回 ``None``。
+
+        只动内存里的版本表，不删磁盘目录——目录由 ``mark_retired`` 打标记遮蔽，留作审计。
+        """
+
+        return self._specs.pop(key, None)
+
+    def next_patch_version(self, parser_id: str, *, root: Path | None = None) -> str | None:
+        """给激活候选分配下一个 patch 版本号：已注册版本与磁盘上已安装目录（含已退役）取最大再 +1。"""
+
+        versions = {spec.version for spec in self._specs.values() if spec.id == parser_id}
+        if root is not None:
+            base = Path(root) / parser_id
+            if base.is_dir():
+                versions.update(entry.name for entry in base.iterdir() if entry.is_dir())
+        known = [version for version in versions if _VERSION.match(version)]
+        if not known:
+            return None
+        major, minor, patch = max(_semver(version) for version in known)
+        return f"{major}.{minor}.{patch + 1}"
+
     def list_specs(self) -> list[ParserSpec]:
         """按 (id, version) 排序返回全部版本。"""
 
@@ -330,13 +357,15 @@ class ParserRegistry:
         return target
 
     def load_installed(self, root: Path) -> list[ParserSpec]:
-        """加载工作区里安装的全部版本并注册；返回新注册的版本。"""
+        """加载工作区里安装的全部版本并注册；带 ``RETIRED`` 标记的目录跳过。返回新注册的版本。"""
 
         base = Path(root)
         if not base.is_dir():
             return []
         loaded: list[ParserSpec] = []
         for path in sorted(base.glob(f"*/*/{SPEC_FILENAME}")):
+            if (path.parent / RETIRED_FILE).exists():
+                continue
             try:
                 spec = load_yaml_contract(path, ParserSpec)
             except ValueError as exc:
@@ -357,6 +386,33 @@ class ParserRegistry:
             if before is None:
                 loaded.append(spec)
         return loaded
+
+    def mark_retired(
+        self,
+        root: Path,
+        parser_id: str,
+        version: str,
+        payload: Mapping[str, Any],
+    ) -> Path:
+        """把一个已安装的版本标记为退役：写 ``<root>/<id>/<version>/RETIRED``（原子写，内容为审计信息）。"""
+
+        directory = Path(root) / parser_id / version
+        directory.mkdir(parents=True, exist_ok=True)
+        target = directory / RETIRED_FILE
+        temp = target.with_name(f".{RETIRED_FILE}.{uuid.uuid4().hex}.tmp")
+        try:
+            temp.write_text(
+                json.dumps(
+                    {"spec": f"{parser_id}@{version}", **payload}, ensure_ascii=False, indent=2
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            os.replace(temp, target)
+        finally:
+            if temp.exists():
+                temp.unlink()
+        return target
 
 
 def installed_writable_files(root: Path) -> list[Path]:

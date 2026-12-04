@@ -168,3 +168,27 @@ def test_installed_spec_directory_must_match_declared_id_and_version(tmp_path: P
     (wrong / "parser.yaml").write_text("kind: nope\n", "utf-8")
     with pytest.raises(ParserError):
         ParserRegistry().load_installed(root)
+
+
+def test_retired_versions_are_skipped_on_load_and_patch_numbers_move_past_them(tmp_path: Path) -> None:
+    """M3-8 灰度回滚：目录留作审计，RETIRED 标记让它不再被注册；下一个 patch 号不能撞上退役目录。"""
+    registry = ParserRegistry.builtin()
+    root = tmp_path / "parsers"
+    patch = ParserSpec.model_validate(spec_payload(version="1.0.1", config={**spec_payload()["config"], "delimiter": ";"}))
+    registry.install(root, patch)
+    registry.register(patch)
+    assert registry.next_patch_version("spectrum.csv", root=root) == "1.0.2"
+    assert registry.get("spectrum.csv").key == "spectrum.csv@1.0.1"
+
+    removed = registry.unregister("spectrum.csv@1.0.1")
+    assert removed is not None and removed.key == "spectrum.csv@1.0.1"
+    assert registry.unregister("spectrum.csv@9.9.9") is None
+    marker = registry.mark_retired(root, "spectrum.csv", "1.0.1", {"reason": "golden mismatch"})
+    assert marker == root / "spectrum.csv" / "1.0.1" / "RETIRED"
+    assert registry.get("spectrum.csv").key == "spectrum.csv@1.0.0"
+
+    fresh = ParserRegistry()
+    assert fresh.load_installed(root) == []  # 退役目录不再注册
+    assert fresh.get("spectrum.csv") is None
+    # 磁盘上仍有 1.0.1 目录（哪怕已不在注册表），下一个号也要跳过它
+    assert registry.next_patch_version("spectrum.csv", root=root) == "1.0.2"

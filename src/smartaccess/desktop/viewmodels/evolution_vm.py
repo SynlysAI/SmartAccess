@@ -597,6 +597,8 @@ class EvolutionViewModel(ViewModel):
     @staticmethod
     def summary_view(detail: dict[str, Any]) -> SummaryView:
         status = str(detail.get("lifecycle_status") or "")
+        artifact_type = str((detail.get("proposal") or {}).get("artifact_type") or "")
+        is_parser = artifact_type == "parser"
         evaluation = detail.get("evaluation") or {}
         evaluation_status = detail.get("evaluation_status") or (evaluation.get("status") if evaluation else None)
         decision = evaluation.get("decision") if evaluation else detail.get("decision")
@@ -710,11 +712,11 @@ class EvolutionViewModel(ViewModel):
                 risk_note=risk_note,
             )
         if status == "approved":
-            if str((detail.get("proposal") or {}).get("artifact_type") or "") == "parser":
+            if is_parser:
                 return SummaryView(
-                    headline="已批准，但暂不支持灰度",
-                    reason="解析器类提案暂不支持灰度发布。",
-                    next_step="解析器类提案暂不支持灰度发布；请联系开发人员或改用工作流 / 锚点提案。",
+                    headline="已批准，等待激活",
+                    reason="批准不等于已生效；候选尚未成为正式版本。",
+                    next_step="开始灰度：候选装成下一个 patch 版本成为正式版本，并立即用 golden 集离线校验，通过即生效。",
                     kind="warning",
                     risk_note=risk_note,
                 )
@@ -729,9 +731,21 @@ class EvolutionViewModel(ViewModel):
             if rollout_state == "active":
                 return SummaryView(
                     headline="已正式生效",
-                    reason=f"{runs_done} 次灰度运行无回滚触发，候选已转正。",
+                    reason=(
+                        f"激活校验 {runs_done} 条 golden 全部通过，候选已转正。"
+                        if is_parser
+                        else f"{runs_done} 次灰度运行无回滚触发，候选已转正。"
+                    ),
                     next_step="提案已完成；如需撤销可回滚到基线。",
                     kind="ok",
+                    risk_note=risk_note,
+                )
+            if is_parser:
+                return SummaryView(
+                    headline="激活校验中",
+                    reason="候选已成为正式版本，正在用 golden 集离线复算；任一失败会自动退役并回到基线。",
+                    next_step="校验是同步完成的；若停留在此状态，请检查灰度状态。",
+                    kind="info",
                     risk_note=risk_note,
                 )
             return SummaryView(
@@ -744,7 +758,11 @@ class EvolutionViewModel(ViewModel):
         if status == "active":
             return SummaryView(
                 headline="已正式生效",
-                reason=f"{runs_done or runs_required} 次灰度运行无回滚触发，候选已转正。",
+                reason=(
+                    f"激活校验 {runs_done or runs_required} 条 golden 全部通过，候选已转正（未等待真实流量）。"
+                    if is_parser
+                    else f"{runs_done or runs_required} 次灰度运行无回滚触发，候选已转正。"
+                ),
                 next_step="提案已完成；如需撤销可回滚到基线。",
                 kind="ok",
                 risk_note=risk_note,
@@ -1015,6 +1033,7 @@ class EvolutionViewModel(ViewModel):
         runs = rollout.get("runs") or []
         required = int(rollout.get("runs_required") or rollout.get("canary_min_runs") or CANARY_RUNS)
         done = int(rollout.get("runs_done") or len(runs))
+        unit = "条 golden" if str(rollout.get("artifact_type") or "") == "parser" else "次运行"
         segments: list[str] = []
         for index in range(required):
             if index >= len(runs):
@@ -1035,16 +1054,25 @@ class EvolutionViewModel(ViewModel):
             note = str(rollout.get("outcome") or "已恢复基线。")
         elif state == "active":
             kind = "ok"
-            text = f"{done} / {required} 次运行 · 已转正"
-            note = f"{required} 次真实运行无回滚触发，候选已正式生效。"
+            text = f"{done} / {required} {unit} · 已转正"
+            note = (
+                f"{required} 条 golden 离线复算全部通过，候选已正式生效（未等待真实流量）。"
+                if unit == "条 golden"
+                else f"{required} 次真实运行无回滚触发，候选已正式生效。"
+            )
         else:
             kind = "info"
-            text = f"{done} / {required} 次运行"
+            text = f"{done} / {required} {unit}"
             last = runs[-1] if runs else None
             note = (
-                f"最近一次运行：{'通过' if str(last.get('status')) == 'completed' else '失败'}"
+                f"最近一条{' golden' if unit == '条 golden' else '运行'}："
+                f"{'通过' if str(last.get('status')) == 'completed' else '失败'}"
                 if last
-                else "任一回滚触发将自动恢复基线。"
+                else (
+                    "激活后立即用 golden 集离线校验，任一失败自动退役并回到基线。"
+                    if unit == "条 golden"
+                    else "任一回滚触发将自动恢复基线。"
+                )
             )
         return CanaryProgress(tuple(segments), text, note, kind, True)
 
@@ -1055,8 +1083,9 @@ class EvolutionViewModel(ViewModel):
         state = str(rollout.get("state") or "")
         done = int(rollout.get("runs_done") or len(rollout.get("runs") or []))
         required = int(rollout.get("runs_required") or rollout.get("canary_min_runs") or CANARY_RUNS)
+        unit = "条 golden" if str(rollout.get("artifact_type") or "") == "parser" else ""
         if state == "active":
-            text, kind = f"灰度已转正 · {done}/{required}", "ok"
+            text, kind = f"灰度已转正 · {done}/{required}{unit}", "ok"
         elif state == "rolled_back":
             text, kind = "灰度已回滚", "error"
         elif state == "restore_failed":
@@ -1095,8 +1124,6 @@ class EvolutionViewModel(ViewModel):
         if status == "validated":
             return PrimaryAction("批准", "approved", True, "primary", confirm_high_risk=risk in {"R2", "R3"})
         if status == "approved":
-            if artifact_type == "parser":
-                return PrimaryAction("灰度不可用", None, False, "none")
             return PrimaryAction("开始灰度", "canary", True, "primary")
         if status in {"canary", "active"}:
             return PrimaryAction("回滚…", "rolled_back", True, "danger", needs_reason=True)

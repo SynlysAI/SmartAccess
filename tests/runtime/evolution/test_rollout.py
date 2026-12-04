@@ -158,7 +158,7 @@ def test_restore_failure_is_surfaced_not_hidden(tmp_path: Path) -> None:
     assert service.lifecycle.status(pid) == "canary"
 
 
-def test_second_canary_and_unsupported_artifact_are_refused(tmp_path: Path) -> None:
+def test_second_canary_is_refused_and_parser_canary_is_supported(tmp_path: Path) -> None:
     facade, strict, pid, _target = _approved(tmp_path, "prop_canary_a")
     service = facade.evolution
     service.transition(pid, "canary")
@@ -187,10 +187,12 @@ def test_second_canary_and_unsupported_artifact_are_refused(tmp_path: Path) -> N
     assert getattr(exc.value, "code", "") == "CANARY_IN_PROGRESS"
 
     service.transition(pid, "rolled_back", reason="reset")
-    with pytest.raises(Exception) as exc:
-        service.rollout.start_canary("prop_parser_001", actor="local:x", reason="")
-    assert getattr(exc.value, "code", "") == "ARTIFACT_NOT_SUPPORTED"
-    assert service.lifecycle.status("prop_parser_001") == "candidate"
+    # parser 灰度（M3-8）：直接部署后由 settle 用仓库 golden 校验，结局只可能是 active / rolled_back
+    service.rollout.start_canary("prop_parser_001", actor="local:x", reason="")
+    service.rollout.settle("prop_parser_001")
+    assert service.rollout.status("prop_parser_001")["state"] in {"active", "rolled_back"}
+    # 没走 lifecycle.transition，审计里没有 approved → canary 这一条；settle 自己补了 canary → 终态
+    assert service.lifecycle.status("prop_parser_001") == service.rollout.status("prop_parser_001")["state"]
 
 
 def test_cli_transition_and_status(tmp_path: Path, capsys) -> None:

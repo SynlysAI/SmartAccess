@@ -206,7 +206,24 @@ class LifecycleManager:
             details=details,
         )
         logger.info("proposal %s moved %s → %s by %s", proposal_id, current, target, who)
+        if target == "canary":
+            self._settle_rollout(proposal_id)
         return record
+
+    def _settle_rollout(self, proposal_id: str) -> None:
+        """parser 灰度在 ``→ canary`` 审计落盘后立即做激活校验；``settle`` 自己写 ``→ active / rolled_back`` 审计。
+
+        anchor / workflow 的 ``settle`` 是空操作（由运行事件监控器驱动）。迁移已经落审计，校验异常只能
+        暴露在灰度状态里，不能再往回滚审计。
+        """
+
+        settle = getattr(self._rollout, "settle", None)
+        if not callable(settle):
+            return
+        try:
+            settle(proposal_id)
+        except Exception:  # noqa: BLE001 - 见 docstring
+            logger.exception("rollout settle failed for %s", proposal_id)
 
     def append(
         self,
