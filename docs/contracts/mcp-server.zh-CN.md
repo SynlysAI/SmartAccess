@@ -1,6 +1,6 @@
 # Unified MCP Server（ScienceDiscovery → SmartAccess）
 
-> 版本：schema_version 1 · 对应 SmartAccess v2.0.0 · 2026-12-04
+> 版本：schema_version 1 · 对应 SmartAccess v2.0.1 · 2026-12-04
 > v2.1 文档变更：移除 `execution_grant`，MCP token 即执行授权。
 > 上游：[三仓库总体方案](../architecture/ai-native-station-overview.zh-CN.md) · [开发 PRD §4](../DEV-PRD-station-intelligence.zh-CN.md)
 > 字段级契约：[interfaces.md](interfaces.md) §14–§21
@@ -94,7 +94,7 @@ SD 侧 custom MCP 配置（示意，字段名以 SD 的配置 schema 为准）�
 | `UNAVAILABLE` | 能力尚未提供 | 没有 parser 处理该文件格式（`no_parser_for_format`，`details.available` 列出已注册版本）、截图失败 |
 | `INTERNAL` | 站端内部错误 | 异常被兜底，details.type 给出异常类名 |
 
-## 5. 工具全表（14）
+## 5. 工具全表（15）
 
 注解是 MCP 标准 `ToolAnnotations`，SD 的治理层可直接据此套策略，无需定制代码。
 
