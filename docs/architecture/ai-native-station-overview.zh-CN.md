@@ -3,6 +3,7 @@
 > 本文档定义 SmartAccess、ScienceDiscovery、SpecLabOS 三个仓库在「站端 RSI」产品中的职责、权威边界、接口与协作方式。
 > **核心边界**：RSI Intelligence（分析、根因推理、候选生成、策略搜索）只属于 ScienceDiscovery；SmartAccess 只实现 **Edge Evolution Runtime**（能力与证据、Proposal 校验、Edge Evaluation、生命周期与安全、确定性失败分类），不建设独立 RSI Intelligence Engine。
 > SmartAccess 侧的产品与开发细节分别见 [产品 PRD](../PRD-station-intelligence.zh-CN.md) 与 [开发 PRD](../DEV-PRD-station-intelligence.zh-CN.md)。
+> v2.1 变更：移除 `execution_grant`，执行授权改为 Unified MCP 的 Bearer token；SpecLabOS 不再签发执行凭据。
 
 ## 1. 一句话定位
 
@@ -28,7 +29,7 @@
 | 仪器能力描述、锚点、工作流、执行事实 | SmartAccess | ScienceDiscovery 只能读取 capability 与 trace，不能直接改 |
 | 改进策略、候选 mutation 的生成 | ScienceDiscovery | SmartAccess 只校验提案是否合法、安全、未过期，不替它搜索 |
 | Proposal 校验结论、Evaluation Result、产物发布与回滚 | SmartAccess | ScienceDiscovery 依据 Evaluation Result 决定下一轮提案，不能跳过校验直接改产物 |
-| 用户、项目、样品、预约、ACL、审计 | SpecLabOS | 两者都校验其签发的凭据，不自建账号体系 |
+| 用户、项目、样品、预约、ACL、审计 | SpecLabOS | 业务治理与审计；SA/SD 不自建账号体系，但 SA 的执行授权改为 MCP token，不再校验 SpecLabOS 签发的执行凭据 |
 | 原始数据文件 | SmartAccess（站端只读原始库） | SpecLabOS 保留归档副本，ScienceDiscovery 通过 manifest 引用 |
 | 模板与任务下发 | SpecLabOS | SmartAccess 执行；ScienceDiscovery 不参与平台任务回路 |
 
@@ -36,7 +37,7 @@
 
 1. **SmartAccess 不做 Agent。** 设备 Agent、数据 Agent、工作流 Agent 一律是 ScienceDiscovery 的 Specialist（角色 + 技能 + 工具域）。SmartAccess 保持确定性、可审计、可回滚。
 2. **ScienceDiscovery 不碰坐标。** 工具面不提供任何「按坐标点击」的能力；只有 `resolve_anchor` 返回候选与置信度，执行必须走 `execute_approved_workflow`。
-3. **SpecLabOS 不进高频回路。** 它签发执行凭据、回收事实，不参与 RSI 迭代。RSI 的延迟预算里不允许出现一次跨广域网调用。
+3. **SpecLabOS 不进高频回路。** 它负责业务治理与审计，不参与 SA 的执行授权；SA 的执行授权由 MCP token 承担。RSI 的延迟预算里不允许出现一次跨广域网调用。
 4. **SmartAccess 不做 RSI Intelligence。** 不实现候选生成、策略搜索、科研根因推理，不训练模型，不让 LLM 直接修改仪器控制代码。SmartAccess 内部不出现任何「提案生成器」；LLM 只在「AI 能力访谈」里产能力草稿，且必须逐条人工确认、草稿不可执行，不属于 Proposal 回路。
 5. **Proposal 不等于生效。** Candidate 未通过 Edge Evaluation 不得 `approved`，未经 Canary 不得 `active`；确定性安全规则优先于任何提案。
 
@@ -75,7 +76,7 @@ ScienceDiscovery 与 SmartAccess **同机双开**在仪器工位机上，SpecLab
 │  │                                      │    │ Data Collector · Parser      │  │
 │  │                                      │    │ Edge Evaluation · Lifecycle  │  │
 │  │                                      │    │ Trace & Evidence Bundle      │  │
-│  └────────────────────────────────────┘    │ Grant Verifier               │  │
+│  └────────────────────────────────────┘    │ MCP Access Control           │  │
 │                                            └──────────────┬───────────────┘  │
 │                                                           │ Win32·X11/UIA/SDK │
 │                                                    ┌──────▼────────┐        │
@@ -114,7 +115,6 @@ ScienceDiscovery 与 SmartAccess **同机双开**在仪器工位机上，SpecLab
 | Improvement Proposal（提交改进提案） | SD → SA | SmartAccess | MCP tool `submit_proposal`（同步返回 12 项校验结果） | 低频 |
 | Evaluation Result（返回工程验证结论） | SA → SD | SmartAccess | 随 `submit_proposal` 同步返回 intake 结论；M3 评测结果经只读工具取回 | 低频 |
 | 进化请求 / 运行通知 | SA → SD | ScienceDiscovery | SD REST API 或 webhook，**不是 MCP** | 低频 |
-| Execution Grant | SpecLabOS → SA | SpecLabOS（签发）/ SmartAccess（校验） | HTTP + 签名凭据 | 每次执行 |
 | 任务 / 模板 / 状态 / trace / 数据归档 | SA ↔ SpecLabOS | SpecLabOS | 现有 REST + RabbitMQ + DataHub | 中频 |
 
 ### 4.3 为什么只有一个 MCP Server
@@ -163,26 +163,14 @@ SmartAccess 服务端做四件事，缺一不可：**校验 schema 与白名单 
 
 **提案不等于生效。** `submit_proposal` 只把提案落盘为 `candidate`（或 `rejected`）；真正生效要经过 Edge Evaluation、人工批准、canary 三道关（见 `interfaces.md` §21）。
 
-### 4.6 Execution Grant（SpecLabOS → SA）
+### 4.6 MCP 访问授权（SD → SA）
 
-每次真实执行前必须持有有效凭据。凭据回答四个问题：谁批准、对哪台设备、用哪个 workflow revision、参数允许什么范围。
+v2.1 起，`execution_grant` 从架构中移除。SpecLabOS 不再签发执行凭据；SA 的执行授权由 Unified MCP 的访问控制承担。
 
-```json
-{
-  "grant_id": "grant_20261130_0007",
-  "subject": "user:zhangsan",
-  "instrument_id": "氟基-2236实验室-元能极片电阻仪-01",
-  "workflow_revision": "sha256:4a11...",
-  "parameters": { "voltage": { "min": 0.0, "max": 5.0 } },
-  "scope": ["execute"],
-  "issued_at": "2026-11-30T09:12:00+08:00",
-  "expires_at": "2026-11-30T11:12:00+08:00",
-  "approver": "user:lisi",
-  "signature": "HS256:..."
-}
-```
-
-校验顺序：签名 → 有效期 → 设备匹配 → revision 匹配 → 参数范围 → 作用域。任一失败则拒绝执行，且不产生部分执行。
+- **连接层**：MCP 只绑 loopback（`127.0.0.1:7010`），调用方必须持有正确 Bearer token（`<workspace>/station/mcp_token`，0600，可轮换）。
+- **执行层**：`prepare_run(workflow, parameters?, mode?)` 做工作流/锚点/能力/参数校验与预检，`execute_approved_workflow(run_id)` 复核 revision 与运行锁后真跑；两段式执行、运行锁、revision 校验、R2 人工确认、R3 不自主执行保持不变。
+- **身份**：SA 不区分调用方是哪个 SD 实例或哪个人；MCP 连接层只证明「持有 token」。审计依赖 MCP 调用记录（`trace_id`）+ run trace 的 `workflow_revision` / `anchors_revision` / `capability_revision`。
+- **风险与缓解**：token 泄露 = 执行权泄露；loopback 只限制网络暴露，不限制本机进程。缓解：token 文件 0600、支持轮换、调用日志只记元数据、R2 人工确认、R3 不自主执行。
 
 ### 4.7 现有 SpecLabOS 链路
 
@@ -199,8 +187,7 @@ SmartAccess 服务端做四件事，缺一不可：**校验 schema 与白名单 
 ```text
 SD 会话（科研意图）
   → 实验 Manifest（sample × instrument × protocol × parameters × acceptance）
-  → SpecLabOS 签发 execution_grant
-  → SD 调 prepare_run(grant, workflow_revision)
+  → SD 调 prepare_run(workflow, parameters, mode)
   → SA 校验：窗口存在 / 锚点可定位 / 动作在能力内 / 参数在范围 / 风险级允许
   → SD 调 execute_approved_workflow
   → SA 执行 → 每步写 run_trace.jsonl
@@ -250,7 +237,7 @@ SD 会话（科研意图）
 | --- | --- | --- |
 | ScienceDiscovery 未运行 | SmartAccess 全部现有功能正常；MCP 端点仍就绪 | 无 |
 | MCP 连接中断（执行中） | SmartAccess 继续跑完当前运行，事件本地缓冲；SD 重连后用 `get_run_trace` 补齐 | SD 侧提示「正在补齐事实」 |
-| execution_grant 缺失 / 过期 | 拒绝执行，返回 `PERMISSION_DENIED`，不产生部分执行 | SA 弹审批提示 |
+| MCP token 缺失 / 错误 | 拒绝调用，返回 `401 UNAUTHORIZED` | SA 提示检查 MCP 连接 / token |
 | SpecLabOS 断连 | 沿用现有 outbox 重试与本地模板副本 | 现有行为不变 |
 | 能力描述与实际界面不符 | 执行前校验失败，转人工 | 阻塞确认弹窗 |
 
@@ -261,8 +248,8 @@ SD 会话（科研意图）
 | 级别 | 定义 | 自主性 |
 | --- | --- | --- |
 | R0 | 只读（截图、OCR、读状态） | 全自动 |
-| R1 | 可逆的界面动作（切换标签、输入参数） | 全自动，需 grant |
-| R2 | 改变设备状态（启动测量、切换模式） | 需 grant + 人工确认 |
+| R1 | 可逆的界面动作（切换标签、输入参数） | 全自动，需 MCP 访问 |
+| R2 | 改变设备状态（启动测量、切换模式） | 需 MCP 访问 + 人工确认 |
 | R3 | 物理危险（激光、加热、运动、化学） | v1 完全排除在自主之外 |
 
 ### 8.2 明确排除
@@ -276,7 +263,7 @@ SD 会话（科研意图）
 
 ### 8.3 审计
 
-每次执行必须记录 `grant_id`、`workflow_revision`、`anchors_revision`、`mode`（live / shadow）。审计字段进入 trace，随 evidence bundle 一起固化。
+每次执行必须记录 `trace_id`、`workflow_revision`、`anchors_revision`、`capability_revision`、`mode`（live / shadow）。审计字段进入 trace，随 evidence bundle 一起固化。
 
 ## 9. 协作节奏
 
@@ -284,7 +271,7 @@ SD 会话（科研意图）
 | --- | --- | --- | --- |
 | 契约 RFC | 按需 | SA + SD | `docs/contracts/` 变更 + 版本号 |
 | 联调 | 双周 | SA + SD | 端到端录像 + 问题清单 |
-| 平台对齐 | 月度 | SA + SpecLabOS | grant 接口与字段映射确认 |
+| 平台对齐 | 月度 | SA + SpecLabOS | 业务数据 / 审计接口与字段映射确认 |
 | RSI 评审 | 每季度 | 三方 | 进化报告与基线更新 |
 
 契约变更流程：RFC（问题描述 + 字段表 + 兼容性说明）→ 双方评审 → 落 `docs/contracts/examples/` → 双方契约测试通过 → 发布。
@@ -297,7 +284,7 @@ SD 会话（科研意图）
 | Capability | 仪器「能做什么」的结构化描述，含动作、参数、约束、风险级 |
 | Experiment Manifest | 一次实验的完整绑定：样品 × 设备 × 协议版本 × 参数 × 验收标准 |
 | Evidence Bundle | 一次运行的全部证据（trace、截图、OCR 裁剪、解析结果）的内容寻址包 |
-| Execution Grant | 业务系统签发的短时执行凭据 |
+| MCP 访问授权 | 通过 Unified MCP 的 Bearer token 获得的执行授权；token 是唯一执行授权边界 |
 | Edge Evolution Runtime | SmartAccess 内负责 Proposal 校验、Edge Evaluation、生命周期与安全发布的运行时；不是 RSI Intelligence |
 | RSI Intelligence | ScienceDiscovery 内负责分析、根因推理、候选生成与策略搜索的部分；SmartAccess 不实现 |
 | Improvement Proposal | SD 向 SA 提交的结构化改进提案：基线 revision + 白名单 mutation + 可追溯证据 + 评测要求 |

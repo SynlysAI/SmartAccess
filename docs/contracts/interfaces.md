@@ -25,7 +25,6 @@
 | `run_trace.jsonl` | 定义步骤级事实运行轨迹 | run service、executor、observer | 执行页、审计、平台补传任务 | [run_trace.jsonl](examples/run_trace.jsonl) |
 | `eval_case.yaml` | 定义回归评测场景 | QA/自动化工程师 | eval harness | [eval_case.yaml](examples/eval_case.yaml) |
 | `instrument_capability.yaml` | 定义仪器能做什么：动作、参数、风险级、数据产物（M1） | 接入工程师 / AI 访谈草稿 | capability loader、MCP `validate_workflow` / `prepare_run` | [windows_calculator](examples/windows_calculator/instrument_capability.yaml) · [serial_debug_assistant_udp](examples/serial_debug_assistant_udp/instrument_capability.yaml) |
-| `execution_grant` | SpecLabOS 签发的短时执行凭据（跨仓库，M1） | SpecLabOS（签发） | SmartAccess grant verifier、MCP `prepare_run` / `execute_approved_workflow` | 见 §15 |
 | Unified MCP | ScienceDiscovery 调用站端能力的唯一通道（M1） | SmartAccess（Server） | ScienceDiscovery（Client） | [mcp-server.zh-CN.md](mcp-server.zh-CN.md) |
 | `improvement_proposal.yaml` | ScienceDiscovery 提交的结构化改进提案（跨仓库，Edge Evolution Runtime，M3） | ScienceDiscovery（RSI Intelligence） | SmartAccess Proposal Intake、Edge Evaluation | [improvement_proposal.yaml](examples/evolution/improvement_proposal.yaml) |
 | `evaluation_result.yaml` | SmartAccess 对 candidate 的工程验证结论（跨仓库，M3） | SmartAccess Edge Evaluation | ScienceDiscovery（决定下一轮改进） | [evaluation_result.yaml](examples/evolution/evaluation_result.yaml) |
@@ -214,7 +213,6 @@
 | `failure_evidence` | 可选（v1.5.0），归因依据：`status` / `error_type` / `incident_type` / `matched` / `attempts` / `actual_text_present` / `ocr_confidence` / `timeout_seconds` / `precheck_passed` |
 | `evidence_bundle` | 可选，证据包哈希 |
 | `mode` | 可选，`live` / `shadow_replay` / `shadow_dry_run`；旧记录缺省按 `live` 解释 |
-| `grant_id` | 可选，授权本次执行的 `execution_grant.grant_id`；UI 发起的运行为空 |
 
 ### 8.3 责任边界
 
@@ -428,48 +426,9 @@
 **边界**：访谈属于「仪器能力发现 + 人工确认」，是 Capability & Evidence 的一部分，**不是 RSI Intelligence**：模型只产草稿，不产提案；
 草稿必须逐条人工确认才能成为 `draft`，`draft` 不能执行；访谈产物不进入 §19 的 Proposal → Evaluation 回路。
 
-## 15. `execution_grant`
+## 15. `execution_grant`（已移除）
 
-### 15.1 用途
-
-每次真实执行前必须持有的短时凭据，回答：谁批准、对哪台设备、用哪个 workflow revision、参数允许什么范围。
-SpecLabOS 签发，SmartAccess 验签；ScienceDiscovery 原样透传给 `prepare_run`。
-
-### 15.2 字段
-
-```json
-{
-  "grant_id": "grant_20261130_0007",
-  "subject": "user:zhangsan",
-  "instrument_id": "氟基-2236实验室-元能极片电阻仪-01",
-  "workflow_revision": "sha256:4a11...",
-  "parameters": { "value": { "min": 0.0, "max": 5.0 }, "set_voltage.value": {"min": 0.0, "max": 3.0} },
-  "scope": ["execute"],
-  "issued_at": "2026-11-30T09:12:00+08:00",
-  "expires_at": "2026-11-30T11:12:00+08:00",
-  "approver": "user:lisi",
-  "signature": "HS256:<jwt>"
-}
-```
-
-| 字段 | 说明 |
-| --- | --- |
-| `workflow_revision` | 必须是 `sha256:<64 hex>`，且等于被执行工作流的 `content_revision` |
-| `parameters` | 键为裸参数名（对该名字的所有参数生效）或 `"<step_id>.<name>"`（只约束该步骤）；值为 `{min, max, allowed[]}`。**只管范围，不管类型**（类型由 capability 负责） |
-| `scope` | 非空；执行需要包含 `execute` |
-| `issued_at` / `expires_at` | ISO 8601；无时区按 UTC 解释；`expires_at` 必须晚于 `issued_at` |
-| `signature` | `HS256:` + JWT，claims 为上述字段投影（含 `iat`/`exp` 取整到秒），密钥 `SMARTACCESS_GRANT_SECRET` |
-
-### 15.3 验签顺序
-
-**签名 → 有效期 → 设备 → revision → 参数 → 作用域**。任一失败返回 `PERMISSION_DENIED`，`details.step` 指出卡在哪一步，且不产生部分执行。
-签名步骤同时校验「凭据字段 == 被签名的 claims」，防止签完再改字段。
-未配置 `SMARTACCESS_GRANT_SECRET` 时，`prepare_run` / `execute_approved_workflow` 一律 `PERMISSION_DENIED`。
-
-### 15.4 责任边界
-
-- SpecLabOS 负责签发与密钥分发；SmartAccess 只验不签（`issue_grant` 仅供本地开发与测试）。
-- 接口：`smartaccess.station.grant.{issue_grant, verify_grant}`。
+v2.1 起，`execution_grant` 从契约中移除。SA 的执行授权由 Unified MCP 的 Bearer token 承担；参数范围只由 capability 负责。本节保留编号以避免外部引用断裂。
 
 ## 16. Unified MCP Server
 
@@ -485,7 +444,7 @@ SA → SD 的反向通知走 SD 的 REST/webhook，不走 MCP。完整接入说�
 | 传输 | Streamable-HTTP（stateless，JSON 响应） |
 | 地址 | `http://127.0.0.1:7010/mcp`；仅 loopback，非 loopback 拒绝启动 |
 | 健康检查 | `GET /healthz`，不需要 token |
-| 鉴权 | `Authorization: Bearer <token>`；token 来自 `SMARTACCESS_MCP_TOKEN` 或 `<workspace>/station/mcp_token`（0600） |
+| 鉴权 | `Authorization: Bearer <token>`；token 来自 `SMARTACCESS_MCP_TOKEN` 或 `<workspace>/station/mcp_token`（0600）；**token 即执行授权，持有正确 token 的调用方可执行** |
 | 开关 | `SMARTACCESS_MCP_ENABLED`，默认 `false`；关闭时零开销 |
 | 依赖 | `smartaccess[mcp]`；缺失时 warning 并跳过 |
 | 桌面管理（v1.5.0） | 「系统设置 → AI 接管」可启停 / 改地址端口 / 轮换 token，保存即生效；状态 `running` / `stopped` / `error` + `reason`，端口冲突进入 `error` 并可改配置恢复 |
@@ -498,7 +457,7 @@ SA → SD 的反向通知走 SD 的 REST/webhook，不走 MCP。完整接入说�
 { "ok": false, "error": { "code": "NOT_FOUND", "message": "...", "details": {} }, "trace_id": "mcp_01J..." }
 ```
 
-错误码：`UNAUTHORIZED` / `INVALID_ARGUMENT` / `NOT_FOUND` / `PRECONDITION_FAILED` / `PERMISSION_DENIED` / `CONFLICT` / `UNAVAILABLE` / `INTERNAL`。
+错误码：`UNAUTHORIZED` / `INVALID_ARGUMENT` / `NOT_FOUND` / `PRECONDITION_FAILED` / `CONFLICT` / `UNAVAILABLE` / `INTERNAL`。
 业务错误不置 MCP `isError`，SD 只认 `ok`。
 
 ### 16.4 工具面（14）
@@ -514,20 +473,20 @@ SA → SD 的反向通知走 SD 的 REST/webhook，不走 MCP。完整接入说�
 | evidence | `get_run_trace` / `get_evidence_bundle` | read-only |
 | evolution | `submit_proposal` | 写：校验 Improvement Proposal（§19）并落盘为 `candidate` / `rejected`；不改变任何产物 |
 
-**工具面不存在坐标级操作。** `prepare_run` 顺序：grant 契约 → 工作流契约 → 锚点/能力校验 → 参数绑定与范围 → grant 验签 → 仪器忙检查 → 窗口/锚点预检。
-`execute_approved_workflow` 顺序：run 存在 → 未执行过 → grant 未过期 → anchors/capability revision 未变 → grant 再验签 → 仪器未占用 → 加锁 → `start_run(trigger_source="mcp")`。
+**工具面不存在坐标级操作。** `prepare_run` 顺序：工作流契约 → 锚点/能力校验 → 参数绑定与范围 → 仪器忙检查 → 窗口/锚点预检。
+`execute_approved_workflow` 顺序：run 存在 → 未执行过 → anchors/capability revision 未变 → 仪器未占用 → 加锁 → `start_run(trigger_source="mcp")`。
 能力描述 `lifecycle` 不是 `active`（`draft` / `deprecated`）时：`validate_workflow` 照常校验但在 `warnings` 里提示，`prepare_run` 直接 `PRECONDITION_FAILED`（`details.capability_lifecycle`），`execute` 复核时同样拒绝。
 
 ### 16.5 运行上下文
 
-`prepare_run` / `execute` 产生的会话携带 `RunContext{mode, experiment_id, case_id, grant_id, revisions}`，orchestrator 把它写进每条 trace：
-`mode`（`live` / `shadow_dry_run`）、`experiment_id`（取 `workflow.metadata.experiment_id`）、`grant_id`、`revisions{anchors, workflow}`。
+`prepare_run` / `execute` 产生的会话携带 `RunContext{mode, experiment_id, case_id, revisions}`，orchestrator 把它写进每条 trace：
+`mode`（`live` / `shadow_dry_run`）、`experiment_id`（取 `workflow.metadata.experiment_id`）、`revisions{anchors, workflow}`。
 非 `live` 模式**一律不产生真实输入**：跳过人工确认栅栏与执行器，只做动作前校验与动作后观测，trace 的 `provider_mode = dry_run`。
 
 ### 16.6 责任边界
 
 - SD 负责理解、编排、分析、根因推理、候选生成与策略搜索（RSI Intelligence）；SA 负责确定性执行、安全校验、事实记录、Proposal 校验、Edge Evaluation 与发布生命周期（Edge Evolution Runtime）。
-- 任何真实执行都必须有有效 grant；R3 永不进入自主集；R2 由桌面端人工确认把关。
+- 任何真实执行都必须通过 MCP 访问授权（Bearer token）；R3 永不进入自主集；R2 由桌面端人工确认把关。
 - SA 不生成提案、不调用模型做决策；`submit_proposal` 只校验与落盘，`candidate` 不等于生效（§21）。
 - 接口：`smartaccess.station.mcp_server.{mcp_preflight, start_mcp_server, build_mcp_app, register_tools, McpServerHandle}`、`smartaccess.station.mcp_tools.StationToolset`、`smartaccess.station.mcp_call_log.McpCallLog`、`smartaccess.station.run_lock.InstrumentRunLock`；桌面侧由 `RuntimeFacade.{start_mcp_server, mcp_status, apply_mcp_settings, regenerate_mcp_token, mcp_recent_calls}` 管理。
 

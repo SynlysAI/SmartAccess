@@ -39,7 +39,6 @@ src/smartaccess/
 │   ├── mcp_tools.py                  # 14 个工具的注册、schema、错误映射
 │   ├── capability.py                 # 能力描述：模型、加载、校验
 │   ├── capability_interview.py       # AI 访谈：扫描 → 草稿 → 人工确认
-│   ├── grant.py                      # execution_grant 验签
 │   ├── evidence.py                   # evidence bundle 打包
 │   └── config_store.py               # station_config 版本库 + golden baseline
 ├── runtime/evolution/                # Edge Evolution Runtime（不是 RSI Intelligence）
@@ -78,7 +77,6 @@ src/smartaccess/
 └── shared/contracts/
     ├── capability.py                 # 新增
     ├── data_asset.py                 # 新增
-    ├── grant.py                      # 新增
     ├── revision.py                   # 内容哈希
     └── evolution/                    # 跨仓库契约：improvement_proposal / evaluation_result / lifecycle  ✅ v1.5.0
 ```
@@ -95,7 +93,7 @@ src/smartaccess/
 | `runtime/application/facade.py` | 暴露 MCP 所需入口；持有 McpServerHandle，`mcp_status / apply_mcp_settings / regenerate_mcp_token / mcp_recent_calls`；`start_shadow_dry_run / failure_attributions / run_context_summary / export_evidence_bundle` | M1 + M-UI |
 | `bootstrap/__init__.py` | `facade.start_mcp_server()`，不再丢弃句柄 | M-UI |
 | `runtime/orchestration/orchestrator.py` | 归因那一刻的 `failure_confidence / failure_reason / failure_evidence` 一并写进 trace | M-UI |
-| `shared/config/settings.py` | mcp / grant 配置（evolution 当前无独立配置，走工作区目录） | M1 |
+| `shared/config/settings.py` | mcp 配置（evolution 当前无独立配置，走工作区目录） | M1 |
 | `desktop/pages/` | M-UI：设置页 MCP 分组、校准页能力访谈、监控页空跑 / 归因 / 证据包、概览离线评测、数据页复算校验 | M2 + M-UI；进化页随 M3 |
 
 ---
@@ -158,7 +156,7 @@ src/smartaccess/
 ### 4.2 交付物
 
 - `instrument_capability.yaml` 契约与加载器
-- `execution_grant` 验签
+- MCP 访问鉴权（Bearer token）
 - MCP Server（loopback，可开关）+ 14 个工具
 - 运行时支持 `mode` 与运行锁
 - AI 访谈（能力草稿）
@@ -169,12 +167,12 @@ src/smartaccess/
 | 编号 | 任务 | 文件 | 做法 | 验收 | 状态 |
 | --- | --- | --- | --- | --- | --- |
 | M1-1 | capability 契约 | `shared/contracts/capability.py`、`station/capability.py` | 引用闭合校验、自动算 revision、拒绝 R3 进自主集 | 3 条负例：引用不存在 / R3 动作 / 参数越界 | ✅ v1.4.0 |
-| M1-2 | grant 验签 | `shared/contracts/grant.py`、`station/grant.py` | HS256（PyJWT）；顺序：签名→有效期→设备→revision→参数→作用域 | 6 类失败各一条单测 | ✅ v1.4.0 |
+| M1-2 | grant 验签（v2.1 已移除） | `shared/contracts/grant.py`、`station/grant.py` | 原 HS256（PyJWT）六步验签；v2.1 起改为 MCP 访问鉴权（Bearer token） | 错 token / 无 token → `401 UNAUTHORIZED` | ✅ v1.4.0；v2.1 supersede：grant 移除，改为 MCP 访问鉴权 |
 | M1-3 | MCP 骨架 | `station/mcp_server.py` | `FastMCP` + Streamable-HTTP，`127.0.0.1:7010`，静态 Bearer token | 关闭开关时零开销；错 token 返回 401 | ✅ v1.4.0 |
 | M1-4 | instrument 组 | `station/mcp_tools.py` | 5 个只读工具 | `resolve_anchor` 只返回候选，无点击能力 | ✅ v1.4.0 |
-| M1-5 | workflow 组 | 同上 | 4 个工具；`execute` 校验 grant/过期/占用/revision | 无 grant 执行 → `PERMISSION_DENIED` 且零 UI 动作 | ✅ v1.4.0 |
+| M1-5 | workflow 组 | 同上 | 4 个工具；`execute` 校验 revision/占用/运行锁 | 无 token → `UNAUTHORIZED` 且零 UI 动作 | ✅ v1.4.0；v2.1 supersede：不再校验 grant |
 | M1-6 | data + evidence 组 | 同上 | 2 + 3 个工具；`parse_data_asset` 在 M2 前固定 `UNAVAILABLE` | `get_run_trace` 支持游标 | ✅ v1.4.0 |
-| M1-7 | 运行时改造 | `orchestrator.py`、`run_session_service.py`、`domain/run_session.py` | `RunContext`（mode / experiment_id / grant_id / revisions）写进 trace；按仪器加锁；非 `live` 模式跳过执行器与确认栅栏 | 影子干跑不产生真实输入事件 | ✅ v1.4.0 |
+| M1-7 | 运行时改造 | `orchestrator.py`、`run_session_service.py`、`domain/run_session.py` | `RunContext`（mode / experiment_id / case_id / revisions）写进 trace；按仪器加锁；非 `live` 模式跳过执行器与确认栅栏 | 影子干跑不产生真实输入事件 | ✅ v1.4.0；v2.1 supersede：`grant_id` 移除 |
 | M1-8 | AI 访谈 | `station/capability_interview.py`；向导 UI `desktop/widgets/capability_dialogs.py` | 扫描→截图→UIA→草稿→逐条确认→保存草稿 / 激活 | 草稿可存为 Draft | ✅ 引擎 v1.4.0（扫描 / 归一化 / 逐条确认 / 落盘 / 激活）；✅ 三阶段向导 UI v1.5.0（M-UI UI-2，见「M-UI」节） |
 | M1-9 | 协议测试 | `tests/station/test_mcp_tools.py`、`tests/station/test_mcp_server.py` | 直打 toolset + `mcp` client 真连 Streamable-HTTP | 每工具 1 正例 + 1 错误码；工具面无坐标工具 | ✅ v1.4.0 |
 | M1-10 | SD 联调 | 双方 | 配 custom MCP → 全链路 | 端到端录像；断连重连可补齐 | ⏳ 等 SD 排期；**前置就绪**：`smartaccess-mcp-rehearsal` 真实 transport 全链路 31 步 + 录制 fixture `docs/contracts/fixtures/mcp_rehearsal.json`（含断连补齐、cancel 两种语义、草稿拒绝、CONFLICT/NOT_FOUND/isError） |
@@ -182,25 +180,25 @@ src/smartaccess/
 **M1 实施备注（v1.4.0）**
 
 - `mcp` 作为可选依赖 `smartaccess[mcp]`；`sse-starlette` 必须 `<3`（3.x 要求 `starlette>=0.49`，与 fastapi 0.116 的 `starlette<0.48` 冲突）。
-- grant 的 `parameters` 键支持 `"<step_id>.<name>"` 限定形式，解决多个动作共用 `value` 参数名时的歧义；grant 只管范围，类型由 capability 负责。
+- 参数范围只由 capability 的参数定义负责；v2.1 起 grant 的 `parameters` 范围约束已移除。
 - `prepare_run.parameters` 以步骤 ID 为键：标量 = 该动作唯一参数，字典 = 按参数名。
 - 运行锁是进程内的，按 `instrument_id`；UI 发起的活跃会话同样让 MCP 返回 `CONFLICT`。锁在会话终态后惰性回收，不依赖后台线程。
 - `shadow_replay` 在 M3-7 影子执行器落地前被 `prepare_run` 拒绝；`shadow_dry_run` 已可用。
 - 能力描述新增 `lifecycle: active|draft|deprecated`（缺省 `active` 兼容旧文件）。AI 访谈产出的草稿是 `draft`，`prepare_run` / `execute` 一律 `PRECONDITION_FAILED`；`validate_workflow` 只在 `warnings` 提示。`activate_capability` 做状态流转，「跑通 3 次回归才能激活」是产品层门禁，由 UI / 治理流程把关。
 - 访谈引擎是四个纯函数 + 门面入口：`scan_instrument`（锚点表 + 整窗截图 + 裁剪 + 观测区 OCR + 可选 UIA，任何一步失败只降级）、`normalize_capability_draft`（丢未知锚点、夹紧风险级、修参数形状、补置信度，所有修正写进 rationale）、`apply_decisions`（`accept / modify / reject / exclude`，未全部处理不能保存，修改违反安全规则直接拒绝）、`save_capability` / `activate_capability`。UIA 读取基于可选的 `pywinauto`，**未在真机验证**。
-- 联调前置（`station/mcp_rehearsal.py`）：同一套脚本既能起内嵌 stub 站点录制 fixture，也能用 `--url/--token-file/--grant-secret` 打真实桌面端；联调当天只剩「换 token 跑一遍」。
+- 联调前置（`station/mcp_rehearsal.py`）：同一套脚本既能起内嵌 stub 站点录制 fixture，也能用 `--url/--token-file` 打真实桌面端；联调当天只剩「换 token 跑一遍」。
 - MCP 生命周期（v1.5.0 M-UI）：`bootstrap.run_desktop` 不再丢弃 `McpServerHandle`，统一由 `facade.start_mcp_server()` 持有；`facade.mcp_status()` 返回 `running / stopped / error` + `reason`，`apply_mcp_settings()` 保存即生效（写用户配置 → 改进程配置 → 停旧起新；**值未变且服务已在目标状态时不重启**，「已启用但未运行」时应用即重试），非 loopback 直接拒绝，端口冲突进入 `error` 并可改端口恢复（启动失败写 warning/error 日志），`regenerate_mcp_token()` 轮换工作区 token 文件并重启生效（`token_source = env` 时拒绝，`config` 时让位给文件 token）；进程环境变量覆盖界面设置时在 `warning` 里明示。每次工具调用经 `_envelope()` 记入 `station/mcp_call_log.py`（只记 tool / ok / error_code / trace_id / 耗时，不记参数、结果、token）。
 
 ### 4.4 接口变更
 
 **新增对外接口（MCP Server）**：14 个工具，规格见附录 B。
 
-**新增跨仓库契约**：`execution_grant`（与 SpecLabOS 约定）。
+**新增跨仓库契约**：无。v2.1 起 `execution_grant` 已移除；MCP 访问由 SA 的 Bearer token 承担。
 
 ### 4.5 测试
 
 - 协议：`tests/station/test_mcp_tools.py`。
-- 安全：无 grant、过期 grant、越界参数、revision 不匹配、设备占用，各一条。
+- 安全：无 token / 错 token、越界参数、revision 不匹配、设备占用，各一条。
 - 兼容：SD 未运行时既有功能 100% 可用（跑一遍现有测试集）。
 
 ### 4.6 退出标准
@@ -214,7 +212,7 @@ src/smartaccess/
 | 对方 | 联调内容 | 产出 |
 | --- | --- | --- |
 | ScienceDiscovery | custom MCP 配置、工具调用、断连重连 | 端到端录像 + 问题清单 |
-| SpecLabOS | grant 签发接口字段与签名方式 | 接口文档 + 联调记录 |
+| SpecLabOS | 业务数据 / 审计接口与字段映射 | 接口文档 + 联调记录 |
 
 ---
 
@@ -368,7 +366,7 @@ src/smartaccess/
 ### 6.7 与其他仓库的联调点
 
 - ScienceDiscovery：Proposal 字段与错误语义对齐、scorecard 语义对齐、paired 检验结果互认、Evaluation Result 消费。
-- SpecLabOS：审批人与 grant 作用域对齐——Proposal 不能绕过 Execution Grant。
+- SpecLabOS：审批人与业务权限对齐——Proposal 不能绕过 MCP 访问授权与人工确认。
 
 ---
 
@@ -392,7 +390,7 @@ src/smartaccess/
 | --- | --- | --- | --- |
 | AI 接管 | 顶栏 `StatusPill`（点击跳设置）· 系统设置「AI 接管（Unified MCP）」分组 · 右侧系统状态一行 | 启停、loopback 地址 / 端口、token（掩码 / 留空自动生成 / 重新生成）、状态 + 原因、最近 10 次调用元数据 | `facade.mcp_status()`（`McpServerHandle.alive`）、`apply_mcp_settings()`、`regenerate_mcp_token()`、`mcp_recent_calls()` ← `station/mcp_call_log.py` |
 | 仪器认知 | 设备接入与校准页：左侧「已保存设备」列表下方「能力访谈」「能力详情」按钮（设备级，Secondary）、设备列表「能力 active / draft / 未编写」徽标、右键「能力详情…」；锚点工具栏只保留锚点级动作 | 三阶段向导（扫描 → 逐条确认 → 保存草稿 / 激活）、详情（lifecycle / revision / 动作 / 数据产物 / 排除项） | `facade.scan_instrument_capability / draft_capability / save_capability_draft / activate_capability`；`CapabilityDraft.to_confirm_table()`；`ActionDecision` |
-| 运行可信度 | 运行监控页：头部「空跑」、会话审计区「运行上下文」「失败归因」、日志面板「导出证据包」 | 空跑不执行真实输入；看到模式 / 触发来源 / grant / revisions / provider_mode；归因类别 · 置信度 · 理由 · 证据；导出内容寻址证据包 | `RunContext(mode="shadow_dry_run")`；trace 新字段 `failure_confidence / failure_reason / failure_evidence`；`facade.run_context_summary / failure_attributions / export_evidence_bundle` |
+| 运行可信度 | 运行监控页：头部「空跑」、会话审计区「运行上下文」「失败归因」、日志面板「导出证据包」 | 空跑不执行真实输入；看到模式 / 触发来源 / MCP trace_id / revisions / provider_mode；归因类别 · 置信度 · 理由 · 证据；导出内容寻址证据包 | `RunContext(mode="shadow_dry_run")`；trace 新字段 `failure_confidence / failure_reason / failure_evidence`；`facade.run_context_summary / failure_attributions / export_evidence_bundle` |
 | 可度量 | 运行概览「离线评测」卡 | 运行全部（每场景一次）、采集基线（5 次）、最近一次通过 / 失败 / 耗时、已有基线（设备分组 · repeat · 稳定性）、明细表 | `eval.runner.run_all_cases()`、`eval.baseline.collect_baseline()` → `workspace/rsi/baseline/<id>/baseline.json` |
 | 数据资产 | 数据资产页头部「复算校验」 | 资产 / 解析记录 / 可复现 / 不一致 / 解析异常 / 原始对象损坏；只读明细 | `DataIntelligenceService.reparse_all(verify_objects=True, repair=False)` → `ReparseReport.to_dict()` |
 
@@ -405,7 +403,7 @@ src/smartaccess/
 - `RunTraceRecord` 新字段全部可选：旧 trace 可加载，UI 把缺少归因详情的记录标为「旧记录」，不重新推断。
 - `ReparseReport`：只读；`repair=False` 时永远不会改写已有解析结果。
 
-**必须遵守**：MCP 只允许 loopback；token / grant_secret 不进界面明文、日志与调用记录；空跑仍真实执行 `wait` / `ocr`；离线评测结果来自 Runner 真实返回，不硬编码通过率（找不到 case 目录时如实显示「未找到场景」）；基线分组是 case 所属配置的设备，不代表真实设备已连接运行。
+**必须遵守**：MCP 只允许 loopback；token 不进界面明文、日志与调用记录；空跑仍真实执行 `wait` / `ocr`；离线评测结果来自 Runner 真实返回，不硬编码通过率（找不到 case 目录时如实显示「未找到场景」）；基线分组是 case 所属配置的设备，不代表真实设备已连接运行。
 
 **测试**：`tests/station/test_mcp_call_log.py`、`tests/integration/test_facade_mcp.py`、`tests/integration/test_failure_attribution.py`、`tests/desktop/test_settings_mcp.py`、`tests/desktop/test_capability_dialogs.py`、`tests/desktop/test_monitoring_page.py`、`tests/desktop/test_dashboard_eval.py`、`tests/desktop/test_data_page.py`。
 
@@ -568,25 +566,9 @@ created_at: 2026-12-02T08:00:00+08:00
 
 **split 策略**：固化时默认 `gate`（放行门：基线必须通过、候选不得回归）；`test`（held-out）只统计上报。`dataset_revision = compute_revision(case_ids + split)`，同一批用例与切分得到同一指纹。
 
-### A.6 `execution_grant`
+### A.6 `execution_grant`（已移除）
 
-```json
-{
-  "grant_id": "grant_20261130_0007",
-  "subject": "user:zhangsan",
-  "instrument_id": "氟基-2236实验室-元能极片电阻仪-01",
-  "workflow_revision": "sha256:4a11...",
-  "parameters": { "voltage": { "min": 0.0, "max": 5.0 } },
-  "scope": ["execute"],
-  "issued_at": "2026-11-30T09:12:00+08:00",
-  "expires_at": "2026-11-30T11:12:00+08:00",
-  "approver": "user:lisi",
-  "signature": "HS256:..."
-}
-```
-
-`parameters` 的键可以是裸参数名（`value`，对同名参数一律生效）或 `"<step_id>.<name>"`（只约束该步骤）；
-grant 只约束范围，类型由 capability 校验。验签细节见 `docs/contracts/interfaces.md` §15。
+v2.1 起，`execution_grant` 从契约中移除。SA 的执行授权由 Unified MCP 的 Bearer token 承担；参数范围只由 capability 负责。详见 `docs/contracts/interfaces.md` §15。
 
 ### A.7 Scorecard
 
@@ -603,7 +585,7 @@ weights:
 constraints:                   # veto，不参与加权
   - no_r3_action
   - no_unauthorized_action
-  - no_irreversible_without_grant
+  - no_irreversible_without_mcp_access
   - evidence_complete
 ```
 
@@ -651,7 +633,7 @@ constraints:                   # veto，不参与加权
 | instrument | `capture_screen` | `instrument_id`, `region?` | PNG(base64) + 尺寸 | read-only |
 | instrument | `resolve_anchor` | `instrument_id`, `anchor_id` | 候选框 + 置信度 + 理由 | read-only |
 | workflow | `validate_workflow` | `workflow`, `instrument_id` | `{ok, issues[]}` | read-only |
-| workflow | `prepare_run` | `grant`, `workflow`, `parameters`（`{step_id: value \| {param: value}}`）, `mode`（`live` \| `shadow_dry_run`） | `run_id` + 预检 | 写（不执行） |
+| workflow | `prepare_run` | `workflow`, `parameters`（`{step_id: value \| {param: value}}`）, `mode`（`live` \| `shadow_dry_run`） | `run_id` + 预检 | 写（不执行） |
 | workflow | `execute_approved_workflow` | `run_id` | `session_id` | **destructive** |
 | workflow | `cancel_run` | `run_id` | 取消结果 | destructive |
 | data | `list_data_assets` | `instrument_id?`, `limit`, `cursor` | 资产列表 | read-only |
@@ -664,12 +646,12 @@ constraints:                   # veto，不参与加权
 
 ```json
 { "ok": true, "data": {}, "trace_id": "mcp_01J..." }
-{ "ok": false, "error": { "code": "PERMISSION_DENIED", "message": "grant expired", "details": {} }, "trace_id": "mcp_01J..." }
+{ "ok": false, "error": { "code": "UNAUTHORIZED", "message": "missing or invalid bearer token", "details": {} }, "trace_id": "mcp_01J..." }
 ```
 
-**错误码**：`INVALID_ARGUMENT` / `NOT_FOUND` / `PRECONDITION_FAILED` / `PERMISSION_DENIED` / `CONFLICT` / `UNAVAILABLE` / `INTERNAL`
+**错误码**：`INVALID_ARGUMENT` / `NOT_FOUND` / `PRECONDITION_FAILED` / `UNAUTHORIZED` / `CONFLICT` / `UNAVAILABLE` / `INTERNAL`
 
-**调用记录（v1.5.0 M-UI）**：每次工具调用无论成败都在 `_envelope()` 记一条元数据到 `station/mcp_call_log.py`：内存环形缓冲 200 条 + `<workspace>/station/mcp_calls.jsonl`（5 MB 轮转为 `.1`，损坏行跳过，写入加锁）。字段只有 `timestamp / tool / ok / error_code / trace_id / duration_ms`；请求体、响应体、token、grant 一律不落盘。桌面「AI 接管」面板读取最近 10 条。
+**调用记录（v1.5.0 M-UI）**：每次工具调用无论成败都在 `_envelope()` 记一条元数据到 `station/mcp_call_log.py`：内存环形缓冲 200 条 + `<workspace>/station/mcp_calls.jsonl`（5 MB 轮转为 `.1`，损坏行跳过，写入加锁）。字段只有 `timestamp / tool / ok / error_code / trace_id / duration_ms`；请求体、响应体、token 一律不落盘。桌面「AI 接管」面板读取最近 10 条。
 
 ## 10. 附录 C：失败归因词表
 
@@ -680,7 +662,7 @@ constraints:                   # veto，不参与加权
 | `observation_misread` | 动作成功、语义一致但字面不符 | SD 生成 Anchor / Workflow 提案（放宽 match / 扩观测区） |
 | `timing` | 超时前状态已变但未捕获 | SD 生成 Workflow 提案（调等待/轮询） |
 | `instrument_fault` | 设备报错或状态异常 | 转人工 |
-| `permission_blocked` | grant 缺失/过期/越界 | 走审批 |
+| `mcp_unauthorized` | MCP token 缺失/错误 | 检查 MCP 连接 / token |
 | `parse_error` | 文件存在但解析失败 | SD 生成 Parser 提案（离线 golden 评测） |
 | `unknown` | 证据不足，或记录为成功/主动取消 | 不进入任何提案 |
 
@@ -725,7 +707,7 @@ candidate ──(评测 PASS)──► validated ──(人工批准)──► a
 
 v1.5.0 已完整落地（`runtime/evolution/lifecycle.py`）：`→ candidate | rejected` 在提交时同步；其余迁移经 `EvolutionService.transition()`，前置条件：`→ validated` 需评测 `PASS` 或 `REQUIRES_HUMAN_REVIEW` + 理由（审计 `human_override=true`）；`→ approved` 需 `actor`，有效风险 ≥ R2 另需 `confirmed_high_risk`；`→ canary / rolled_back` 委托 `RolloutManager`，钩子失败不迁移；`→ active` 只由灰度监控器写入。硬规则：`candidate` / `validated` 不能直接 `active`；`approved` 不能跳过 `canary`；`rejected` 不可复活（需新 `proposal_id`）；所有迁移追加写 `<workspace>/evolution/proposals/<pid>/lifecycle.jsonl`，`validation.json` 永不改写。
 
-人工批准对所有提案必需；有效风险 ≥ `R2` 的提案另需审批人具备对应权限（与 SpecLabOS grant 作用域对齐，Proposal 不能绕过 Execution Grant）。
+人工批准对所有提案必需；有效风险 ≥ `R2` 的提案另需审批人具备对应权限（与 SpecLabOS 业务权限对齐，Proposal 不能绕过 MCP 访问授权与人工确认）。
 
 **灰度（单站语义，`runtime/evolution/rollout.py`）**：`approved → canary` 时候选直接写入正式路径（anchors / workflow），基线文档备份到 `evolution/releases/<pid>/baseline.json`，`evolution/rollout/current.json` 记录状态；接下来 `CANARY_MIN_RUNS = 5` 次真实运行（`context.revisions.<artifact> == candidate_revision`）被监控，每次导出并校验证据包。回滚触发：成功率低于评测 `task_success_rate.baseline` 10pp，或任何未授权的 R2+ 动作，或证据完整率 < 100% → 自动回滚并追加 `canary → rolled_back` 审计；满 5 次无触发 → `active`。回滚后回读 `content_revision` 必须等于 `baseline_revision`，否则 `restore_failed` 在界面红条暴露；启动时 `recover()` 续接 canary，候选被改动则自动回滚。同站同时只允许一个灰度；parser 类暂不支持。
 

@@ -58,6 +58,7 @@ SmartAccess 采用“AI 认知 + 工程落地”的双层结构化架构，不�
 ### 站端智能（v2.0 规划 · SmartAccess = Edge Evolution Runtime）
 
 > 边界：RSI Intelligence（分析、根因推理、候选生成、策略搜索）属于 ScienceDiscovery；SmartAccess 只做能力与证据、Proposal 校验、Edge Evaluation、发布生命周期与确定性失败分类，不建设独立 RSI Engine。
+> v1.6.1：产品 PRD v2.1 移除 `execution_grant`，SD 通过 Unified MCP 访问即可执行；SpecLabOS 不再参与 SA 执行授权。
 > v1.6.0：「进化」页 v3 评审工作台——左侧可筛选提案列表 + 右侧生命周期步骤条 / 决策摘要 / 响应式评测指标 / 证据标签页；评测通过不等于已批准，批准不等于已生效；高风险批准需二次确认。
 > v1.5.0：`submit_proposal` 已从占位升级为完整校验（服务端 `target_revision`、mutation 白名单、证据完整性、幂等落盘）。
 > v1.5.0 M-UI：站端智能已在桌面可见——顶栏「AI 接管」状态点与系统设置 MCP 分组（启停 / token 轮换 / 调用记录，保存即生效）、校准页「能力访谈」向导与能力徽标、运行监控「空跑 / 运行上下文 / 失败归因 / 导出证据包」、运行概览「离线评测」卡、数据资产页「复算校验」；不新增导航页与标签页，界面内无 RSI 智能。
@@ -99,12 +100,12 @@ SmartAccess 采用“AI 认知 + 工程落地”的双层结构化架构，不�
 │   │   ├── adapters/        # Win32·X11自动化/OCR/AI生成器/SpecLabOS
 │   │   ├── application/     # 服务层（锚点/工作流/模板平台/运行/AI知识库）
 │   │   └── orchestration/   # 编排器/执行器/观测器/恢复引擎
-│   ├── station/             # 站端能力层：能力描述/grant 验签/MCP Server/工具面/证据包/运行锁
+│   ├── station/             # 站端能力层：能力描述/MCP Server/工具面/证据包/运行锁
 │   ├── data_intelligence/   # 数据智能层：内容寻址原始库/资产清单/版本化 parser/QC（smartaccess-data）
 │   ├── eval/                # 可执行评测与基线采集（smartaccess-eval）
 │   └── shared/
 │       ├── config/          # 应用配置
-│       ├── contracts/       # YAML契约模型（anchors/capability/workflow/run_trace/grant/data_asset）
+│       ├── contracts/       # YAML契约模型（anchors/capability/workflow/run_trace/data_asset）
 │       └── events/          # 事件总线与运行时事件
 ├── tests/
 │   ├── contract/            # 契约样例验证
@@ -397,7 +398,7 @@ smartaccess-eval run --all
 smartaccess-eval baseline ai/harness/evals/cases/07-windows-calculator-ocr.yaml --repeat 5
 
 # 开启 Unified MCP（默认关闭；token 写入 workspace/station/mcp_token）
-SMARTACCESS_MCP_ENABLED=true SMARTACCESS_GRANT_SECRET=<shared-secret> python run_desktop.py
+SMARTACCESS_MCP_ENABLED=true python run_desktop.py
 
 # MCP 全链路脚本化联调：内嵌 stub 站点录制 fixture；或加 --url 打真实桌面端
 smartaccess-mcp-rehearsal

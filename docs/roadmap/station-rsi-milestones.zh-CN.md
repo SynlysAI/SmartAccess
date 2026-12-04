@@ -25,7 +25,7 @@ M0 契约薄切片（1 周）
  │        │
  │        └─► M2 数据智能（可与 M1 后半段并行）
  │                 │
- │                 └─► M3 Edge Evolution Runtime（依赖 M0 的 case + M1 的 grant/MCP + M2 的 parser + **SD 的 Proposal 生成**）
+ │                 └─► M3 Edge Evolution Runtime（依赖 M0 的 case + M1 的 MCP + M2 的 parser + **SD 的 Proposal 生成**）
  │                          │
  │                          └─► M4 编排（SD 主导；SA 只提供执行）
  └─► M0-7 基线采集（与 M1 并行，需真机）
@@ -55,7 +55,7 @@ M0 契约薄切片（1 周）
 ### M1 能力与 MCP（4–6 周）
 
 - ✅ M1-1 capability 契约与加载器（v1.4.0）
-- ✅ M1-2 grant 验签（HS256，六步顺序）
+- ✅ M1-2 grant 验签（HS256，六步顺序；v2.1 已由 MCP 访问鉴权取代）
 - ✅ M1-3 MCP server 骨架（Streamable-HTTP，loopback:7010，静态 Bearer token）
 - ✅ M1-4 instrument 组 5 工具
 - ✅ M1-5 workflow 组 4 工具（prepare/execute 两段式，运行锁）
@@ -133,7 +133,7 @@ M0 契约薄切片（1 周）
 | 周五 | 演示 + 更新里程碑勾选 + 回写 CHANGELOG |
 
 - 双周：与 ScienceDiscovery 联调一次。
-- 月度：与 SpecLabOS 对一次 grant 接口。
+- 月度：与 SpecLabOS 对一次业务数据 / 审计接口。
 
 ## 4. 第一步：今天就能做的三件事
 
@@ -147,7 +147,7 @@ M0 契约薄切片（1 周）
 | --- | --- | --- |
 | 真机机时拿不到 | M0-7 / M3-10 延期 | 先用计算器/串口助手验证机制，真机只做基线与 canary |
 | SD 联调排期不确定 | M1-10 阻塞 | 录制 fixture + stub agent 先跑通协议，联调只做最后确认 |
-| grant 接口未就绪 | M1-5 无法端到端 | 降级为本地静态授权，界面标注「未联网授权」 |
+| MCP token 管理/轮换未就绪 | 执行入口不可用 | 先用工作区 token 文件 + 手动轮换，后续补 UI 管理 |
 | 工位机算力不足 | Edge Evaluation 与仪器争抢 | 预算 + 互斥锁 + 仅空闲时段运行 |
 | 归因不准 | SD 生成错误提案 | M0-4 单独验收，7 类各一条用例；上线后每月抽检；SA 只负责分类不负责推理 |
 | SD 提案排期 / 质量不确定 | M3-8 起阻塞 | SA 侧链路已用 stub 提案与演示脚本跑通；SD 离线产出提案后只需联调 |

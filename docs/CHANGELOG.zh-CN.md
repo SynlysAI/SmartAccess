@@ -1,5 +1,17 @@
 # SmartAccess 功能更新日志
 
+## 2026-12-04 v1.6.1 产品决策变更：移除 execution_grant，MCP 访问即可执行
+
+产品 PRD 与关联文档改为「SD 通过 Unified MCP 访问即可执行」：SD 不再向 SpecLabOS 申请/透传 `execution_grant`，MCP Bearer token 即执行授权边界。SpecLabOS 仍是账号/样品/预约/ACL/审计的业务治理层，但不再是 SA 执行授权的前置依赖。
+
+- **产品 PRD v2.1**：新增 §3.1「授权与安全边界」；移除 grant 相关成功标准、旅程、UI 文案、审计字段、依赖与风险。
+- **架构方案**：§2 权威矩阵与硬约束、§4.6 改为「MCP 访问授权」、§5.1 执行流、§7 失效表、§8 R1/R2 与审计、§9 协作节奏、§10 术语表同步。
+- **开发 PRD**：M1-2/M1-5/M1-7 标注 v2.1 supersede；A.6 保留编号并标注已移除；`prepare_run` 不再接收 grant；错误码/安全门/调用记录同步。
+- **MCP 契约**：`prepare_run(workflow, parameters?, mode?)`；§7 改为「MCP 访问授权」；移除 `SMARTACCESS_GRANT_SECRET`、grant 签发/验签、本地 grant 示例；fixture 不再记录 grant 签名。
+- **interfaces**：删除 `execution_grant` 工件行与 `grant_id` 字段；§15 保留编号并标注已移除；§16 工具顺序/运行上下文/责任边界同步。
+- **其他**：README、术语表、路线图、项目记忆同步；历史 CHANGELOG 条目保留不改写。
+- **代码与测试未在本次修改**：grant 相关代码、测试与 fixture 的移除列入后续任务。
+
 ## 2026-12-03 v1.6.0 「进化」页 v3：评审工作台信息架构与视觉重构
 
 把「进化」页从"状态词 + 数字格 + 标签页"重构为面向科研人员的提案评审工作台。业务边界不变：ScienceDiscovery 生成提案，SmartAccess 负责校验、离线评测、安全审批、灰度与回滚；页面没有 AI 生成、根因分析或自主提案入口。

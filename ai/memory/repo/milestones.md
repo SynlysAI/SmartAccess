@@ -54,6 +54,8 @@
 
 ### VER6：站端智能 M0/M1——能力描述、Unified MCP、受控执行（2026-11-30）
 
+> v2.1 注：本节 grant 相关描述为历史记录，已被 MCP 访问授权取代；执行授权改为 Unified MCP 的 Bearer token。
+
 - SmartAccess 升级为「站端统一 MCP 能力平台」：SA 是唯一 MCP Server（`127.0.0.1:7010/mcp`，loopback，静态 Bearer token，默认关闭），ScienceDiscovery 是唯一 MCP Client；SA → SD 反向通知走 REST/webhook，不走 MCP。
 - `instrument_capability.yaml`（与 `anchors.yaml` 同目录）描述仪器动作（`kind + parameters`）、风险级、数据产物；加载过三道关（契约 / 引用闭合 / 自主集边界），R3 一律拒绝，`revision` 自动回填。
 - `execution_grant`（SpecLabOS 签发，`HS256:<jwt>`）按固定顺序验签：签名 → 有效期 → 设备 → revision → 参数 → 作用域；任一失败 `PERMISSION_DENIED` 且零部分执行。`SMARTACCESS_GRANT_SECRET` 未配置时所有执行被拒。
@@ -78,9 +80,9 @@
 
 ### VER8：RSI 架构边界修正——SmartAccess = Edge Evolution Runtime（2026-12-01）
 
-- 边界：RSI Intelligence（分析、根因推理、候选生成、策略搜索、下一轮决策）只属于 ScienceDiscovery；SmartAccess 只实现 Edge Evolution Runtime（能力与证据、Proposal 校验、Edge Evaluation、生命周期与安全、确定性失败分类）。SpecLabOS 仍是业务权限与治理层，Proposal 不能绕过 Execution Grant。
+- 边界：RSI Intelligence（分析、根因推理、候选生成、策略搜索、下一轮决策）只属于 ScienceDiscovery；SmartAccess 只实现 Edge Evolution Runtime（能力与证据、Proposal 校验、Edge Evaluation、生命周期与安全、确定性失败分类）。SpecLabOS 仍是业务权限与治理层，Proposal 不能绕过 MCP 访问授权与人工确认（v2.1 起 grant 移除）。
 - 代码审查结论：SmartAccess 内此前**没有任何 RSI 智能逻辑**（无 `rsi/`、scorecard、候选搜索、LLM 提案）；唯一占位是 `submit_proposal`。职责越界只存在于文档（DEV-PRD M3「LLM 提议 + 阈值网格」、Roadmap「站端自己变好」、PRD 场景 C「系统给出候选」）。
-- 保留：`capability.py`（含 lifecycle 门禁）、`capability_interview.py`（LLM 只产草稿 + 逐条人工确认 + 草稿不可执行，属能力发现，不在 Proposal 回路）、`evidence.py`、`grant.py`、`failure_classifier.py`（纯函数，不扩展为根因推理）、`eval/`、`data_intelligence/`（声明式 parser）、既有工作流 AI 生成。
+- 保留：`capability.py`（含 lifecycle 门禁）、`capability_interview.py`（LLM 只产草稿 + 逐条人工确认 + 草稿不可执行，属能力发现，不在 Proposal 回路）、`evidence.py`、`grant.py`（v2.1 已移除）、`failure_classifier.py`（纯函数，不扩展为根因推理）、`eval/`、`data_intelligence/`（声明式 parser）、既有工作流 AI 生成。
 - 移出 / 暂缓：`rsi/operators/*`（LLM 提议、几何搜索）移出到 SD；scorecard / 配对检验 / rollout 改为 Evolution Runtime 的 M3 任务；M4 贝叶斯优化属 SD，SA 不立项。
 - v1.5.0 落地：`shared/contracts/evolution/{proposal,evaluation,lifecycle}.py`；`runtime/evolution/{proposals,store}.py` + `mutations/{anchor,workflow,parser}.py`；`submit_proposal` 就地升级（12 项校验、服务端 `target_revision`、白名单 op、证据 bundle 校验、风险不低报、write-once 落盘、幂等 / `CONFLICT`）；工具数仍 14；落盘路径 `workspace/evolution/proposals/`。
 - 契约文档：`interfaces.md` §19（Proposal）/ §20（Evaluation Result）/ §21（生命周期）；`mcp-server.zh-CN.md` §6.2；样例 `docs/contracts/examples/evolution/`。
@@ -116,8 +118,15 @@
 - 结构：`runtime/evolution/{cases,evaluation/{scorecard,acceptance,engine,queue,workflow_case},lifecycle,rollout,service}.py`；`facade.evolution` 为组合根；`eval/runner.run_workflow_offline` 为离线底座；CLI `smartaccess-evolution`；MCP 第 15 个工具 `get_evaluation_result`。
 - 事实：intake 落盘的 `validation.json` 只有 11 项 check（`persisted` 仅在 MCP 响应追加）；`WorkflowService` 与 `RolloutManager` 有进程内缓存——CLI 与桌面不要同时对一个工作区做写操作；stub 站点里 `_window_title` 必须设为窗口签名否则运行在窗口检测处失败且零 trace；Feishu 多行 OCR + `equals` 是稳定的"基线失败 / 候选通过"案例。
 - 测试：`tests/runtime/evolution/` 五个文件 + `tests/desktop/test_evolution_page.py`；全量回归通过；`scripts/demo_edge_evolution.py` 端到端（约 4 分钟）。
-- 待办：M3-8（Anchor 截图重放需编排器 `shadow_replay`；Parser golden + patch 版本激活 / 退役）、SD 侧自动 Proposal 与 `get_evaluation_result` 消费联调、失败卡片「转为评测用例」按钮、真机灰度、SpecLabOS grant 作用域对齐。
+- 待办：M3-8（Anchor 截图重放需编排器 `shadow_replay`；Parser golden + patch 版本激活 / 退役）、SD 侧自动 Proposal 与 `get_evaluation_result` 消费联调、失败卡片「转为评测用例」按钮、真机灰度、SpecLabOS 业务权限对齐（v2.1 起 grant 移除）。
 - UX 修正（用户反馈：解释文字太多、五张表平铺不引导、显得不专业）：进化页重做为 步骤条 + 单主按钮 + 数字格 + 标签页；用户定义的「AI ready」= 人机同源（界面只呈现 Agent 通过 MCP 能读到的同一套事实，人只做一个决定），不加 AI 生成文字。离屏渲染必须 `apply_theme(app)`，否则 StatusPill / 按钮样式不生效，会误判为"没渲染"。
+
+### VER12：产品决策变更——移除 execution_grant，MCP 访问即可执行（2026-12-04）
+
+- 决策：SD 不需要向 SpecLabOS 申请/透传 execution_grant；只要能访问 SA 的 Unified MCP（`127.0.0.1:7010/mcp` + Bearer token），就能调用 `prepare_run` / `execute_approved_workflow` 执行工作流。
+- 文档：产品 PRD v2.1；架构方案 §2 / §4.6 / §5 / §7 / §8 / §9 / §10；开发 PRD M1 / 附录 A.6 / B / C / D；MCP 契约 §1 / §2 / §4 / §5 / §6 / §7 / §9 / §12 / §13；interfaces §15 / §16；README；术语表。
+- 代码：本次只改文档；grant 相关代码、测试与 fixture 待后续移除（见产品 PRD §3.1 与开发 PRD 实现差距）。
+- 审计：`grant_id` 改为 MCP `trace_id` + `workflow_revision` / `anchors_revision` / `capability_revision`；无 per-user 身份，MCP token 即执行授权边界。
 
 ### MVP 阶段
 

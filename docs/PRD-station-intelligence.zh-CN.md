@@ -1,6 +1,7 @@
 # SmartAccess Station Intelligence Workspace 产品需求文档
 
-> 版本：v2.0 规划稿 · 2026-11-30
+> 版本：v2.1 规划稿 · 2026-12-04
+> v2.1：移除 execution_grant，SD 通过 MCP 访问即可执行；SpecLabOS 不再参与 SA 执行授权。
 > 上游方案：[三仓库总体方案](architecture/ai-native-station-overview.zh-CN.md)
 > 开发落地：[开发 PRD](DEV-PRD-station-intelligence.zh-CN.md) · [里程碑](roadmap/station-rsi-milestones.zh-CN.md)
 > 现有产品定义见 [PRD.zh-CN.md](PRD.zh-CN.md)，本文只写「站端智能」新增部分，不重复既有锚点/工作流/模板/采集功能。
@@ -35,8 +36,8 @@ SmartAccess 是科研人员与真实仪器之间唯一的界面。ScienceDiscove
 | --- | --- | --- | --- |
 | 科研人员 | 用自然语言把实验跑起来，拿到可信结果 | 执行、数据 | 一句话 → 一次真实测量 → 一份带证据的结果 |
 | 接入工程师 | 让一台新仪器在半天内可被 AI 操作 | 仪器 | 能力描述完整、锚点通过校准、有回归用例 |
-| 实验室管理员 | 知道谁在什么时候动了哪台设备、结果如何 | 执行、平台 | 每次执行有 grant、有 trace、可审计 |
-| 平台管理员 | 治理模板与权限，不被站端绕过 | 平台 | 无凭据的执行一律失败 |
+| 实验室管理员 | 知道谁在什么时候动了哪台设备、结果如何 | 执行、平台 | 每次执行有 MCP 调用记录、有 trace、可审计 |
+| 平台管理员 | 治理模板与权限，不被站端绕过 | 平台 | 无 MCP token 的调用一律失败 |
 
 ### 2.1 三个主场景
 
@@ -58,6 +59,17 @@ SmartAccess 是科研人员与真实仪器之间唯一的界面。ScienceDiscove
 5. **渐进披露。** 默认界面只显示任务所需信息，专业信息（revision 哈希、scorecard 明细）收进二级面板。
 6. **通用优先。** 界面不假设仪器类型；同一套能力模型承载不同设备，首期只接一台仪器，但页面与字段按多仪器设计。
 
+### 3.1 授权与安全边界
+
+v2.1 起，`execution_grant` 从产品模型中移除：SD 不需要向 SpecLabOS 申请或透传 grant，只要能访问 SmartAccess 的 Unified MCP（`127.0.0.1:7010/mcp` + 正确 Bearer token），就可以调用 `prepare_run` / `execute_approved_workflow` 执行工作流。
+
+- **授权边界**：MCP token 是唯一执行授权边界。持有正确 token 的调用方即可执行；SmartAccess 不区分调用方是哪个 SD 实例或哪个人。
+- **没有 per-user 身份**：MCP 连接层只证明「持有 token」，不证明「调用方是谁」。审计依赖 MCP 调用记录（`trace_id`）+ run trace 的三处 revision（workflow / anchors / capability）。
+- **风险**：token 泄露 = 执行权泄露；任何能读到 token 文件的本地进程都可以执行；loopback 只限制网络暴露，不限制本机进程。
+- **缓解**：MCP 仅 loopback；token 文件 0600；支持轮换；调用日志只记元数据；R2 人工确认；R3 不自主执行；工作流/能力/参数/revision/运行锁校验。
+- **后续项（不在本次范围）**：如需 per-user 审计或最小权限，引入 `client_id` / per-client token / mTLS / token scope；本次 PRD 不承诺这些能力。
+- **与 SpecLabOS 的关系**：SpecLabOS 仍是账号、样品、预约、ACL、审计的业务治理层；它不再是 SA 执行授权的前置依赖。
+
 ## 4. 信息架构
 
 左侧导航由 6 项调整为 6 项（重组，不增项）：
@@ -69,7 +81,7 @@ SmartAccess 是科研人员与真实仪器之间唯一的界面。ScienceDiscove
 │  执行 Run             运行控制 · 影子模式 · 实时事实流           │
 │  数据 Data            采集配置 · 数据资产 · 解析 · QC · 解释入口  │
 │  进化 Evolution       提案收件 · 校验结果 · Diff · 审批 · Canary · 回滚 │
-│  平台 Platform        模板 · 同步 · 补传 · 凭据                  │
+│  平台 Platform        模板 · 同步 · 补传 · MCP 连接              │
 └─────────────────────────────────────────────────────────────┘
 运行概览作为默认落地页（不占导航位），展示今日运行、失败归因分布、进化状态。
 ```
@@ -86,7 +98,7 @@ SmartAccess 是科研人员与真实仪器之间唯一的界面。ScienceDiscove
 ① 用户在 SD 对话框输入实验意图
 ② SD 生成 Experiment Manifest（样品 × 设备 × 参数 × 验收）
 ③ SmartAccess 工作流页出现「待确认」卡片，展示参数与风险级
-④ 用户确认 → SpecLabOS 签发 grant → 执行页开始运行
+④ 用户确认 → 执行页开始运行（SD 通过 MCP 调用 prepare_run / execute_approved_workflow）
 ⑤ 执行页实时显示每步：动作、期望 OCR、实际 OCR、截图、耗时
 ⑥ 运行结束 → 数据页出现新资产 → 解析 → QC → 「查看解释」跳回 SD
 ```
@@ -159,12 +171,12 @@ SmartAccess 是科研人员与真实仪器之间唯一的界面。ScienceDiscove
 - 顶部控制条：`开始` `停止` `取消` + 影子模式开关。
 - 影子模式三档：`关闭` / `重放`（只用历史截图）/ `空跑`（真实校验但不点击）。
 - 主区为步骤时间线，每步显示：动作、期望、实际、匹配结果、耗时、截图缩略图。
-- 右侧为「本次运行」面板：grant 信息、revision 三个哈希、风险级汇总、实时日志。
+- 右侧为「本次运行」面板：MCP 调用信息（trace_id / 触发来源 / 模式）、revision 三个哈希、风险级汇总、实时日志。
 - 失败时步骤卡片展开归因区：`failure_class`（确定性分类）、证据截图、`创建评测用例` 按钮。SmartAccess 只做确定性分类，不做根因推理；根因分析与改进建议由 ScienceDiscovery 基于 trace 与用例完成。
 
 **关键交互**：失败不是终点。每张失败卡片都有一个「转为评测用例」按钮，一键把当前 trace + 截图固化成 `rsi_case`（Evaluation Case），这是 ScienceDiscovery 生成提案与 SmartAccess 做 Edge Evaluation 的共同燃料。
 
-**实现状态（v1.5.0）**：现有「运行监控」页已提供 `空跑`（`shadow_dry_run`：只做动作前校验与动作后观测，不执行真实输入，wait / OCR 仍真实读取界面）；会话审计区新增「运行上下文」（模式 / 触发来源 / 实验 ID / grant / 三处 revisions / 执行方式）与「失败归因」（类别 · 置信度 · 理由 · 证据，直接来自 trace 里归因那一刻的结论，旧记录不重新推断）；日志面板可「导出证据包」。影子回放三档开关与「转为评测用例」为后续项。
+**实现状态（v1.5.0）**：现有「运行监控」页已提供 `空跑`（`shadow_dry_run`：只做动作前校验与动作后观测，不执行真实输入，wait / OCR 仍真实读取界面）；会话审计区新增「运行上下文」（模式 / 触发来源 / 实验 ID / MCP trace_id / 三处 revisions / 执行方式）与「失败归因」（类别 · 置信度 · 理由 · 证据，直接来自 trace 里归因那一刻的结论，旧记录不重新推断）；日志面板可「导出证据包」。影子回放三档开关与「转为评测用例」为后续项。
 
 ### 6.4 数据 Data（v1.4.0 已落地：主导航「数据资产」页）
 
@@ -209,7 +221,7 @@ SmartAccess 是科研人员与真实仪器之间唯一的界面。ScienceDiscove
 
 保持现有模板/同步/补传能力，新增：
 
-- 凭据状态：显示最近一次 grant 的签发者、有效期、作用域。
+- MCP 连接状态：显示 token 来源、最近调用时间、轮换入口。
 - 证据包补传：evidence bundle 上传失败时进入与 trace 相同的重试队列。
 
 ### 6.7 站端智能可见化 M-UI（v1.5.0 已落地）
@@ -232,7 +244,7 @@ SmartAccess 是科研人员与真实仪器之间唯一的界面。ScienceDiscove
 
 1. **变更**：结构化 diff，不显示整份文件。
 2. **证据**：scorecard delta、逐 case 输赢、影响范围。
-3. **风险**：风险级 + 是否可逆 + 是否需要 grant。
+3. **风险**：风险级 + 是否可逆 + 是否需要人工确认。
 4. **决定**：批准 / 拒绝 / 稍后；底部固定「回滚方案」一行。
 
 ### 7.2 状态与反馈
@@ -241,7 +253,7 @@ SmartAccess 是科研人员与真实仪器之间唯一的界面。ScienceDiscove
 | --- | --- |
 | 长操作（解析、影子重放） | 进度条 + 可取消 + 预计剩余 |
 | 部分失败 | 黄色横幅 + 「查看失败项」，不阻塞整体 |
-| 权限不足 | 明确说明缺什么（凭据过期 / 参数越界 / 设备不匹配），给「去申请」入口 |
+| 权限不足 | 明确说明缺什么（MCP token 缺失/错误 / 参数越界 / 设备不匹配），给「检查 MCP 连接」入口 |
 | SD 未连接 | 右上角常驻灰色状态点，悬停显示「科研助手未连接，站端功能不受影响」 |
 
 ### 7.3 跨应用跳转
@@ -258,7 +270,7 @@ SmartAccess 是科研人员与真实仪器之间唯一的界面。ScienceDiscove
 | 并发 | 同一设备同时只允许一个运行（含影子） |
 | 离线 | SD 不在时既有功能 100% 可用 |
 | 可追溯 | 任一报告结论可回溯到 run → step → 截图 → 原始数据 |
-| 审计 | 每次执行记录 grant_id 与三处 revision |
+| 审计 | 每次执行记录 MCP 调用 trace_id 与三处 revision（workflow / anchors / capability） |
 | 资源 | Edge Evaluation 作业 idle 优先，仪器运行时暂停 |
 
 ## 9. 成功指标
@@ -280,11 +292,11 @@ SmartAccess 是科研人员与真实仪器之间唯一的界面。ScienceDiscove
 - 不提供任何坐标级点击工具给 ScienceDiscovery。
 - 不做 R3 动作的自主执行，包括校准的执行与判定。
 - 不做跨仪器实时编排（进入 v3 评估）。
-- 不替代 SpecLabOS 的账号、样品、预约体系。
+- 不替代 SpecLabOS 的账号、样品、预约体系；SA 的执行授权由 MCP token 承担，不再依赖 SpecLabOS 签发凭据。
 
 ## 11. 依赖与假设
 
-- SpecLabOS 需提供 grant 签发接口；若短期不可用，降级为本地静态授权并在界面标注「未联网授权」。
+- SA 的执行授权依赖 MCP token；token 管理/轮换由 SA 自身负责。SpecLabOS 仍是业务治理层，但不是执行授权的前置依赖。
 - ScienceDiscovery 需支持 custom MCP（HTTP）；联调前用录制 fixture 代替。
 - ScienceDiscovery 需实现 Improvement Proposal 生成与 Evaluation Result 消费；这是 M3 的外部依赖，不是 SmartAccess 的交付物。
 - 第一台 demo 仪器需满足：有 Windows 上位机、流程可重复 ≥ 20 次/周、有文件输出、无 R3-only 步骤。
