@@ -275,6 +275,21 @@ def test_marks_not_runnable_when_workflow_invalid(tmp_path: Path) -> None:
     assert not (tmp_path / COPY_VERSION_DIR / "workflow.yaml").exists()
 
 
+def test_marks_not_runnable_when_workflow_has_migration_errors(tmp_path: Path) -> None:
+    """含无法迁移的旧步骤的工作流视为不合法：不写内容、不运行，而不是丢掉步骤后照常运行。"""
+    mixed = _cloud_workflow()
+    mixed["steps"].append({"id": "step_2", "anchor_id": "开始按钮", "action": "explode"})
+    platform = FakeCloudPlatform({("tpl_web", "1.0.0"): {"workflow": mixed}})
+    service = _build_service(tmp_path, platform, {"dev-1": _profile("dev-1", "开始按钮")})
+
+    record = _record(service)
+    assert record.pulled is False
+    assert record.runnable is False
+    assert "无法迁移" in record.error
+    assert "explode" in record.error
+    assert not (tmp_path / COPY_VERSION_DIR / "workflow.yaml").exists()
+
+
 def test_platform_offline_keeps_local_records(tmp_path: Path) -> None:
     """平台不可用时跳过本轮，不影响本地模板。"""
     _write_local_template(tmp_path, "tpl_local")

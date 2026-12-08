@@ -989,6 +989,21 @@ def test_marks_not_runnable_when_workflow_invalid(tmp_path: Path) -> None:
     assert not (tmp_path / COPY_VERSION_DIR / "workflow.yaml").exists()
 
 
+def test_marks_not_runnable_when_workflow_has_migration_errors(tmp_path: Path) -> None:
+    """含无法迁移的旧步骤的工作流视为不合法：不写内容、不运行，而不是丢掉步骤后照常运行。"""
+    mixed = _cloud_workflow()
+    mixed["steps"].append({"id": "step_2", "anchor_id": "开始按钮", "action": "explode"})
+    platform = FakeCloudPlatform({("tpl_web", "1.0.0"): {"workflow": mixed}})
+    service = _build_service(tmp_path, platform, {"dev-1": _profile("dev-1", "开始按钮")})
+
+    record = _record(service)
+    assert record.pulled is False
+    assert record.runnable is False
+    assert "无法迁移" in record.error
+    assert "explode" in record.error
+    assert not (tmp_path / COPY_VERSION_DIR / "workflow.yaml").exists()
+
+
 def test_platform_offline_keeps_local_records(tmp_path: Path) -> None:
     """平台不可用时跳过本轮，不影响本地模板。"""
     _write_local_template(tmp_path, "tpl_local")
@@ -1109,7 +1124,7 @@ cd /e/github_project/SmartAccess && .venv/Scripts/python.exe -m pytest tests/int
 
 对 `src/smartaccess/runtime/application/template_service.py` 做以下修改。
 
-导入区：`import shutil` 之前加 `import json`；`from pathlib import Path` 之后加 `from typing import Callable`（`datetime` 文件里已经导入，不用再加）。在 `from smartaccess.shared.contracts.io import dump_yaml_contract, load_yaml_contract` 之前加三行：
+导入区：`import shutil` 之前加 `import json`；`from pathlib import Path` 之后加 `from typing import Callable`（`datetime` 文件里已经导入，不用再加）。在 `from smartaccess.runtime.application.ports import (` 之前加第一行；在 `from smartaccess.shared.contracts.io import dump_yaml_contract, load_yaml_contract` 之前加后两行（保持各导入组的字母序）：
 
 ```python
 from smartaccess.runtime.application.device_publish import compute_anchors_revision
@@ -1369,6 +1384,13 @@ def _now_text() -> str:
             )
             workflow_data = detail.get("workflow") if isinstance(detail, dict) else None
             workflow = WorkflowContract.model_validate(workflow_data)
+            # 契约会把无法迁移的旧步骤丢掉并记入 migration_errors，这样的工作流不能运行。
+            if workflow.migration_errors:
+                details = "；".join(
+                    f"步骤 {item.id}（{item.action}）：{item.reason}"
+                    for item in workflow.migration_errors
+                )
+                raise ValueError(f"工作流含无法迁移的步骤：{details}")
         except Exception as exc:  # noqa: BLE001 - 单个模板拉取失败不影响其他模板
             error = f"拉取失败或内容不是合法工作流：{exc}"
             self._write_cloud_meta(
@@ -1716,7 +1738,7 @@ def _now_text() -> str:
 cd /e/github_project/SmartAccess && .venv/Scripts/python.exe -m pytest tests/integration/test_template_cloud_pull.py tests/integration/test_services.py -q -p no:cacheprovider
 ```
 
-预期：新文件 12 个用例全部 PASS，`test_services.py` 原有用例不受影响。
+预期：新文件 13 个用例全部 PASS，`test_services.py` 原有用例不受影响。
 
 - [ ] **Step 6: 提交**
 

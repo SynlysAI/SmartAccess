@@ -527,6 +527,13 @@ class TemplateService:
             )
             workflow_data = detail.get("workflow") if isinstance(detail, dict) else None
             workflow = WorkflowContract.model_validate(workflow_data)
+            # 契约会把无法迁移的旧步骤丢掉并记入 migration_errors，这样的工作流不能运行。
+            if workflow.migration_errors:
+                details = "；".join(
+                    f"步骤 {item.id}（{item.action}）：{item.reason}"
+                    for item in workflow.migration_errors
+                )
+                raise ValueError(f"工作流含无法迁移的步骤：{details}")
         except Exception as exc:  # noqa: BLE001 - 单个模板拉取失败不影响其他模板
             error = f"拉取失败或内容不是合法工作流：{exc}"
             self._write_cloud_meta(

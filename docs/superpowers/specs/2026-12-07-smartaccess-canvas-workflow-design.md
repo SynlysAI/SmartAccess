@@ -82,7 +82,7 @@ SpecLabOS 新增画布编排：平台上可以把 SmartAccess 的动作节点连
 2. 读 `meta.json`；若存在且 `platform_updated_at` 等于列表项的 `updated_at`，把缓存的状态应用到记录后返回，不重复下载。
 3. 调 `platform.fetch_template(template_id, template_version, source_device_id)`，取返回里的 `workflow`。
 4. 依次校验：
-   - 能被 `WorkflowContract` 解析；
+   - 能被 `WorkflowContract` 解析，且没有迁移错误（`migration_errors` 为空；含无法迁移的旧步骤的工作流视为不合法，不写 `workflow.yaml`）；
    - `anchors_loader(workflow.metadata.anchor_profile)` 能取到本机锚点配置；
    - `validate_workflow_against_anchors` 无问题。
 5. 工作流可解析时写 `workflow.yaml`；无论是否可运行都写 `meta.json`。
