@@ -120,9 +120,6 @@ class TemplatePage(QWidget):
         refresh_btn.setObjectName("Secondary")
         refresh_btn.clicked.connect(self._refresh_cloud)
         row.addWidget(refresh_btn)
-        self._sync_status = QLabel("")
-        self._sync_status.setObjectName("PageHint")
-        row.addWidget(self._sync_status)
         delete_btn = QPushButton("删除")
         delete_btn.setObjectName("Danger")
         delete_btn.clicked.connect(self._delete)
@@ -295,31 +292,20 @@ class TemplatePage(QWidget):
         return "cancel"
 
     def _refresh_cloud(self) -> None:
-        """同步云端模板，并把结果写在按钮旁边。"""
+        """同步云端模板，完成后弹窗说明结果（不占顶部操作区的位置）。"""
 
         try:
             stats = self._vm.refresh_cloud()
         except Exception as exc:  # noqa: BLE001 - 同步失败只提示，不影响本地模板
-            self._set_sync_status(f"同步失败：{exc}", failed=True)
+            QMessageBox.warning(self, "同步云端", f"同步失败：{exc}")
             return
         if not stats.cloud_available:
-            self._set_sync_status("平台不可用，已保留本地模板", failed=True)
+            QMessageBox.warning(self, "同步云端", "平台不可用，已保留本地模板")
             return
         text = f"已同步云端 {stats.cloud_count} 个模板"
         if stats.failed_count:
             text += f"，{stats.failed_count} 个有问题"
-        self._set_sync_status(text)
-
-    def _set_sync_status(self, text: str, *, failed: bool = False) -> None:
-        """更新同步结果提示。
-
-        Args:
-            text: 提示文本。
-            failed: 是否为失败提示（显示为红色）。
-        """
-
-        self._sync_status.setText(text)
-        self._sync_status.setStyleSheet("color: #B42318;" if failed else "")
+        QMessageBox.information(self, "同步云端", text)
 
     def _run_template(self) -> None:
         """运行选中的可运行模板。
