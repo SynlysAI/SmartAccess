@@ -12,6 +12,7 @@ from typing import Callable
 from smartaccess.runtime.application.device_publish import compute_anchors_revision
 from smartaccess.runtime.application.ports import (
     PlatformClient,
+    TemplateVersionExists,
     TemplateVersionMissing,
 )
 from smartaccess.runtime.domain.template import (
@@ -57,6 +58,8 @@ class TemplateRecord:
     pulled: bool = False
     runnable: bool = False
     platform_updated_at: str = ""
+    # 云端记录在平台上的来源：web 为云端创建，smartaccess 为站端发布
+    platform_source: str = ""
 
 
 @dataclass(slots=True)
@@ -151,6 +154,11 @@ class TemplateService:
                 continue
             identity = TemplateIdentity(template_id, template_version)
             seen.add(identity)
+            if self._find_local(identity) is not None:
+                # 本站发布的模板也会出现在平台列表里。本地那份才是源头，运行时读的也是它：
+                # 保留本地记录，不让云端记录把来源改成 cloud，也不重复下载副本。
+                self._discard_stale_cloud_copy(identity)
+                continue
             self._upsert(
                 TemplateRecord(
                     identity=identity,
@@ -163,6 +171,7 @@ class TemplateService:
                     source="cloud",
                     published_at=str(item.get("published_at") or ""),
                     workflow_id=str(item.get("workflow_id") or ""),
+                    platform_source=str(item.get("source") or ""),
                 )
             )
             try:
@@ -216,7 +225,9 @@ class TemplateService:
         published_at = datetime.now().astimezone().isoformat()
         meta.published_at = published_at
         meta.lifecycle_state = "Published"
-        dump_yaml_contract(workflow, self._template_path(identity))
+        path = self._template_path(identity)
+        existed_locally = path.exists()
+        dump_yaml_contract(workflow, path)
         error = ""
         status = TemplateVersionStatus.PUBLISHED
         try:
@@ -230,11 +241,21 @@ class TemplateService:
                     "workflow": workflow.model_dump(mode="json", exclude_none=True),
                 }
             )
+        except TemplateVersionExists as exc:
+            # 云端已有这个版本且不是本站发布的（画布创建的版本不能覆盖）。刚写入的本地快照
+            # 会在本站挡住这张云端模板，所以撤回它，不留副作用。
+            if not existed_locally:
+                shutil.rmtree(path.parent, ignore_errors=True)
+            raise ValueError(
+                f"{identity} 在云端已存在且不是本站发布的，不能用发布覆盖；"
+                "请换一个版本号或模板 ID"
+            ) from exc
         except Exception as exc:  # noqa: BLE001 - 本地保存成功时记录平台错误
             error = str(exc)
             status = TemplateVersionStatus.DRAFT
         for record in self._records.get(identity.template_id, []):
-            if record.status == TemplateVersionStatus.PUBLISHED:
+            # 云端其他版本在平台上仍是发布版本，不随本站发布被归档
+            if record.source != "cloud" and record.status == TemplateVersionStatus.PUBLISHED:
                 record.status = TemplateVersionStatus.SUPERSEDED
         record = TemplateRecord(
             identity=identity,
@@ -244,6 +265,7 @@ class TemplateService:
             published_at=published_at,
             workflow_id=meta.workflow_id,
             error=error,
+            runnable=True,
         )
         self._upsert(record)
         self._event_bus.emit(
@@ -276,16 +298,33 @@ class TemplateService:
             records.extend(versions)
         return records
 
-    def search_templates(self, query: str = "", status: str = "") -> list[TemplateRecord]:
-        """搜索模板记录。"""
+    def search_templates(
+        self,
+        query: str = "",
+        status: str = "",
+        source: str = "",
+    ) -> list[TemplateRecord]:
+        """搜索模板记录。
+
+        Args:
+            query: 搜索关键字。
+            status: 状态过滤。
+            source: 来源过滤（local / smartaccess / cloud）。
+
+        Returns:
+            匹配的模板记录。
+        """
 
         needle = query.strip().lower()
         wanted_status = status.strip().lower()
+        wanted_source = source.strip()
         records = self.list_all()
         if wanted_status and wanted_status != "all":
             records = [
                 item for item in records if item.status.value.lower() == wanted_status
             ]
+        if wanted_source:
+            records = [item for item in records if item.source == wanted_source]
         if not needle:
             return records
         return [
@@ -458,14 +497,7 @@ class TemplateService:
             return self.fetch(template_id, template_version)
         except TemplateVersionMissing:
             pass
-        record = next(
-            (
-                item
-                for item in self._records.get(template_id, [])
-                if item.identity.template_version == template_version
-            ),
-            None,
-        )
+        record = self._get_record(TemplateIdentity(template_id, template_version))
         if record is None:
             raise RuntimeError(f"模板 {label} 不存在")
         if record.source != "cloud" or not record.pulled:
@@ -720,14 +752,7 @@ class TemplateService:
             error: 失败原因。
             platform_updated_at: 平台返回的模板更新时间。
         """
-        record = next(
-            (
-                item
-                for item in self._records.get(identity.template_id, [])
-                if item.identity.template_version == identity.template_version
-            ),
-            None,
-        )
+        record = self._get_record(identity)
         if record is None or record.source != "cloud":
             return
         record.pulled = pulled
@@ -775,6 +800,55 @@ class TemplateService:
         """
         if self._is_safe_identity(identity):
             shutil.rmtree(self._cloud_dir(identity), ignore_errors=True)
+
+    def _get_record(self, identity: TemplateIdentity) -> TemplateRecord | None:
+        """按模板身份查找记录。
+
+        Args:
+            identity: 模板身份。
+
+        Returns:
+            模板记录；不存在时返回 None。
+        """
+
+        return next(
+            (
+                item
+                for item in self._records.get(identity.template_id, [])
+                if item.identity.template_version == identity.template_version
+            ),
+            None,
+        )
+
+    def _find_local(self, identity: TemplateIdentity) -> TemplateRecord | None:
+        """查找一个模板身份在本地的记录。
+
+        这里的本地指本地草稿或本站发布的模板，不含只拉了副本的云端记录。
+
+        Args:
+            identity: 模板身份。
+
+        Returns:
+            本地模板记录；没有或只是云端记录时返回 None。
+        """
+
+        record = self._get_record(identity)
+        if record is None or record.source == "cloud":
+            return None
+        return record
+
+    def _discard_stale_cloud_copy(self, identity: TemplateIdentity) -> None:
+        """清掉本地模板身份下多余的云端副本。
+
+        旧版本会把本站发布的模板再下载一份到 templates_cloud/；
+        本地原件还在时这份副本永远不会被读到。
+
+        Args:
+            identity: 模板身份。
+        """
+
+        if self._is_safe_identity(identity) and self._template_path(identity).exists():
+            self._remove_cloud_copy(identity)
 
     @staticmethod
     def _is_safe_identity(identity: TemplateIdentity) -> bool:

@@ -299,6 +299,22 @@ class TemplateVersionMissing(Exception):
         super().__init__(f"模板版本不存在: {template_id}@{template_version}")
 
 
+class TemplateVersionExists(Exception):
+    """云端已有同身份的模板版本，且不是本站发布的，不能用发布覆盖。"""
+
+    def __init__(self, template_id: str, template_version: str) -> None:
+        """初始化异常。
+
+        Args:
+            template_id: 模板 ID。
+            template_version: 模板版本。
+        """
+
+        self.template_id = template_id
+        self.template_version = template_version
+        super().__init__(f"模板版本在云端已存在: {template_id}@{template_version}")
+
+
 class PlatformOffline(Exception):
     """平台不可达异常。"""
 
