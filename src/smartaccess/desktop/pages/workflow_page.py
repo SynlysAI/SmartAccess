@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import sys
+
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
+    QApplication,
+    QComboBox,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -35,7 +39,9 @@ from smartaccess.desktop.widgets.ai_dialogs import AiBusyOverlay, AiPromptDialog
 from smartaccess.desktop.widgets.cards import create_card
 from smartaccess.desktop.widgets import rich_text
 from smartaccess.desktop.widgets.table_style import NoWheelComboBox
+from smartaccess.desktop.widgets.workflow_recorder_dialog import WorkflowRecorderDialog
 from smartaccess.desktop.widgets.workflow_step_table import StepRow, WorkflowStepTable
+from smartaccess.runtime.adapters.window_click_recorder import WindowClickRecorder, make_recorded_actions
 from smartaccess.runtime.application.facade import RuntimeFacade
 from smartaccess.shared.contracts.workflow import (
     WorkflowContract,
@@ -58,6 +64,7 @@ class WorkflowPage(QWidget):
         self._anchors_by_view: dict[str, list[str]] = {}
         self._view_ids: list[str] = ["main"]
         self._last_ai_prompt = ""
+        self._recording: WorkflowRecorderDialog | None = None
 
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 18, 20, 18)
@@ -65,11 +72,14 @@ class WorkflowPage(QWidget):
         root.addLayout(self._build_header())
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
-        splitter.addWidget(self._build_left_panel())
+        self._left_panel = self._build_left_panel()
+        splitter.addWidget(self._left_panel)
         splitter.addWidget(self._build_editor())
+        splitter.setChildrenCollapsible(False)
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
-        splitter.setSizes([240, 740])
+        splitter.setSizes([180, 800])
+        self._list_toggle.toggled.connect(self._left_panel.setVisible)
         root.addWidget(splitter, 1)
         self._refresh_step_defaults()
         self._reload_profiles()
@@ -102,6 +112,12 @@ class WorkflowPage(QWidget):
         title.setObjectName("PageTitle")
         row.addWidget(title)
         row.addStretch(1)
+        self._list_toggle = QPushButton("工作流列表")
+        self._list_toggle.setObjectName("Secondary")
+        self._list_toggle.setCheckable(True)
+        self._list_toggle.setChecked(True)
+        self._list_toggle.setToolTip("显示或收起左侧的工作流列表")
+        row.addWidget(self._list_toggle)
         new_btn = QPushButton("新建")
         new_btn.setObjectName("Secondary")
         new_btn.clicked.connect(self._new_workflow)
@@ -123,11 +139,12 @@ class WorkflowPage(QWidget):
         """构建左侧工作流列表。"""
 
         panel, layout = create_card(margins=(14, 14, 14, 14), spacing=10)
-        panel.setMinimumWidth(240)
+        panel.setMinimumWidth(145)
         label = QLabel("工作流")
         label.setObjectName("PageHint")
         layout.addWidget(label)
         self._workflow_list = QListWidget()
+        self._workflow_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._workflow_list.itemSelectionChanged.connect(self._select_workflow)
         self._workflow_list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self._workflow_list.customContextMenuRequested.connect(self._workflow_menu)
@@ -148,7 +165,10 @@ class WorkflowPage(QWidget):
         self._workflow_id.setMaximumWidth(260)
         self._workflow_id.textChanged.connect(lambda _text: self._refresh_increment_context())
         self._anchor_profile = NoWheelComboBox()
-        self._anchor_profile.setMinimumWidth(320)
+        self._anchor_profile.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self._anchor_profile.setMinimumContentsLength(10)
         self._anchor_profile.currentIndexChanged.connect(self._on_profile_changed)
         self._author = QLineEdit("smartaccess")
         self._author.setMaximumWidth(260)
@@ -177,7 +197,7 @@ class WorkflowPage(QWidget):
             QSizePolicy.Policy.Expanding,
             QSizePolicy.Policy.Expanding,
         )
-        layout.addWidget(self._steps)
+        layout.addWidget(self._steps, 1)
         layout.addWidget(self._build_result_box())
         return panel
 
@@ -194,15 +214,23 @@ class WorkflowPage(QWidget):
         label.setObjectName("PageHint")
         row.addWidget(label)
         row.addStretch(1)
+        record_btn = QPushButton("录制操作")
+        record_btn.setObjectName("TableToolbarButton")
+        record_btn.setEnabled(sys.platform == "win32" and QApplication.platformName() == "windows")
+        record_btn.setToolTip("选好已保存的设备后操作一遍。录制会追加步骤，并为新点击位置生成锚点。")
+        record_btn.clicked.connect(self._record_actions)
+        row.addWidget(record_btn)
         add_action_btn = QPushButton("添加动作")
         add_action_btn.setObjectName("TableToolbarButton")
         add_action_btn.clicked.connect(self._add_action)
         row.addWidget(add_action_btn)
         insert_action_btn = QPushButton("插入动作")
+        insert_action_btn.setToolTip("在选中的步骤之后插入。没有选中时添加到末尾。")
         insert_action_btn.setObjectName("TableToolbarButton")
         insert_action_btn.clicked.connect(self._insert_action)
         row.addWidget(insert_action_btn)
         wait_btn = QPushButton("插入等待")
+        wait_btn.setToolTip("在选中的步骤之后插入等待。没有选中时添加到末尾。")
         wait_btn.setObjectName("TableToolbarButton")
         wait_btn.clicked.connect(self._insert_wait)
         row.addWidget(wait_btn)
@@ -224,9 +252,10 @@ class WorkflowPage(QWidget):
         layout.setContentsMargins(0, 4, 0, 0)
         layout.setSpacing(6)
 
-        label = QLabel("信息")
-        label.setObjectName("PageHint")
-        layout.addWidget(label)
+        self._result_toggle = QPushButton("显示检查与 AI 结果")
+        self._result_toggle.setObjectName("TableToolbarButton")
+        self._result_toggle.setCheckable(True)
+        layout.addWidget(self._result_toggle, 0, Qt.AlignmentFlag.AlignLeft)
 
         self._ai_busy = AiBusyOverlay()
         layout.addWidget(self._ai_busy)
@@ -235,14 +264,19 @@ class WorkflowPage(QWidget):
         self._result.setObjectName("WorkflowResult")
         self._result.setReadOnly(True)
         self._result.setPlaceholderText("检查或 AI 生成结果会显示在这里。")
-        self._result.setMinimumHeight(50)
-        self._result.setMaximumHeight(120)
+        self._result.setFixedHeight(104)
         self._result.setSizePolicy(
             QSizePolicy.Policy.Expanding,
             QSizePolicy.Policy.Fixed,
         )
         layout.addWidget(self._result)
+        self._result.hide()
+        self._result_toggle.toggled.connect(self._toggle_result)
         return panel
+
+    def _toggle_result(self, checked: bool) -> None:
+        self._result.setVisible(checked)
+        self._result_toggle.setText("收起检查与 AI 结果" if checked else "显示检查与 AI 结果")
 
     def _reload_profiles(self) -> None:
         """刷新设备下拉框。"""
@@ -273,6 +307,7 @@ class WorkflowPage(QWidget):
         selected_item: QListWidgetItem | None = None
         for workflow in self._vm.list_workflows():
             item = QListWidgetItem(workflow.metadata.workflow_id)
+            item.setToolTip(workflow.metadata.workflow_id)
             item.setData(Qt.ItemDataRole.UserRole, workflow.metadata.workflow_id)
             self._workflow_list.addItem(item)
             if workflow.metadata.workflow_id == current_id:
@@ -287,6 +322,7 @@ class WorkflowPage(QWidget):
         """设备变化时刷新锚点列表。"""
 
         profile = self._vm.get_anchor_profile(self._anchor_profile.currentData())
+        self._anchor_profile.setToolTip(self._anchor_profile.currentText())
         self._view_ids = [view.view_id for view in profile.views] if profile else ["main"]
         self._anchors_by_view = (
             {
@@ -413,6 +449,7 @@ class WorkflowPage(QWidget):
                 ignore_case=step.ignore_case,
                 normalize_text=step.normalize_text,
                 requires_confirmation=step.requires_confirmation,
+                recorded_layout=step.recorded_layout,
             )
             for step in workflow.steps
         ]
@@ -424,6 +461,88 @@ class WorkflowPage(QWidget):
         )
         self._refresh_increment_context()
         self._clear_result()
+
+    def _record_actions(self) -> None:
+        if self._recording is not None:
+            return
+        profile = self._vm.get_anchor_profile(self._anchor_profile.currentData())
+        if profile is None:
+            QMessageBox.warning(self, "录制操作", "请先在设备接入页选取窗口并保存设备，再选中该设备录制。")
+            return
+        if any(
+            run.status.value in {"created", "ready", "running", "blocked", "stopping"}
+            for run in self._facade.list_sessions()
+        ):
+            QMessageBox.warning(self, "录制操作", "请等当前工作流停止后再录制。")
+            return
+        try:
+            recorder = WindowClickRecorder(profile)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(self, "录制操作", str(exc))
+            return
+
+        dialog = WorkflowRecorderDialog(recorder, self)
+        self._recording = dialog
+        dialog.accepted.connect(lambda: self._append_recording(recorder))
+        dialog.finished.connect(self._recording_ended)
+        dialog.begin()
+
+    def _recording_ended(self) -> None:
+        dialog = self._recording
+        self._recording = None
+        if dialog is not None:
+            dialog.deleteLater()
+
+    def shutdown(self) -> None:
+        if self._recording is not None:
+            self._recording.reject()
+
+    def _append_recording(self, recorder: WindowClickRecorder) -> None:
+        if not recorder.clicks:
+            return
+        profile = self._vm.get_anchor_profile(self._anchor_profile.currentData())
+        if profile is not recorder.profile:
+            QMessageBox.warning(self, "录制操作", "设备配置已变化，请重新录制。")
+            return
+        try:
+            actions, anchors = make_recorded_actions(
+                recorder.clicks, profile, recorder.size,
+                recorder.double_click_seconds, recorder.double_click_distance,
+            )
+            if anchors:
+                updated = profile.model_copy(deep=True)
+                updated.anchors.extend(anchors)
+                updated.view_map()["main"].anchors.extend(anchors)
+                self._facade.save_instrument(updated)
+        except Exception as exc:  # noqa: BLE001 - show save failure in the workflow editor
+            QMessageBox.warning(self, "录制操作", f"生成步骤失败，{exc}")
+            return
+
+        if anchors:
+            self._on_profile_changed()
+        if not self._workflow_id.text().strip():
+            self._workflow_id.setText(self._next_workflow_id())
+        rows = self._steps.rows()
+        used_ids = {row.step_id for row in rows}
+        next_id = 1
+        for action in actions:
+            while f"recorded_step_{next_id:03d}" in used_ids:
+                next_id += 1
+            rows.append(StepRow(
+                step_id=f"recorded_step_{next_id:03d}", action=action.action,
+                view_id="main", anchor_id=action.anchor_id, wait_seconds=action.wait_seconds,
+                recorded_layout=recorder.layout,
+            ))
+            next_id += 1
+        self._steps.set_steps(
+            rows, self._anchor_ids, self._view_ids, anchors_by_view=self._anchors_by_view,
+        )
+        self._steps.selectRow(len(rows) - len(actions))
+        self._lifecycle.setCurrentIndex(self._lifecycle.findData("Draft"))
+        self._set_result(
+            f"已加入 {len(actions)} 步，新增 {len(anchors)} 个本地锚点。"
+            "请核对顺序、锚点和等待时间，再保存工作流。"
+        )
 
     def _add_action(self) -> None:
         """在步骤末尾添加普通动作。"""
@@ -629,6 +748,7 @@ class WorkflowPage(QWidget):
                 "ignore_case": row.ignore_case if is_ocr else True,
                 "normalize_text": row.normalize_text if is_ocr else True,
                 "requires_confirmation": row.requires_confirmation,
+                "recorded_layout": row.recorded_layout,
             }
             steps.append(WorkflowStep.model_validate(payload))
         return WorkflowContract(metadata=metadata, steps=steps)
@@ -682,9 +802,11 @@ class WorkflowPage(QWidget):
         text = message.strip()
         self._result.setHtml(rich_text.markdownish("检查结果", text))
         self._result.setToolTip(text)
+        self._result_toggle.setChecked(True)
 
     def _clear_result(self) -> None:
         """清空步骤区状态提示。"""
 
         self._result.clear()
         self._result.setToolTip("")
+        self._result_toggle.setChecked(False)

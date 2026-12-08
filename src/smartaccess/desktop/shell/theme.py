@@ -128,13 +128,11 @@ QListWidget#NavList::item {{
     border-left: 3px solid transparent;
 }}
 QListWidget#NavList::item:hover {{
-    background: {SURFACE_ALT};
     color: {TEXT};
 }}
 QListWidget#NavList::item:selected {{
-    background: {PRIMARY_SOFT};
+    background: transparent;
     color: {PRIMARY_HOVER};
-    border-left: 3px solid {PRIMARY};
     font-weight: 700;
 }}
 QPushButton#VersionButton {{

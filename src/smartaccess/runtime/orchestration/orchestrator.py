@@ -8,6 +8,12 @@ from datetime import datetime, timezone
 from typing import Callable
 
 from smartaccess.runtime.application.incident_service import IncidentService
+from smartaccess.runtime.application.ports import (
+    ClickCancelled,
+    ClickFeedback,
+    ClickTarget,
+    RunClickFeedback,
+)
 from smartaccess.runtime.application.run_session_service import (
     IncrementCounterError,
     IncrementCounterService,
@@ -105,6 +111,7 @@ class Orchestrator:
         self._incidents = incidents
         self._increment_counters = increment_counters
         self._confirm: ConfirmHandler = confirm_handler or (lambda _request: True)
+        self._click_feedback: RunClickFeedback | None = None
         self._max_retries = max_retries
 
     def set_confirm_handler(self, handler: ConfirmHandler | None) -> None:
@@ -115,6 +122,11 @@ class Orchestrator:
         """
 
         self._confirm = handler or (lambda _request: True)
+
+    def set_click_feedback(self, handler: RunClickFeedback | None) -> None:
+        """接入桌面点击反馈，仅供本地发起的工作流使用。"""
+
+        self._click_feedback = handler
 
     def run(
         self,
@@ -245,6 +257,9 @@ class Orchestrator:
             return self._observe_after_action(session, workflow, profile, step)
         outcome = self._run_with_recovery(session, step, profile)
         if outcome is None:
+            if self._is_stopped(session, step.id):
+                self._cancel_run(session, step_id=step.id)
+                return False
             self._set_step_status(session, step, RunStepStatus.FAILED)
             self._run_sessions.emit_event(
                 session,
@@ -758,9 +773,14 @@ class Orchestrator:
         """执行步骤并按策略重试可恢复异常。"""
 
         attempts = 0
+        feedback = self._feedback_for(session, step)
         while True:
             try:
+                if feedback is not None:
+                    return self._executor.run_step(step, click_feedback=feedback)
                 return self._executor.run_step(step)
+            except ClickCancelled:
+                return None
             except SafetyViolationError as exc:
                 self._handle_incident(
                     session,
@@ -782,6 +802,22 @@ class Orchestrator:
                 attempts += 1
                 if attempts > self._max_retries:
                     return None
+
+    def _feedback_for(self, session: RunSession, step: WorkflowStep) -> ClickFeedback | None:
+        handler = self._click_feedback
+        if handler is None or session.trigger_source != "local":
+            return None
+        if step.action not in {"click", "double_click"}:
+            return None
+
+        def show_feedback(target: ClickTarget) -> None:
+            if self._is_stopped(session):
+                raise ClickCancelled
+            handler(session.session_id, target)
+            if self._is_stopped(session):
+                raise ClickCancelled
+
+        return show_feedback
 
     def _confirm_gate(self, session: RunSession, step_id: str, reason: str) -> bool:
         """执行人工确认栅栏。"""

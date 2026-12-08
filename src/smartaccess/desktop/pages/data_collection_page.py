@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 
-from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtWidgets import (
     QCheckBox,
     QDialog,
@@ -42,6 +42,8 @@ from smartaccess.runtime.application.facade import RuntimeFacade
 class DataCollectionPage(QWidget):
     """配置并管理内嵌 SmartDataHub 数据采集器。"""
 
+    runtime_status_changed = pyqtSignal(object)
+
     WATCHER_HEADERS = (
         "名称",
         "站点",
@@ -69,6 +71,7 @@ class DataCollectionPage(QWidget):
         self._collector_site = ""
         self._task: BackgroundTask | None = None
         self._config_loaded = False
+        self._runtime_status: CollectionRuntimeStatus | None = None
 
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 18, 20, 18)
@@ -116,6 +119,10 @@ class DataCollectionPage(QWidget):
         """返回数据采集监听是否正在运行。"""
 
         return self._vm.is_running()
+
+    @property
+    def runtime_status(self) -> CollectionRuntimeStatus | None:
+        return self._runtime_status
 
     def shutdown(self) -> None:
         """主窗口关闭时安全停止数据采集器。"""
@@ -379,6 +386,9 @@ class DataCollectionPage(QWidget):
             for column_index, value in enumerate(values):
                 self._status_table.setItem(row_index, column_index, QTableWidgetItem(value))
         self._refresh_terminal_failures()
+        if status != self._runtime_status:
+            self._runtime_status = status
+            self.runtime_status_changed.emit(status)
 
     def _refresh_terminal_failures(self) -> None:
         """刷新达到最大重试次数的失败条目列表。"""
@@ -659,6 +669,15 @@ class WatcherDialog(QDialog):
         self.accept()
 
 
+COLLECTION_STATE_LABELS = {
+    "stopped": "已停止",
+    "starting": "启动中",
+    "running": "运行中",
+    "stopping": "停止中",
+    "error": "异常",
+}
+
+
 def _state_text(state: str, message: str) -> str:
     """将内部状态转换为页面显示文本。
 
@@ -670,14 +689,7 @@ def _state_text(state: str, message: str) -> str:
         页面显示的状态文本。
     """
 
-    labels = {
-        "stopped": "已停止",
-        "starting": "启动中",
-        "running": "运行中",
-        "stopping": "停止中",
-        "error": "异常",
-    }
-    return f"{labels.get(state, state)} · {message}"
+    return f"{COLLECTION_STATE_LABELS.get(state, state)} · {message}"
 
 
 def _summary_text(status: CollectionRuntimeStatus) -> str:

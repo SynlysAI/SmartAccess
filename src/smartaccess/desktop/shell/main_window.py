@@ -6,14 +6,13 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from PyQt6.QtCore import QEvent, QSize, Qt, QUrl
+from PyQt6.QtCore import QEasingCurve, QEvent, QSize, Qt, QUrl, QVariantAnimation
 from PyQt6.QtGui import QDesktopServices, QFont, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
     QFrame,
     QHBoxLayout,
     QLabel,
-    QListWidget,
     QListWidgetItem,
     QMainWindow,
     QMessageBox,
@@ -24,14 +23,19 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
-from smartaccess import APP_NAME, RELEASE_CHANNEL, RELEASE_DATE, VERSION_DISPLAY
+from smartaccess import APP_NAME, VERSION_DISPLAY
 from smartaccess.desktop.pages.calibration_page import CalibrationPage
 from smartaccess.desktop.pages.data_collection_page import DataCollectionPage
 from smartaccess.desktop.pages.dashboard_page import DashboardPage
+from smartaccess.desktop.pages.host_monitor_page import HostMonitorPage
 from smartaccess.desktop.pages.monitoring_page import MonitoringPage
 from smartaccess.desktop.pages.settings_page import SystemSettingsPage
 from smartaccess.desktop.pages.template_page import TemplatePage
 from smartaccess.desktop.pages.workflow_page import WorkflowPage
+from smartaccess.desktop.shell.click_preview import ClickPreview
+from smartaccess.desktop.shell.navigation import NavigationList
+from smartaccess.desktop.shell.release_notes import ReleaseNotesDialog
+from smartaccess.desktop.shell.run_feedback import RunFeedback
 from smartaccess.desktop.shell.tray import TrayController
 from smartaccess.desktop.shell.updater import (
     UpdateError,
@@ -45,17 +49,19 @@ from smartaccess.desktop.widgets.background_worker import BackgroundTask
 from smartaccess.desktop.viewmodels.base import EventRelay
 from smartaccess.shared.config.settings import AppSettings
 from smartaccess.runtime.application.facade import RuntimeFacade
+from smartaccess.runtime.domain.run_session import RunSessionStatus
 from smartaccess.shared.events.bus import RuntimeEvent
 from smartaccess.shared.events.runtime import RuntimeEventName
 from smartaccess.shared.logging import get_logger
 
 _NAV_ITEMS = [
-    ("设备接入与校准", "窗口扫描、截图、ROI 和锚点配置"),
+    ("设备接入与校准", "绑定窗口、保存与发布设备、配置可选锚点"),
     ("工作流设计", "生成、编辑、检查和保存工作流"),
     ("运行监控", "执行工作流并查看日志和审计"),
     ("模板/平台", "模板发布、回滚和平台同步"),
     ("运行概览", "设备、模板、运行和异常概览"),
     ("数据采集", "配置本地目录监听并可靠上传至 SmartDataHub"),
+    ("工控机状态", "本机资源使用和硬件信息"),
     ("系统设置", "配置 OCR、AI、平台、默认参数和消息服务"),
 ]
 
@@ -94,24 +100,33 @@ class MainWindow(QMainWindow):
 
         self.setWindowTitle(f"{APP_NAME} {VERSION_DISPLAY}")
         self.setMinimumSize(800, 500)
-        self._nav = QListWidget()
-        self._nav.setObjectName("NavList")
+        self._nav = NavigationList()
         self._stack = QStackedWidget()
         self._right_panel = self._build_right_panel()
         # 系统状态信息低频参考，默认收起把宽度让给主内容区，由顶栏 ⓘ 切换。
         self._right_panel.hide()
         self._monitoring_page: MonitoringPage | None = None
         self._template_page: TemplatePage | None = None
-        self._data_collection_page = None
+        self._data_collection_page: DataCollectionPage | None = None
+        self._tray: TrayController | None = None
         self._run_started_at: dict[str, datetime] = {}
         self._quitting = False
         self._tray_hint_shown = False
+        self._run_feedback = RunFeedback() if facade is not None else None
+        self._relay: EventRelay | None = None
+        self._click_preview = None
+        if self._run_feedback is not None:
+            self._run_feedback.details_requested.connect(self._open_monitoring_session)
+            self._run_feedback.stop_requested.connect(self._stop_feedback_session)
+            self._click_preview = ClickPreview(self._run_feedback, self)
+            facade.set_click_feedback(self._click_preview.before_click)
+            QApplication.instance().aboutToQuit.connect(self._close_run_feedback)
 
+        self._subscribe_runtime_events()
         self._build_ui()
         self._restore_window_state()
         self._nav.setCurrentRow(0)
         self._build_tray()
-        self._subscribe_runtime_events()
         self._logger.info("主窗口初始化完成")
 
     def closeEvent(self, event) -> None:  # noqa: N802
@@ -125,11 +140,11 @@ class MainWindow(QMainWindow):
             if not self._tray_hint_shown:
                 self._tray.show_message(
                     APP_NAME,
-                    "SmartAccess 已最小化到系统托盘，"
-                    "云端任务与数据采集监听将继续在后台运行。",
+                    "SmartAccess 正在后台运行。托盘可查看工作流和数据采集状态。",
                 )
                 self._tray_hint_shown = True
             return
+        self._close_run_feedback()
         for index in range(self._stack.count()):
             page = self._stack.widget(index)
             shutdown = getattr(page, "shutdown", None)
@@ -149,6 +164,19 @@ class MainWindow(QMainWindow):
             return
         self._tray.restore_requested.connect(self.show_and_activate)
         self._tray.quit_requested.connect(self._quit_from_tray)
+        self._tray.monitoring_requested.connect(lambda: self._open_tray_page("运行监控"))
+        self._tray.collection_requested.connect(lambda: self._open_tray_page("数据采集"))
+        if self._facade is not None:
+            self._tray.update_workflows(self._facade.list_sessions())
+        if self._data_collection_page is not None:
+            self._data_collection_page.runtime_status_changed.connect(self._tray.update_collection)
+            status = self._data_collection_page.runtime_status
+            if status is not None:
+                self._tray.update_collection(status)
+
+    def _open_tray_page(self, title: str) -> None:
+        self.show_and_activate()
+        self._nav.setCurrentRow(next(row for row, (name, _) in enumerate(_NAV_ITEMS) if name == title))
 
     def _subscribe_runtime_events(self) -> None:
         """订阅运行时事件用于运行结束提醒。"""
@@ -216,7 +244,7 @@ class MainWindow(QMainWindow):
         return reply != QMessageBox.StandardButton.Yes
 
     def _on_runtime_event(self, event: RuntimeEvent) -> None:
-        """处理运行时事件，对本地发起的运行做结束提醒。
+        """更新本地运行反馈和结束提醒。
 
         Args:
             event: 运行时事件。
@@ -225,6 +253,20 @@ class MainWindow(QMainWindow):
         session_id = event.session_id
         if not session_id:
             return
+        if self._tray is not None and self._facade is not None:
+            self._tray.update_workflows(self._facade.list_sessions())
+        if event.name == RuntimeEventName.RUN_CREATED and self._run_feedback is not None:
+            session = self._facade.get_session(session_id)
+            if session is not None and session.trigger_source == "local":
+                self._run_feedback.show_run(session, self.screen().availableGeometry())
+            else:
+                self._run_feedback.hide()
+        if self._run_feedback is not None:
+            self._run_feedback.receive(event)
+        if self._click_preview is not None and (
+            event.name in _TERMINAL_EVENT_NAMES or event.name == RuntimeEventName.RUN_STOPPING
+        ):
+            self._click_preview.clear(session_id)
         if event.name == RuntimeEventName.RUN_STARTED:
             self._run_started_at[session_id] = event.timestamp
             return
@@ -242,6 +284,30 @@ class MainWindow(QMainWindow):
             self._notify_run_failed(event, session, elapsed)
         else:
             self._notify_run_finished(event, session, elapsed)
+
+    def _stop_feedback_session(self, session_id: str) -> None:
+        if self._facade is None:
+            return
+        session = self._facade.get_session(session_id)
+        if session is not None and session.status in {
+            RunSessionStatus.CREATED, RunSessionStatus.READY, RunSessionStatus.RUNNING,
+            RunSessionStatus.BLOCKED,
+        }:
+            self._facade.request_run_stop(session_id, reason="用户请求停止")
+
+    def _close_run_feedback(self) -> None:
+        if self._relay is not None:
+            self._relay.close()
+            self._relay = None
+        if self._click_preview is not None:
+            self._facade.set_click_feedback(None)
+            self._click_preview.close()
+        if self._run_feedback is not None:
+            self._run_feedback.close()
+
+    def _set_click_preview_mode(self) -> None:
+        if self._click_preview is not None and self._monitoring_page is not None:
+            self._click_preview.mode = self._monitoring_page.click_preview_mode.currentData()
 
     def _notify_run_finished(
         self,
@@ -396,6 +462,9 @@ class MainWindow(QMainWindow):
                 self._stack.addWidget(WorkflowPage(self._facade))
             elif title == "运行监控" and self._facade is not None:
                 self._monitoring_page = MonitoringPage(self._facade)
+                self._monitoring_page.click_preview_mode.currentIndexChanged.connect(
+                    self._set_click_preview_mode
+                )
                 self._stack.addWidget(self._monitoring_page)
             elif title == "模板/平台" and self._facade is not None:
                 self._template_page = TemplatePage(self._facade)
@@ -405,6 +474,8 @@ class MainWindow(QMainWindow):
                 self._stack.addWidget(self._template_page)
             elif title == "运行概览" and self._facade is not None:
                 self._stack.addWidget(DashboardPage(self._facade))
+            elif title == "工控机状态":
+                self._stack.addWidget(HostMonitorPage())
             elif title == "系统设置" and self._facade is not None:
                 self._stack.addWidget(SystemSettingsPage(self._facade))
             else:
@@ -430,7 +501,7 @@ class MainWindow(QMainWindow):
         self._nav_toggle.setCheckable(True)
         self._nav_toggle.setChecked(True)
         self._nav_toggle.setToolTip("显示或隐藏导航栏")
-        self._nav_toggle.toggled.connect(self._nav_panel.setVisible)
+        self._animate_panel(self._nav_panel, self._nav_toggle)
         nav_font = self._nav_toggle.font()
         nav_font.setBold(True)
         self._nav_toggle.setFont(nav_font)
@@ -441,7 +512,7 @@ class MainWindow(QMainWindow):
         self._right_toggle.setCheckable(True)
         self._right_toggle.setChecked(False)
         self._right_toggle.setToolTip("显示或隐藏系统状态面板")
-        self._right_toggle.toggled.connect(self._right_panel.setVisible)
+        self._animate_panel(self._right_panel, self._right_toggle)
         info_font = self._right_toggle.font()
         info_font.setBold(True)
         self._right_toggle.setFont(info_font)
@@ -493,7 +564,7 @@ class MainWindow(QMainWindow):
         if not is_newer_version(str(version)):
             QMessageBox.information(self, "检查更新", f"当前已是最新版本 {VERSION_DISPLAY}。")
             return
-        choice = self._ask_update_choice(str(version))
+        choice = self._ask_update_choice(str(version), str(getattr(release, "notes", "")))
         if choice == "manual":
             QDesktopServices.openUrl(QUrl(str(getattr(release, "download_url", ""))))
             return
@@ -513,11 +584,12 @@ class MainWindow(QMainWindow):
         self._update_task.error.connect(self._on_update_failed)
         self._update_task.start()
 
-    def _ask_update_choice(self, version: str) -> str:
+    def _ask_update_choice(self, version: str, notes: str = "") -> str:
         """询问用户自动更新还是手动下载。
 
         Args:
             version: 发现的新版本号。
+            notes: 发布说明。
 
         Returns:
             auto、manual 或空字符串。
@@ -527,7 +599,11 @@ class MainWindow(QMainWindow):
         box.setIcon(QMessageBox.Icon.Information)
         box.setWindowTitle("检查更新")
         box.setText(f"发现新版本 v{version}。")
-        box.setInformativeText("自动更新会覆盖当前程序并重启，已有的 .env 和 workspace 会保留。")
+        text = "自动更新会覆盖当前程序并重启，已有的 .env 和 workspace 会保留。"
+        if notes:
+            text += "\n展开详细信息可以查看本次更新说明。"
+            box.setDetailedText(notes)
+        box.setInformativeText(text)
         auto_button = box.addButton("自动更新", QMessageBox.ButtonRole.AcceptRole)
         manual_button = box.addButton("手动下载", QMessageBox.ButtonRole.ActionRole)
         box.addButton("取消", QMessageBox.ButtonRole.RejectRole)
@@ -573,19 +649,36 @@ class MainWindow(QMainWindow):
         self._update_button.setText("检查更新")
 
     def _show_about(self) -> None:
-        """显示 SmartAccess 版本和发布信息。"""
+        ReleaseNotesDialog(self).exec()
 
-        QMessageBox.about(
-            self,
-            f"关于 {APP_NAME}",
-            (
-                f"{APP_NAME}\n\n"
-                f"版本：{VERSION_DISPLAY}\n"
-                f"发布阶段：{RELEASE_CHANNEL}\n"
-                f"发布日期：{RELEASE_DATE}\n\n"
-                "首个功能完善的内部测试版本。"
-            ),
-        )
+    def _animate_panel(self, panel: QWidget, toggle: QPushButton) -> None:
+        expanded_width = panel.maximumWidth()
+        animation = QVariantAnimation(panel)
+        animation.setDuration(190)
+        animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+        animation.valueChanged.connect(panel.setFixedWidth)
+        animation.finished.connect(lambda: panel.setVisible(toggle.isChecked()))
+
+        def toggle_panel(expanded: bool) -> None:
+            animation.stop()
+            width = expanded_width if expanded else 0
+            if not self.isVisible():
+                panel.setFixedWidth(width)
+                panel.setVisible(expanded)
+                return
+            start_width = 0 if panel.isHidden() else panel.width()
+            if start_width == width:
+                panel.setVisible(expanded)
+                return
+            panel.setFixedWidth(start_width)
+            panel.show()
+            animation.setStartValue(start_width)
+            animation.setEndValue(width)
+            animation.start()
+
+        if toggle.isChecked() == panel.isHidden():
+            toggle_panel(toggle.isChecked())
+        toggle.toggled.connect(toggle_panel)
 
     def _build_nav(self) -> QWidget:
         """构建左侧导航。
@@ -610,6 +703,7 @@ class MainWindow(QMainWindow):
             QStyle.StandardPixmap.SP_DirIcon,
             QStyle.StandardPixmap.SP_FileDialogInfoView,
             QStyle.StandardPixmap.SP_DriveHDIcon,
+            QStyle.StandardPixmap.SP_DesktopIcon,
         ]
         for index, (title, hint) in enumerate(_NAV_ITEMS):
             item = QListWidgetItem(title)
@@ -628,7 +722,7 @@ class MainWindow(QMainWindow):
         version_button = QPushButton(VERSION_DISPLAY)
         version_button.setObjectName("VersionButton")
         version_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        version_button.setToolTip(f"查看关于 {APP_NAME}")
+        version_button.setToolTip("查看当前版本和历史更新")
         version_button.clicked.connect(self._show_about)
         footer_layout.addWidget(version_button)
         self._update_button = QPushButton("检查更新")
@@ -785,6 +879,10 @@ class MainWindow(QMainWindow):
         self._nav_toggle.setChecked(bool(data.get("nav_visible", True)))
         # 键名升级为 right_visible_v2：存量状态一次性迁移为默认隐藏，此后记住用户选择。
         self._right_toggle.setChecked(bool(data.get("right_visible_v2", False)))
+        if self._monitoring_page is not None:
+            mode = self._monitoring_page.click_preview_mode
+            index = mode.findData(data.get("click_preview_mode", "off"))
+            mode.setCurrentIndex(max(0, index))
         if data.get("maximized"):
             self.setWindowState(self.windowState() | Qt.WindowState.WindowMaximized)
 
@@ -798,8 +896,9 @@ class MainWindow(QMainWindow):
             "width": self.width(),
             "height": self.height(),
             "maximized": bool(self.windowState() & Qt.WindowState.WindowMaximized),
-            "nav_visible": self._nav_panel.isVisible(),
-            "right_visible_v2": self._right_panel.isVisible(),
+            "nav_visible": self._nav_toggle.isChecked(),
+            "right_visible_v2": self._right_toggle.isChecked(),
+            "click_preview_mode": self._click_preview.mode if self._click_preview else "off",
         }
         self._state_path.write_text(
             json.dumps(data, ensure_ascii=False, indent=2),

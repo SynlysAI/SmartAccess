@@ -226,7 +226,7 @@ class DataCollectionViewModel(ViewModel):
         base_url = (settings.speclabos_base_url or "").strip().rstrip("/")
         datahub_key = (settings.speclabos_datahub_key or "").strip()
         if require_values and not device_id:
-            raise ValueError("请先在 .env 中配置 SMARTACCESS_DEVICE_ID")
+            raise ValueError("请先在「系统设置」中填写执行端设备 ID，然后重启 SmartAccess。")
         if require_values and not base_url:
             raise ValueError("请先在 .env 中配置 SPECLABOS_BASE_URL")
         if require_values and not datahub_key:

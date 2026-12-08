@@ -1,9 +1,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from unittest.mock import Mock
+
+import pytest
 
 from smartaccess.runtime.adapters.win32_automation import Win32AutomationProvider
-from smartaccess.shared.contracts.anchors import AnchorView, AnchorsContract
+from smartaccess.runtime.adapters.window_scanner import WindowScanner
+from smartaccess.runtime.application.ports import ClickCancelled, ClickTarget
+from smartaccess.shared.contracts.anchors import AnchorView, AnchorsContract, RecordedWindowLayout
 
 
 @dataclass(slots=True)
@@ -166,4 +171,73 @@ def test_win32_screen_canvas_click_uses_saved_screen_origin() -> None:
     provider._click_anchor(profile.anchors[0])
 
     assert provider._user32.positions == [(145, 120)]
+    assert provider._user32.mouse_events == [0x0002, 0x0004]
+
+
+def test_click_preview_uses_actual_coordinates_and_can_cancel() -> None:
+    provider = object.__new__(Win32AutomationProvider)
+    provider._user32 = _FakeUser32()
+    provider._uses_screen_canvas = lambda: True
+    provider._screen_canvas_origin = lambda: (-350, 45)
+    anchor = Mock()
+    anchor.action_region.pixel.x = 20
+    anchor.action_region.pixel.y = 10
+    anchor.action_region.pixel.width = 40
+    anchor.action_region.pixel.height = 30
+
+    def cancel(target: ClickTarget) -> None:
+        assert target == ClickTarget(-310, 70, (-330, 55, 40, 30))
+        assert provider._user32.positions == []
+        raise ClickCancelled
+
+    with pytest.raises(ClickCancelled):
+        provider._click_anchor_times(anchor, count=1, feedback=cancel)
+    assert provider._user32.mouse_events == []
+
+    targets = []
+    provider._click_anchor_times(anchor, count=1, feedback=targets.append)
+    assert provider._user32.positions == [(targets[0].x, targets[0].y)]
+    assert provider._user32.mouse_events == [0x0002, 0x0004]
+
+    def move_window(target: ClickTarget) -> None:
+        provider._screen_canvas_origin = lambda: (-50, 90)
+
+    with pytest.raises(RuntimeError, match="目标位置已改变"):
+        provider._click_anchor_times(anchor, count=1, feedback=move_window)
+    assert len(provider._user32.positions) == 1
+
+
+def test_recorded_click_accepts_translation_and_rejects_layout_drift(monkeypatch) -> None:
+    provider = object.__new__(Win32AutomationProvider)
+    provider._user32 = _FakeUser32()
+    provider._hwnd = 1001
+    recorded = RecordedWindowLayout(width=400, height=300, dpi=96)
+    layout = recorded
+    foreground = provider._hwnd
+    visible = True
+    monkeypatch.setattr(WindowScanner, "window_layout", lambda hwnd, *, fixed_origin: layout)
+    monkeypatch.setattr(WindowScanner, "foreground_handle", lambda: foreground)
+    monkeypatch.setattr(WindowScanner, "owns_point", lambda hwnd, x, y: visible)
+    # Part of the window is left of the screen, but the anchor is still visible.
+    provider._click_target = lambda anchor: ClickTarget(40, 90, (39, 89, 2, 2))
+    anchor = Mock()
+    provider._click_anchor_times(anchor, count=1, recorded_layout=recorded)
+    assert provider._user32.positions == [(40, 90)]
+
+    for layout in (
+        recorded.model_copy(update={"width": 200}),
+        recorded.model_copy(update={"dpi": 144}),
+        None,
+    ):
+        with pytest.raises(RuntimeError, match="与录制时不同"):
+            provider._click_anchor_times(anchor, count=1, recorded_layout=recorded)
+    layout = recorded
+    visible = False
+    with pytest.raises(RuntimeError, match="落点不可见"):
+        provider._click_anchor_times(anchor, count=1, recorded_layout=recorded)
+    visible = True
+    foreground = 1002
+    with pytest.raises(RuntimeError, match="未处于前台"):
+        provider._click_anchor_times(anchor, count=1, recorded_layout=recorded)
+    assert provider._user32.positions == [(40, 90)]
     assert provider._user32.mouse_events == [0x0002, 0x0004]

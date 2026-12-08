@@ -11,8 +11,13 @@ pytest.importorskip("PyQt6")
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 from smartaccess.bootstrap import build_runtime_facade  # noqa: E402
+from smartaccess.data_collection.controller import CollectionRuntimeStatus
 from smartaccess.desktop.pages.template_page import TemplatePage  # noqa: E402
 from smartaccess.desktop.shell.main_window import MainWindow  # noqa: E402
+from smartaccess.desktop.shell.tray import TrayController
+from smartaccess.runtime.domain.run_session import RunSession, RunSessionStatus
+from smartaccess.shared.events.bus import RuntimeEvent
+from smartaccess.shared.events.runtime import RuntimeEventName
 from smartaccess.shared.config.settings import AppSettings  # noqa: E402
 from smartaccess.shared.contracts.workflow import (  # noqa: E402
     WorkflowContract,
@@ -108,13 +113,16 @@ def test_main_window_builds_current_navigation_and_status(tmp_path: Path) -> Non
 
     labels = [window._nav.item(index).text() for index in range(window._nav.count())]
 
-    assert window._stack.count() == 5
+    assert window._stack.count() == len(labels)
     assert labels == [
         "设备接入与校准",
         "工作流设计",
         "运行监控",
         "模板/平台",
         "运行概览",
+        "数据采集",
+        "工控机状态",
+        "系统设置",
     ]
     assert "执行端: pc-workstation" in window._context.text()
     for row in range(window._stack.count()):
@@ -146,3 +154,33 @@ def test_template_page_table_includes_workflow_column(tmp_path: Path) -> None:
         if page._table.item(row, workflow_column) is not None
     ]
     assert "wf_test" in values
+
+
+def test_tray_shows_workflow_and_collection_status_and_restores_pages(tmp_path, monkeypatch):
+    _app()
+    facade = _facade(tmp_path)
+    monkeypatch.setattr(TrayController, "available", property(lambda _: True))
+    session = RunSession("run-1", "wf_test", status=RunSessionStatus.BLOCKED)
+    monkeypatch.setattr(facade, "list_sessions", lambda: [session])
+    window = MainWindow(facade.settings(), facade)
+    tray = window._tray
+    collector = window._data_collection_page
+    monkeypatch.setattr(collector._vm, "status", lambda: CollectionRuntimeStatus(
+        "running", "", None, (), {"pending": 3, "failed": 1, "exhausted": 2}, 0,
+    ))
+    collector._refresh_status()
+    assert "等待确认 · wf_test" in tray._tray.toolTip()
+    assert "监听中 · 待上传 3 · 待重试 1 · 终止失败 2" in tray._tray.toolTip()
+
+    session.status = RunSessionStatus.RUNNING
+    window._on_runtime_event(RuntimeEvent(RuntimeEventName.RUN_RECOVERED, session_id=session.session_id))
+    assert "运行中 · wf_test" in tray._tray.toolTip()
+
+    actions = {action.text(): action for action in tray._menu.actions()}
+    actions["打开运行监控"].trigger()
+    assert window.isVisible() and window._stack.currentWidget() is window._monitoring_page
+    window.hide()
+    actions["打开数据采集"].trigger()
+    assert window.isVisible() and window._stack.currentWidget() is collector
+    window._quitting = True
+    window.close()

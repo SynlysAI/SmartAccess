@@ -17,6 +17,7 @@ from PyQt6.QtWidgets import (
 )
 
 from smartaccess.desktop.viewmodels.monitoring_vm import MonitoringViewModel
+from smartaccess.desktop.shell.click_preview import CLICK_PREVIEW_MODES
 from smartaccess.desktop.widgets.log_view import LogView
 from smartaccess.desktop.widgets import rich_text
 from smartaccess.desktop.widgets.runtime_input_dialog import RuntimeInputDialog
@@ -87,6 +88,14 @@ class MonitoringPage(QWidget):
         self._workflow_combo.setMinimumWidth(260)
         self._workflow_combo.currentIndexChanged.connect(self._refresh_workflow_info)
         row.addWidget(self._workflow_combo)
+        self.click_preview_mode = NoWheelComboBox()
+        for mode, label in CLICK_PREVIEW_MODES:
+            self.click_preview_mode.addItem(label, mode)
+        self.click_preview_mode.setToolTip(
+            "本地运行的点击预览。光标会沿轨迹飞向下一次点击目标，预览约 0.8 秒。"
+        )
+        row.addWidget(QLabel("点击预览:"))
+        row.addWidget(self.click_preview_mode)
         start_btn = QPushButton("开始")
         start_btn.clicked.connect(self._start)
         row.addWidget(start_btn)

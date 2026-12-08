@@ -32,6 +32,7 @@ class ReleaseAsset:
     download_url: str
     size: int
     sha256: str | None = None
+    notes: str = ""
 
 
 class UpdateError(RuntimeError):
@@ -100,6 +101,7 @@ def fetch_latest_release(timeout: float = 20.0) -> ReleaseAsset:
             download_url=url,
             size=int(asset.get("size") or 0),
             sha256=_asset_sha256(asset),
+            notes=str(payload.get("body") or "").strip(),
         )
     raise UpdateError(
         f"最新发布 {tag or '未知版本'} 中没有 {_ASSET_PREFIX}版本号{_ASSET_SUFFIX} 附件。"

@@ -21,6 +21,7 @@ dependencies = [
 [project.optional-dependencies]
 desktop = [
   "PyQt6>=6.6,<7",
+  "psutil>=5.9,<8",
 ]
 serve = [
   "uvicorn[standard]>=0.29,<1",
@@ -36,6 +37,9 @@ smartaccess-edge = "smartaccess.bootstrap:serve_edge_api"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/smartaccess"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"docs/CHANGELOG.zh-CN.md" = "smartaccess/CHANGELOG.zh-CN.md"
 
 [tool.hatch.version]
 path = "src/smartaccess/__init__.py"

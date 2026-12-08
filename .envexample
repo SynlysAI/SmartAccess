@@ -4,8 +4,8 @@
 # ---- 基础配置 ----
 SMARTACCESS_WORKSPACE_DIR=workspace
 SMARTACCESS_LOG_LEVEL=INFO
-# 这里必须配置唯一的设备ID
-SMARTACCESS_DEVICE_ID=lab-pc-01
+# 可在登录界面填写这台电脑的唯一执行端设备 ID。
+SMARTACCESS_DEVICE_ID=
 
 # ---- Provider 模式 ----
 # 每个 provider 控制对应功能模块的实现方式：

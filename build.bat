@@ -77,7 +77,6 @@ set "CMD=%CMD% --nofollow-import-to=paddleocr"
 set "CMD=%CMD% --include-package=pydantic"
 set "CMD=%CMD% --include-package=fastapi"
 set "CMD=%CMD% --include-package=pika"
-set "CMD=%CMD% --include-data-dir=%ROOT%\resource=resource"
 set "CMD=%CMD% --output-dir=%OUTPUT_DIR%"
 set "CMD=%CMD% --remove-output"
 
@@ -95,7 +94,8 @@ echo [STEP] Building with Nuitka...
 echo.
 
 set "NUITKA_CMD=%CMD%"
-"%PYTHON%" -m nuitka !NUITKA_CMD!
+REM Bundle desktop icons and offline release history.
+"%PYTHON%" -m nuitka "--include-data-files=%ROOT%\resource\icon.png=resource/icon.png" "--include-data-files=%ICON%=resource/icon.ico" "--include-data-files=%ROOT%\docs\CHANGELOG.zh-CN.md=smartaccess/CHANGELOG.zh-CN.md" !NUITKA_CMD!
 if errorlevel 1 (
     echo.
     echo [ERROR] Build failed

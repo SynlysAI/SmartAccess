@@ -353,13 +353,15 @@ SmartAccess 已内嵌兼容 SmartDataHub 的设备端采集器，可在左侧底
 pip install pyinstaller
 
 # 打包为单个 exe（保留终端窗口，方便查看日志）
-pyinstaller --onefile --icon=resource/icon.png --name=SmartAccess --add-data="resource/icon.png;resource" run_desktop.py
+pyinstaller --onefile --icon=resource/icon.png --name=SmartAccess --add-data="resource/icon.png;resource" --add-data="docs/CHANGELOG.zh-CN.md;smartaccess" run_desktop.py
 
 # 若要隐藏终端黑窗，加上 --windowed（日志将不可见，建议配合文件日志使用）
-pyinstaller --onefile --windowed --icon=resource/icon.png --name=SmartAccess --add-data="resource/icon.png;resource" run_desktop.py
+pyinstaller --onefile --windowed --icon=resource/icon.png --name=SmartAccess --add-data="resource/icon.png;resource" --add-data="docs/CHANGELOG.zh-CN.md;smartaccess" run_desktop.py
 ```
 
 输出文件：`dist/SmartAccess.exe`
+
+发布新版本时，在 [功能更新日志](docs/CHANGELOG.zh-CN.md) 顶部增加以「日期 + 版本号」为标题的条目，并把同一份更新摘要写入 GitHub Release。桌面端的版本入口会显示随安装包提供的历史记录。
 
 ## 验证
 

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import base64
+import sys
 from pathlib import Path
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
+    QApplication,
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
@@ -30,10 +32,12 @@ from smartaccess.desktop.widgets.background_worker import BackgroundTask
 from smartaccess.desktop.widgets.cards import create_card
 from smartaccess.desktop.widgets.roi_canvas import RoiCanvas
 from smartaccess.desktop.widgets.table_style import NoWheelComboBox
+from smartaccess.desktop.widgets.window_picker import ForegroundWindowPicker
 from smartaccess.runtime.adapters.window_scanner import (
     capture_error_reason,
     capture_metadata,
 )
+from smartaccess.runtime.adapters.win32_automation import Win32AutomationProvider
 from smartaccess.runtime.application.facade import RuntimeFacade
 from smartaccess.shared.contracts.anchors import (
     AnchorDefinition,
@@ -43,6 +47,7 @@ from smartaccess.shared.contracts.anchors import (
 from smartaccess.shared.contracts.validation import validate_device_id
 
 DEFAULT_VIEW_ID = "main"
+_AI_ANCHOR_LABEL = "AI 生成锚点"
 
 
 class CalibrationPage(QWidget):
@@ -60,6 +65,7 @@ class CalibrationPage(QWidget):
         self._facade = facade
         self._vm = CalibrationViewModel(facade, self)
         self._windows_data: list[dict] = []
+        self._window_picker: ForegroundWindowPicker | None = None
         self._selected_hwnd: int | None = None
         self._selected_title = ""
         self._latest_capture: bytes | None = None
@@ -67,6 +73,7 @@ class CalibrationPage(QWidget):
         self._current_view_id = DEFAULT_VIEW_ID
         self._ai_target_view_id: str | None = None
         self._last_ai_prompt = ""
+        self._loaded_profile: AnchorsContract | None = None
         self._view_states: dict[str, dict] = {
             DEFAULT_VIEW_ID: {
                 "title": "",
@@ -86,11 +93,14 @@ class CalibrationPage(QWidget):
 
         content_splitter = QSplitter(Qt.Orientation.Vertical)
         content_splitter.addWidget(self._build_center_panel())
-        content_splitter.addWidget(self._build_right_panel())
+        anchors_panel = self._build_right_panel()
+        content_splitter.addWidget(anchors_panel)
         content_splitter.setStretchFactor(0, 1)
         content_splitter.setStretchFactor(1, 1)
         content_splitter.setChildrenCollapsible(False)
         content_splitter.setSizes([420, 330])
+        anchors_panel.hide()
+        self._anchors_toggle.toggled.connect(anchors_panel.setVisible)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
         splitter.addWidget(self._build_left_panel())
@@ -174,6 +184,11 @@ class CalibrationPage(QWidget):
         layout.addLayout(form)
         self._update_device_id_hint()
 
+        setup_hint = QLabel("填写设备 ID 并选取窗口后即可保存和发布。需要自动操作时，可到工作流设计录制。")
+        setup_hint.setObjectName("PageHint")
+        setup_hint.setWordWrap(True)
+        layout.addWidget(setup_hint)
+
         window_title = QLabel("窗口")
         window_title.setObjectName("PageHint")
         layout.addWidget(window_title)
@@ -190,6 +205,12 @@ class CalibrationPage(QWidget):
         scan_btn.setObjectName("Secondary")
         scan_btn.clicked.connect(self._discover)
         scan_row.addWidget(scan_btn)
+        pick_btn = QPushButton("选取窗口")
+        pick_btn.setObjectName("Secondary")
+        pick_btn.setToolTip("切到上位机，确认当前窗口的高亮描边。")
+        pick_btn.setEnabled(sys.platform == "win32" and QApplication.platformName() == "windows")
+        pick_btn.clicked.connect(self._pick_foreground_window)
+        scan_row.addWidget(pick_btn)
         self._capture_btn = QPushButton("截图")
         self._capture_btn.setEnabled(False)
         self._capture_btn.clicked.connect(self._capture)
@@ -229,6 +250,13 @@ class CalibrationPage(QWidget):
         self._canvas = RoiCanvas()
         self._canvas.setMinimumSize(80, 80)
         layout.addWidget(self._canvas, 1)
+        self._anchors_toggle = QPushButton("锚点管理（可选）")
+        self._anchors_toggle.setObjectName("Secondary")
+        self._anchors_toggle.setCheckable(True)
+        self._anchors_toggle.toggled.connect(
+            lambda expanded: self._anchors_toggle.setText("收起锚点管理" if expanded else "锚点管理（可选）")
+        )
+        layout.addWidget(self._anchors_toggle, alignment=Qt.AlignmentFlag.AlignLeft)
         self._refresh_views()
         return panel
 
@@ -241,7 +269,7 @@ class CalibrationPage(QWidget):
         add_btn.setObjectName("TableToolbarButton")
         add_btn.clicked.connect(self._add_anchor)
         row.addWidget(add_btn)
-        self._ai_btn = QPushButton("AI辅助接入")
+        self._ai_btn = QPushButton(_AI_ANCHOR_LABEL)
         self._ai_btn.setObjectName("TableToolbarButton")
         self._ai_btn.clicked.connect(self._ai_assist)
         row.addWidget(self._ai_btn)
@@ -257,16 +285,47 @@ class CalibrationPage(QWidget):
         layout.addWidget(self._table, 1)
         return panel
 
-    def _discover(self) -> None:
+    def _pick_foreground_window(self) -> None:
+        if self._window_picker is not None:
+            return
+        if not isinstance(self._facade.providers()["automation"], Win32AutomationProvider):
+            QMessageBox.information(self, "选取窗口", "请先在系统设置启用真实桌面自动化。")
+            return
+        picker = ForegroundWindowPicker(self)
+        self._window_picker = picker
+        picker.finished.connect(self._finish_window_pick)
+        picker.begin()
+
+    def _finish_window_pick(self) -> None:
+        picker = self._window_picker
+        if picker is None:
+            return
+        self._window_picker = None
+        handle = picker.selected_handle
+        picker.deleteLater()
+        if handle is None:
+            return
+        self._window_filter.clear()
+        self._discover(selected_handle=handle)
+        self._restore_page_focus()
+
+    def shutdown(self) -> None:
+        if self._window_picker is not None:
+            self._window_picker.reject()
+
+    def _discover(self, *, selected_handle: int | None = None) -> None:
         """扫描窗口列表。"""
 
-        self._windows.clear()
-        self._windows_data.clear()
         try:
             windows = self._vm.discover_windows()
         except Exception as exc:  # noqa: BLE001
             QMessageBox.critical(self, "扫描失败", str(exc))
             return
+        if selected_handle is not None and not any(window.hwnd == selected_handle for window in windows):
+            QMessageBox.warning(self, "选取窗口", "目标窗口已关闭或暂时不可选，请重新选取。")
+            return
+        self._windows.clear()
+        self._windows_data.clear()
         for window in windows:
             self._windows_data.append(
                 {
@@ -283,6 +342,10 @@ class CalibrationPage(QWidget):
         if not windows:
             self._windows.addItem("未发现可用窗口")
         self._apply_window_filter()
+        if selected_handle is not None:
+            index = next(row for row, data in enumerate(self._windows_data) if data["hwnd"] == selected_handle)
+            self._windows.setCurrentRow(index)
+            self._windows.scrollToItem(self._windows.item(index))
 
     def _apply_window_filter(self) -> None:
         """按关键字过滤窗口列表，仅隐藏不匹配的行，不改动行索引。"""
@@ -426,7 +489,9 @@ class CalibrationPage(QWidget):
         """截图后把焦点切回 SmartAccess 页面。"""
 
         window = self.window()
-        window.showNormal()
+        if window.isMinimized():
+            window.setWindowState(window.windowState() & ~Qt.WindowState.WindowMinimized)
+        window.show()
         window.raise_()
         window.activateWindow()
 
@@ -626,6 +691,15 @@ class CalibrationPage(QWidget):
         title = self._title_contains.text().strip()
         if self._require_device_fields(device_id=device_id, title=title) is None:
             return
+        if (
+            self._loaded_profile is not None
+            and self._loaded_profile.device_id == device_id
+            and self._vm.get_instrument(device_id) is not self._loaded_profile
+        ):
+            QMessageBox.warning(
+                self, "设备配置已更新", "请从「已保存设备」重新打开该设备，再修改配置。",
+            )
+            return
         try:
             current_anchors = self._collect_anchors()
         except ValueError as exc:
@@ -638,9 +712,6 @@ class CalibrationPage(QWidget):
             for state in self._view_states.values()
             for anchor in (state.get("anchors") or [])
         ]
-        if not anchors:
-            QMessageBox.warning(self, "缺少锚点", "请至少添加一个锚点。")
-            return
         main_state = self._view_states.get(DEFAULT_VIEW_ID) or {}
         main_title = str(main_state.get("title") or "").strip()
         if not main_title:
@@ -695,11 +766,13 @@ class CalibrationPage(QWidget):
             self._device_image_path.text().strip(),
         )
         self._device_image_path.setText(stored_image)
+        self._loaded_profile = profile
         self._refresh_instruments()
         QMessageBox.information(
             self,
             "已保存",
-            f"设备 {profile.device_id} 已保存，锚点数：{len(profile.anchors)}",
+            f"设备 {profile.device_id} 已保存，可以发布到平台。" if not anchors
+            else f"设备 {profile.device_id} 已保存，包含 {len(profile.anchors)} 个锚点。",
         )
 
     def _select_device_image(self) -> None:
@@ -738,7 +811,7 @@ class CalibrationPage(QWidget):
         if fields is None:
             return
         dialog = AiPromptDialog(
-            title="AI辅助接入",
+            title=_AI_ANCHOR_LABEL,
             label="描述这个软件界面里需要控制和识别的按钮、输入框、状态区域。",
             ai_label=self._vm.ai_label(),
             initial_text=self._last_ai_prompt,
@@ -782,7 +855,7 @@ class CalibrationPage(QWidget):
         """AI 辅助接入完成后的回调。"""
 
         self._ai_btn.setEnabled(True)
-        self._ai_btn.setText("AI辅助接入")
+        self._ai_btn.setText(_AI_ANCHOR_LABEL)
         self._ai_busy.set_busy(False)
         target_view_id = self._ai_target_view_id or self._current_view_id
         applied_count = self._apply_ai_profile_to_view(
@@ -801,7 +874,7 @@ class CalibrationPage(QWidget):
         """AI 辅助接入失败后的回调。"""
 
         self._ai_btn.setEnabled(True)
-        self._ai_btn.setText("AI辅助接入")
+        self._ai_btn.setText(_AI_ANCHOR_LABEL)
         self._ai_busy.set_busy(False)
         self._ai_target_view_id = None
         QMessageBox.critical(self, "AI生成失败", msg)
@@ -1285,9 +1358,10 @@ class CalibrationPage(QWidget):
 
         self._instruments.clear()
         for profile in self._vm.list_instruments():
-            item = QListWidgetItem(
-                f"{profile.device_id}  ·  锚点 {len(profile.anchors)}"
-            )
+            label = profile.device_id
+            if profile.anchors:
+                label += f"  ·  锚点 {len(profile.anchors)}"
+            item = QListWidgetItem(label)
             item.setData(Qt.ItemDataRole.UserRole, profile.device_id)
             self._instruments.addItem(item)
         if self._instruments.count() == 0:
@@ -1304,6 +1378,7 @@ class CalibrationPage(QWidget):
             QMessageBox.warning(self, "加载失败", f"找不到设备：{device_id}")
             return
         self._load_profile(profile)
+        self._loaded_profile = profile
 
     def _load_profile(
         self,
@@ -1443,6 +1518,7 @@ class CalibrationPage(QWidget):
     def _new_profile(self) -> None:
         """清空当前设备编辑状态。"""
 
+        self._loaded_profile = None
         self._selected_hwnd = None
         self._selected_title = ""
         self._latest_capture = None
