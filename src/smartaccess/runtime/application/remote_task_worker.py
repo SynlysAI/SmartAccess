@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 import logging
 from typing import Any
 
 from smartaccess.data_collection.run_context import ACTIVE_RUN_CONTEXT
+from smartaccess.shared.contracts import validate_workflow_against_anchors
 from smartaccess.shared.contracts.workflow import WorkflowContract
 from smartaccess.shared.events.bus import RuntimeEvent
 from smartaccess.shared.events.runtime import RuntimeEventName
@@ -65,39 +67,55 @@ class RemoteTaskWorker:
     def handle_message(self, payload: dict[str, Any]) -> str:
         """处理一条远程运行消息。
 
+        依次校验执行端、工作流契约、消息有效期与本机锚点配置，全部通过才启动运行；
+        任一不通过都回传拒绝事件，不产生真实执行。
+
         Args:
             payload: RabbitMQ 消息体。
 
         Returns:
-            处理结果状态。
+            处理结果状态：accepted、rejected 或 expired。
         """
         run_id = str(payload.get("run_id") or "")
         smartaccess_node_id = str(payload.get("smartaccess_node_id") or "")
         if smartaccess_node_id != self._device_id:
-            self._uploader.upload_event(
+            return self._reject(
                 run_id,
-                "run.rejected",
-                "rejected",
-                {
-                    "error": (
-                        "SmartAccess 执行端不匹配: "
-                        f"expected={self._device_id}, actual={smartaccess_node_id}"
-                    )
-                },
+                (
+                    "SmartAccess 执行端不匹配: "
+                    f"expected={self._device_id}, actual={smartaccess_node_id}"
+                ),
             )
-            return "rejected"
         try:
             workflow = WorkflowContract.model_validate(
                 self._normalize_workflow_payload(payload.get("workflow") or {})
             )
         except Exception as exc:  # noqa: BLE001
-            self._uploader.upload_event(
-                run_id,
-                "run.rejected",
-                "rejected",
-                {"error": str(exc), "error_type": exc.__class__.__name__},
+            return self._reject(
+                run_id, str(exc), {"error_type": exc.__class__.__name__}
             )
-            return "rejected"
+        expired = self._expiry_error(payload)
+        if expired is not None:
+            return self._reject(
+                run_id,
+                expired,
+                {"error_type": "TaskExpired", "reason": "queued_timeout"},
+                result="expired",
+            )
+        profile = self._facade.get_instrument(workflow.metadata.anchor_profile)
+        if profile is None:
+            return self._reject(
+                run_id,
+                f"本机不存在锚点配置：{workflow.metadata.anchor_profile}",
+                {"error_type": "AnchorProfileMissing"},
+            )
+        issues = validate_workflow_against_anchors(workflow, profile)
+        if issues:
+            return self._reject(
+                run_id,
+                "工作流与本机锚点配置不匹配，未执行",
+                {"error_type": "WorkflowAnchorMismatch", "issues": issues},
+            )
         try:
             session = self._facade.start_run(
                 workflow,
@@ -105,17 +123,14 @@ class RemoteTaskWorker:
                 trigger_source="remote",
             )
         except Exception as exc:  # noqa: BLE001 - 远程任务启动异常必须回传平台
-            self._uploader.upload_event(
+            return self._reject(
                 run_id,
-                "run.rejected",
-                "rejected",
+                str(exc),
                 {
-                    "error": str(exc),
                     "error_type": exc.__class__.__name__,
                     "workflow_id": workflow.metadata.workflow_id,
                 },
             )
-            return "rejected"
         self._run_map[session.session_id] = run_id
         self._step_index_map[run_id] = {
             step.id: idx for idx, step in enumerate(workflow.steps)
@@ -238,3 +253,54 @@ class RemoteTaskWorker:
                 event_type,
                 step_id or "-",
             )
+
+    def _reject(
+        self,
+        run_id: str,
+        error: str,
+        extra: dict[str, Any] | None = None,
+        *,
+        result: str = "rejected",
+    ) -> str:
+        """回传拒绝事件并返回处理结果。
+
+        Args:
+            run_id: 平台运行 ID。
+            error: 错误说明。
+            extra: 附加到事件载荷的字段，如 error_type、issues。
+            result: 处理结果状态。
+
+        Returns:
+            处理结果状态。
+        """
+        self._uploader.upload_event(
+            run_id,
+            "run.rejected",
+            "rejected",
+            {"error": error, **(extra or {})},
+        )
+        self._logger.info("[远程任务] 任务被拒绝 | run_id=%s %s", run_id, error)
+        return result
+
+    @staticmethod
+    def _expiry_error(payload: dict[str, Any]) -> str | None:
+        """判断消息是否已过期。
+
+        Args:
+            payload: RabbitMQ 消息体。
+
+        Returns:
+            已过期时返回说明文本；未过期、没有过期时间或无法解析时返回 None。
+        """
+        raw = payload.get("expires_at")
+        if not raw:
+            return None
+        try:
+            expires_at = datetime.fromisoformat(str(raw))
+        except ValueError:
+            return None
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if datetime.now(timezone.utc) > expires_at:
+            return "任务已过期（排队超时），未执行"
+        return None
