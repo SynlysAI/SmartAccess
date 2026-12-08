@@ -67,7 +67,8 @@ class RemoteTaskWorker:
     def handle_message(self, payload: dict[str, Any]) -> str:
         """处理一条远程运行消息。
 
-        依次校验执行端、工作流契约、消息有效期与本机锚点配置，全部通过才启动运行；
+        依次校验工作流契约（含无法迁移的步骤）、消息有效期与本机锚点配置，
+        全部通过才启动运行；
         任一不通过都回传拒绝事件，不产生真实执行。
 
         Args:
@@ -93,6 +94,19 @@ class RemoteTaskWorker:
         except Exception as exc:  # noqa: BLE001
             return self._reject(
                 run_id, str(exc), {"error_type": exc.__class__.__name__}
+            )
+        if workflow.migration_errors:
+            # 契约会把无法迁移的旧步骤静默丢掉，这样的工作流不能带着残缺的步骤执行。
+            return self._reject(
+                run_id,
+                "工作流含无法迁移的步骤，未执行",
+                {
+                    "error_type": "WorkflowNotMigratable",
+                    "issues": [
+                        f"步骤 {item.id}（{item.action}）：{item.reason}"
+                        for item in workflow.migration_errors
+                    ],
+                },
             )
         expired = self._expiry_error(payload)
         if expired is not None:

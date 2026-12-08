@@ -440,6 +440,9 @@ class TemplateService:
     def load_runnable(self, template_id: str, template_version: str) -> WorkflowContract:
         """读取可在站端运行的模板内容：本地模板优先，其次是已拉取的云端副本。
 
+        云端副本在运行前按本机当前的锚点配置再校验一次：校验结论是刷新时算的，
+        锚点配置此后可能已变化；不通过即抛出，并把结论回写到记录。
+
         Args:
             template_id: 模板 ID。
             template_version: 模板版本。
@@ -472,7 +475,16 @@ class TemplateService:
         path = self._cloud_workflow_path(record.identity)
         if not path.exists():
             raise RuntimeError(f"模板 {label} 的本地内容已丢失，请点「同步云端」")
-        return load_yaml_contract(path, WorkflowContract)
+        workflow = load_yaml_contract(path, WorkflowContract)
+        if workflow.migration_errors:
+            error = "工作流含无法迁移的步骤"
+        else:
+            error = self._validate_against_anchors(workflow)
+        if error:
+            record.runnable = False
+            record.error = error
+            raise RuntimeError(f"模板 {label} 不能在本机运行：{error}")
+        return workflow
 
     def _local_record(self, workflow: WorkflowContract) -> TemplateRecord | None:
         """由一份本地模板工作流生成记录。
@@ -523,7 +535,11 @@ class TemplateService:
             )
             return
         meta = self._read_cloud_meta(identity)
-        if meta is not None and meta.get("platform_updated_at") == platform_updated_at:
+        if (
+            meta is not None
+            and not meta.get("retry")
+            and meta.get("platform_updated_at") == platform_updated_at
+        ):
             meta = self._revalidate_if_anchors_changed(identity, meta)
             pulled = bool(meta.get("pulled"))
             self._apply_cloud_state(
@@ -593,6 +609,7 @@ class TemplateService:
                 "platform_updated_at": platform_updated_at if pulled else "",
                 "pulled_at": _now_text(),
                 "pulled": pulled,
+                "retry": not pulled,
                 "ok": pulled and not error,
                 "error": error,
                 "anchor_profile": workflow.metadata.anchor_profile,

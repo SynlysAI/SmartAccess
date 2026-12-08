@@ -175,7 +175,7 @@ def test_event_subscription_forwards_step_events() -> None:
                 },
                 "steps": [
                     {"id": "open", "anchor_id": "open", "action": "click"},
-                    {"id": "observe", "anchor_id": "status", "action": "observe"},
+                    {"id": "observe", "anchor_id": "status", "action": "ocr"},
                 ],
             },
         }
@@ -338,3 +338,27 @@ def test_worker_accepts_message_with_usable_expiry() -> None:
         assert worker.handle_message(payload) == "accepted"
         assert len(facade.started) == 1
         assert uploader.events[0]["status"] == "accepted"
+
+
+def test_worker_rejects_workflow_with_migration_errors() -> None:
+    """含无法迁移的旧步骤的工作流被拒绝：契约会静默丢掉这些步骤，不能带着残缺步骤执行。"""
+    facade = FakeFacade()
+    uploader = FakeUploader()
+    worker = RemoteTaskWorker(device_id="weixin", facade=facade, uploader=uploader)
+    workflow = _click_workflow()
+    workflow["steps"].append({"id": "legacy", "anchor_id": "open", "action": "explode"})
+
+    result = worker.handle_message(
+        {
+            "run_id": "sa_run_8",
+            "smartaccess_node_id": "weixin",
+            "workflow": workflow,
+        }
+    )
+
+    assert result == "rejected"
+    assert not facade.started
+    payload = uploader.events[0]["payload"]
+    assert payload["error_type"] == "WorkflowNotMigratable"
+    assert len(payload["issues"]) == 1
+    assert "explode" in payload["issues"][0]

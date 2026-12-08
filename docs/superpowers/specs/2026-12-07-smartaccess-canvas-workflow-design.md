@@ -39,11 +39,12 @@ SpecLabOS 新增画布编排：平台上可以把 SmartAccess 的动作节点连
 
 | 顺序 | 检查 | 不通过时 |
 | --- | --- | --- |
-| 1 | 消息带 `expires_at` 且当前时间已超过 | 回传 `run.rejected`，`error_type = TaskExpired`，`reason = queued_timeout`，返回 `expired` |
-| 2 | `facade.get_instrument(workflow.metadata.anchor_profile)` 为空 | 回传 `run.rejected`，`error_type = AnchorProfileMissing`，返回 `rejected` |
-| 3 | `validate_workflow_against_anchors(workflow, profile)` 返回问题列表 | 回传 `run.rejected`，`error_type = WorkflowAnchorMismatch`，`issues` 为问题列表，返回 `rejected` |
+| 1 | `workflow.migration_errors` 非空（站端契约会把无法迁移的旧步骤静默丢掉，这样的工作流不能带着残缺的步骤执行） | 回传 `run.rejected`，`error_type = WorkflowNotMigratable`，`issues` 为迁移错误列表，返回 `rejected` |
+| 2 | 消息带 `expires_at` 且当前时间已超过 | 回传 `run.rejected`，`error_type = TaskExpired`，`reason = queued_timeout`，返回 `expired` |
+| 3 | `facade.get_instrument(workflow.metadata.anchor_profile)` 为空 | 回传 `run.rejected`，`error_type = AnchorProfileMissing`，返回 `rejected` |
+| 4 | `validate_workflow_against_anchors(workflow, profile)` 返回问题列表 | 回传 `run.rejected`，`error_type = WorkflowAnchorMismatch`，`issues` 为问题列表，返回 `rejected` |
 
-三种情况都不调用 `start_run`。`expires_at` 缺失或无法解析时按不过期处理。拒绝事件的 `payload` 形状与现有的「执行端不匹配」拒绝一致：`error` 为中文说明，另带 `error_type`，第 3 种另带 `issues`。
+四种情况都不调用 `start_run`。`expires_at` 缺失或无法解析时按不过期处理。拒绝事件的 `payload` 形状与现有的「执行端不匹配」拒绝一致：`error` 为中文说明，另带 `error_type`，第 1、4 种另带 `issues`。
 
 ## 5. 云端模板自动拉取
 
@@ -54,7 +55,7 @@ SpecLabOS 新增画布编排：平台上可以把 SmartAccess 的动作节点连
 | 文件 | 内容 |
 | --- | --- |
 | `workflow.yaml` | 平台返回的工作流，原样落盘 |
-| `meta.json` | `platform_updated_at`、`pulled_at`、`ok`、`error` |
+| `meta.json` | `platform_updated_at`、`pulled_at`、`pulled`、`ok`、`error`，以及可选的 `retry`（瞬时故障标记）、`anchor_profile`、`anchors_revision` |
 
 ### 5.2 记录
 
@@ -79,7 +80,7 @@ SpecLabOS 新增画布编排：平台上可以把 SmartAccess 的动作节点连
 「确保本地副本」：
 
 1. 模板 ID 不是安全的目录名时跳过并记日志（不得含路径分隔符、不得为 `.` 或 `..`、不得含 `/\:*?"<>|`、长度不超过 128）。
-2. 读 `meta.json`；若存在且 `platform_updated_at` 等于列表项的 `updated_at`，把缓存的状态应用到记录后返回，不重复下载。
+2. 读 `meta.json`；若存在、没有 `retry` 标记且 `platform_updated_at` 等于列表项的 `updated_at`，把缓存的状态应用到记录后返回，不重复下载。
 3. 调 `platform.fetch_template(template_id, template_version, source_device_id)`，取返回里的 `workflow`。
 4. 依次校验：
    - 能被 `WorkflowContract` 解析，且没有迁移错误（`migration_errors` 为空；含无法迁移的旧步骤的工作流视为不合法，不写 `workflow.yaml`）；
@@ -89,7 +90,7 @@ SpecLabOS 新增画布编排：平台上可以把 SmartAccess 的动作节点连
 6. 更新记录：`pulled = True`、`runnable` 取校验结论、`error` 取第一条失败原因、`platform_updated_at`。
 7. 过程中的任何异常（平台离线、模板不存在、磁盘错误）都只记录到 `error`，不向外抛。
 
-瞬时故障不缓存：平台暂时不可用、模板已下线、本地写入失败时，不写入带更新时间的缓存，下一次刷新自动重试；内容不合法、与本机锚点不匹配的结论则缓存到平台更新该版本或本机锚点变化为止。`meta.json` 被改坏（含合法 JSON 但不是对象）时视作没有缓存。
+瞬时故障不缓存：平台暂时不可用、模板已下线时不写缓存；本地写入失败时缓存记录带 `retry: true`。三者都在下一次刷新自动重试，即使平台不下发 `updated_at` 也是如此。内容不合法、与本机锚点不匹配的结论则缓存到平台更新该版本或本机锚点变化为止。`meta.json` 被改坏（含合法 JSON 但不是对象）时视作没有缓存。
 
 写入采用先写临时文件再替换。
 
@@ -104,13 +105,13 @@ SpecLabOS 新增画布编排：平台上可以把 SmartAccess 的动作节点连
 | 来源 | 可运行条件 |
 | --- | --- |
 | 本地 / 本站发布 | `workspace/templates/` 下存在该版本的 `workflow.yaml` |
-| 云端 | `pulled` 为真且 `runnable` 为真 |
+| 云端 | `pulled` 为真且 `runnable` 为真，且运行前按本机当前的锚点配置再校验一次通过 |
 
 ### 6.2 门面与视图模型
 
 | 位置 | 新增 | 行为 |
 | --- | --- | --- |
-| `RuntimeFacade` | `load_runnable_template(template_id, template_version)` | 本地模板目录有则读本地，否则读云端副本；都没有或不可运行时抛出带中文说明的异常 |
+| `RuntimeFacade` | `load_runnable_template(template_id, template_version)` | 本地模板目录有则读本地，否则读云端副本；都没有或不可运行时抛出带中文说明的异常。云端副本在运行前按本机当前的锚点配置再校验一次（含迁移错误检查）：校验结论是刷新时算的，锚点配置此后可能已变化；不通过即抛出，并把结论回写到记录 |
 | `TemplateViewModel` | `load_runnable_template`、`runtime_input_fields(workflow)`、`start_template_run(workflow, runtime_inputs)` | 运行时输入字段的计算复用运行监控页用的同一个函数；启动调用 `facade.start_run(workflow, background=True, runtime_inputs=..., trigger_source="local")` |
 
 ### 6.3 界面
@@ -126,12 +127,14 @@ SpecLabOS 新增画布编排：平台上可以把 SmartAccess 的动作节点连
 | 消息过期 | 拒绝并回传，不执行 |
 | 本机没有该锚点配置 | 拒绝并回传，不执行 |
 | 工作流与本机锚点不匹配 | 拒绝并回传，带问题列表，不执行 |
+| 下发的任务含无法迁移的旧步骤 | 拒绝并回传（`WorkflowNotMigratable`，带迁移错误列表），不执行 |
 | 刷新时平台不可用 | 跳过本轮，不影响本地模板 |
 | 下载的内容不是合法工作流 | 记录标「不可运行」，`error` 写明原因，不写 `workflow.yaml` |
 | 下载的内容与本机锚点不匹配 | 写入 `workflow.yaml`，记录标「不可运行」，`error` 写明原因 |
 | 模板 ID 不是安全的目录名 | 跳过并记日志 |
 | 拉取过程中磁盘或网络异常 | 记录 `error`，不向外抛 |
-| 「运行」时模板不可运行 | 弹窗说明原因，不启动 |
+| 模板内容写入本地失败 | 记录 `error`，缓存带 `retry` 标记，下一次刷新自动重试 |
+| 「运行」时模板不可运行，或运行前按当前锚点再校验不通过 | 弹窗说明原因，不启动；再校验的结论回写到记录 |
 
 ## 8. 测试
 
@@ -148,20 +151,22 @@ SpecLabOS 新增画布编排：平台上可以把 SmartAccess 的动作节点连
 - 工作流引用不存在的锚点：被拒、不启动运行、回传事件带问题列表。
 - 消息已过期：被拒、不启动运行。
 - 无过期字段或过期时间在未来：正常启动（现有用例保持通过）。
+- 工作流含无法迁移的旧步骤：被拒、不启动运行、回传事件带 `WorkflowNotMigratable` 与迁移错误列表。
 
 `tests/integration/test_template_cloud_pull.py`（新增）：
 
 - 首次刷新下载内容并写入云端副本目录。
 - 平台更新时间未变时不重复下载；变化后重新下载。
 - 锚点校验失败：标不可运行并带原因。
-- 内容不是合法工作流：标不可运行，不写 `workflow.yaml`。
+- 内容不是合法工作流（含迁移错误）：标不可运行，不写 `workflow.yaml`。
 - 平台不可用：不改动本地记录。
 - 平台删除模板后：本地副本被清理。
 - 模板 ID 含非法字符：跳过。
+- 拉取失败、写入失败不缓存：恢复后下一次刷新自动重试。
+- `meta.json` 被改坏成非对象、锚点读取函数抛错：不影响服务启动。
+- 运行前按当前锚点再校验：锚点变化后不刷新直接运行会抛出，结论回写记录。
 
-`tests/integration/test_speclabos_platform_client.py`（扩展）：
-
-- `sync_device` 透传锚点字段。
+`sync_device` 透传锚点字段由 `test_device_publish.py::test_facade_publish_sends_anchors` 经真实门面覆盖，不另扩展 `test_speclabos_platform_client.py`。
 
 ## 9. 兼容、版本与文档
 

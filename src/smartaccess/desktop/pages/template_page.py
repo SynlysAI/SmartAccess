@@ -34,7 +34,7 @@ from smartaccess.runtime.application.template_service import TemplateRecord
 
 
 class TemplatePage(QWidget):
-    """模板发布、搜索和平台同步页面。"""
+    """模板发布、搜索、平台同步与运行页面。"""
 
     HEADERS = ("模板", "版本", "工作流", "状态", "设备", "来源", "发布时间", "错误")
 

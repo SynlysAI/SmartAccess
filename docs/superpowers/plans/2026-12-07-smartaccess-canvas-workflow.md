@@ -321,7 +321,7 @@ git commit -m "设备发布带上锚点配置" -m "- 新增 device_publish：生
 **Interfaces:**
 - Consumes: `facade.get_instrument(device_id) -> AnchorsContract | None`（develop 已有）；`smartaccess.shared.contracts.validate_workflow_against_anchors(workflow, anchors) -> list[str]`（develop 已有）
 - Produces:
-  - `RemoteTaskWorker.handle_message` 的返回值多一种 `"expired"`；拒绝事件的 `payload` 带 `error_type`，取值 `TaskExpired`、`AnchorProfileMissing`、`WorkflowAnchorMismatch`，锚点不匹配时另带 `issues` 列表
+  - `RemoteTaskWorker.handle_message` 的返回值多一种 `"expired"`；拒绝事件的 `payload` 带 `error_type`，取值 `WorkflowNotMigratable`、`TaskExpired`、`AnchorProfileMissing`、`WorkflowAnchorMismatch`，迁移错误与锚点不匹配时另带 `issues` 列表
 
 - [x] **Step 1: 给现有测试的假门面补上锚点配置，并写失败的新用例**
 
@@ -402,6 +402,8 @@ class FakeFacade:
         self._subscriber = callback
         return lambda: None
 ```
+
+另外，把既有用例 `test_event_subscription_forwards_step_events` 里步骤 `{"id": "observe", "anchor_id": "status", "action": "observe"}` 的动作改为 `"ocr"`：`observe` 是旧版动作，契约会把它记为迁移错误，迁移错误闸会拒绝该工作流；这个用例验证的是事件转发，与该动作无关。
 
 在文件末尾追加：
 
@@ -507,6 +509,30 @@ def test_worker_accepts_message_with_usable_expiry() -> None:
         assert worker.handle_message(payload) == "accepted"
         assert len(facade.started) == 1
         assert uploader.events[0]["status"] == "accepted"
+
+
+def test_worker_rejects_workflow_with_migration_errors() -> None:
+    """含无法迁移的旧步骤的工作流被拒绝：契约会静默丢掉这些步骤，不能带着残缺步骤执行。"""
+    facade = FakeFacade()
+    uploader = FakeUploader()
+    worker = RemoteTaskWorker(device_id="weixin", facade=facade, uploader=uploader)
+    workflow = _click_workflow()
+    workflow["steps"].append({"id": "legacy", "anchor_id": "open", "action": "explode"})
+
+    result = worker.handle_message(
+        {
+            "run_id": "sa_run_8",
+            "smartaccess_node_id": "weixin",
+            "workflow": workflow,
+        }
+    )
+
+    assert result == "rejected"
+    assert not facade.started
+    payload = uploader.events[0]["payload"]
+    assert payload["error_type"] == "WorkflowNotMigratable"
+    assert len(payload["issues"]) == 1
+    assert "explode" in payload["issues"][0]
 ```
 
 - [x] **Step 2: 运行测试，确认新用例失败、原用例通过**
@@ -535,8 +561,8 @@ from smartaccess.shared.contracts import validate_workflow_against_anchors
     def handle_message(self, payload: dict[str, Any]) -> str:
         """处理一条远程运行消息。
 
-        依次校验执行端、工作流契约、消息有效期与本机锚点配置，全部通过才启动运行；
-        任一不通过都回传拒绝事件，不产生真实执行。
+        依次校验执行端、工作流契约（含无法迁移的步骤）、消息有效期与本机锚点配置，
+        全部通过才启动运行；任一不通过都回传拒绝事件，不产生真实执行。
 
         Args:
             payload: RabbitMQ 消息体。
@@ -561,6 +587,19 @@ from smartaccess.shared.contracts import validate_workflow_against_anchors
         except Exception as exc:  # noqa: BLE001
             return self._reject(
                 run_id, str(exc), {"error_type": exc.__class__.__name__}
+            )
+        if workflow.migration_errors:
+            # 契约会把无法迁移的旧步骤静默丢掉，这样的工作流不能带着残缺的步骤执行。
+            return self._reject(
+                run_id,
+                "工作流含无法迁移的步骤，未执行",
+                {
+                    "error_type": "WorkflowNotMigratable",
+                    "issues": [
+                        f"步骤 {item.id}（{item.action}）：{item.reason}"
+                        for item in workflow.migration_errors
+                    ],
+                },
             )
         expired = self._expiry_error(payload)
         if expired is not None:
@@ -1134,6 +1173,50 @@ def test_transient_fetch_failure_is_retried_on_next_refresh(tmp_path: Path) -> N
     assert len(platform.fetched) == 1
 
 
+def test_write_failure_is_retried_on_next_refresh(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    """本地写入失败不缓存：恢复后下一次刷新自动重试，平台不下发 updated_at 时也一样。"""
+    platform = FakeCloudPlatform({("tpl_web", "1.0.0"): {"workflow": _cloud_workflow()}})
+    original_write = TemplateService._write_cloud_workflow
+
+    def failing_write(self, identity, workflow):
+        """模拟磁盘写不进去。"""
+        raise OSError("磁盘已满")
+
+    monkeypatch.setattr(TemplateService, "_write_cloud_workflow", failing_write)
+    service = _build_service(tmp_path, platform, {"dev-1": _profile("dev-1", "开始按钮")})
+    failed = _record(service)
+    assert failed.pulled is False
+    assert failed.runnable is False
+    assert "写入本地失败" in failed.error
+
+    monkeypatch.setattr(TemplateService, "_write_cloud_workflow", original_write)
+    service.refresh_cloud_index()
+
+    record = _record(service)
+    assert record.pulled is True
+    assert record.runnable is True
+    assert len(platform.fetched) == 2
+
+
+def test_load_runnable_revalidates_against_current_anchors(tmp_path: Path) -> None:
+    """运行前按当前锚点重新校验：锚点变了之后不刷新也不能运行，结论回写记录。"""
+    platform = FakeCloudPlatform({("tpl_web", "1.0.0"): {"workflow": _cloud_workflow()}})
+    profiles = {"dev-1": _profile("dev-1", "开始按钮")}
+    service = _build_service(tmp_path, platform, profiles)
+    assert _record(service).runnable is True
+
+    profiles["dev-1"] = _profile("dev-1", "别的锚点")
+
+    with pytest.raises(RuntimeError, match="不能在本机运行"):
+        service.load_runnable("tpl_web", "1.0.0")
+    stale = _record(service)
+    assert stale.runnable is False
+    assert "不匹配" in stale.error
+
+
 def test_load_runnable_prefers_local_copy_over_cloud_copy(tmp_path: Path) -> None:
     """同身份的本地模板与云端副本并存时，运行读的是本地那份。"""
     _write_local_template(tmp_path, "tpl_web")
@@ -1352,6 +1435,9 @@ def _now_text() -> str:
     def load_runnable(self, template_id: str, template_version: str) -> WorkflowContract:
         """读取可在站端运行的模板内容：本地模板优先，其次是已拉取的云端副本。
 
+        云端副本在运行前按本机当前的锚点配置再校验一次：校验结论是刷新时算的，
+        锚点配置此后可能已变化；不通过即抛出，并把结论回写到记录。
+
         Args:
             template_id: 模板 ID。
             template_version: 模板版本。
@@ -1384,7 +1470,16 @@ def _now_text() -> str:
         path = self._cloud_workflow_path(record.identity)
         if not path.exists():
             raise RuntimeError(f"模板 {label} 的本地内容已丢失，请点「同步云端」")
-        return load_yaml_contract(path, WorkflowContract)
+        workflow = load_yaml_contract(path, WorkflowContract)
+        if workflow.migration_errors:
+            error = "工作流含无法迁移的步骤"
+        else:
+            error = self._validate_against_anchors(workflow)
+        if error:
+            record.runnable = False
+            record.error = error
+            raise RuntimeError(f"模板 {label} 不能在本机运行：{error}")
+        return workflow
 ```
 
 在类的私有方法区（`_template_path` 之前）新增以下方法：
@@ -1439,7 +1534,11 @@ def _now_text() -> str:
             )
             return
         meta = self._read_cloud_meta(identity)
-        if meta is not None and meta.get("platform_updated_at") == platform_updated_at:
+        if (
+            meta is not None
+            and not meta.get("retry")
+            and meta.get("platform_updated_at") == platform_updated_at
+        ):
             meta = self._revalidate_if_anchors_changed(identity, meta)
             pulled = bool(meta.get("pulled"))
             self._apply_cloud_state(
@@ -1509,6 +1608,7 @@ def _now_text() -> str:
                 "platform_updated_at": platform_updated_at if pulled else "",
                 "pulled_at": _now_text(),
                 "pulled": pulled,
+                "retry": not pulled,
                 "ok": pulled and not error,
                 "error": error,
                 "anchor_profile": workflow.metadata.anchor_profile,
@@ -1823,7 +1923,7 @@ def _now_text() -> str:
 cd /e/github_project/SmartAccess && .venv/Scripts/python.exe -m pytest tests/integration/test_template_cloud_pull.py tests/integration/test_services.py -q -p no:cacheprovider
 ```
 
-预期：新文件 16 个用例全部 PASS，`test_services.py` 原有用例不受影响。
+预期：新文件 18 个用例全部 PASS，`test_services.py` 原有用例不受影响。
 
 - [x] **Step 6: 提交**
 
@@ -2278,7 +2378,7 @@ git commit -m "模板页支持直接运行模板" -m "- 新增「运行」：本
 ## 未发布
 
 - 设备接入页「发布」把锚点配置一并发到 SpecLabOS（新增 `anchors` 与 `anchors_revision`），平台上可据此做画布编排。
-- 消费云端下发的任务前先校验：消息过期、本机没有对应的锚点配置、工作流与本机锚点不匹配时拒绝执行并回传原因，不再执行到一半才失败。
+- 消费云端下发的任务前先校验：消息过期、本机没有对应的锚点配置、工作流与本机锚点不匹配、工作流含无法迁移的旧步骤时拒绝执行并回传原因，不再执行到一半才失败。
 - 云端创建的模板自动拉取到本地（`workspace/templates_cloud/`），与本机锚点校验通过后可在「模板/平台」页直接运行。
 ```
 

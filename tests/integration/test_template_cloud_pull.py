@@ -455,3 +455,47 @@ def test_transient_fetch_failure_is_retried_on_next_refresh(tmp_path: Path) -> N
 
     assert _record(service).runnable is True
     assert len(platform.fetched) == 1
+
+
+def test_write_failure_is_retried_on_next_refresh(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    """本地写入失败不缓存：恢复后下一次刷新自动重试，平台不下发 updated_at 时也一样。"""
+    platform = FakeCloudPlatform({("tpl_web", "1.0.0"): {"workflow": _cloud_workflow()}})
+    original_write = TemplateService._write_cloud_workflow
+
+    def failing_write(self, identity, workflow):
+        """模拟磁盘写不进去。"""
+        raise OSError("磁盘已满")
+
+    monkeypatch.setattr(TemplateService, "_write_cloud_workflow", failing_write)
+    service = _build_service(tmp_path, platform, {"dev-1": _profile("dev-1", "开始按钮")})
+    failed = _record(service)
+    assert failed.pulled is False
+    assert failed.runnable is False
+    assert "写入本地失败" in failed.error
+
+    monkeypatch.setattr(TemplateService, "_write_cloud_workflow", original_write)
+    service.refresh_cloud_index()
+
+    record = _record(service)
+    assert record.pulled is True
+    assert record.runnable is True
+    assert len(platform.fetched) == 2
+
+
+def test_load_runnable_revalidates_against_current_anchors(tmp_path: Path) -> None:
+    """运行前按当前锚点重新校验：锚点变了之后不刷新也不能运行，结论回写记录。"""
+    platform = FakeCloudPlatform({("tpl_web", "1.0.0"): {"workflow": _cloud_workflow()}})
+    profiles = {"dev-1": _profile("dev-1", "开始按钮")}
+    service = _build_service(tmp_path, platform, profiles)
+    assert _record(service).runnable is True
+
+    profiles["dev-1"] = _profile("dev-1", "别的锚点")
+
+    with pytest.raises(RuntimeError, match="不能在本机运行"):
+        service.load_runnable("tpl_web", "1.0.0")
+    stale = _record(service)
+    assert stale.runnable is False
+    assert "不匹配" in stale.error
