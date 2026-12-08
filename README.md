@@ -347,20 +347,19 @@ SmartAccess 已内嵌兼容 SmartDataHub 的设备端采集器，可在左侧底
 4. 然后实现执行页：开始/停止/取消、OCR 轮询、截图、日志和 trace。
 5. 最后补模板/平台闭环：模板发布、回拉、状态/trace 上传、评测自动化。
 
-## 打包为 EXE
+## 打包与发布
 
 ```powershell
-# 安装 PyInstaller
-pip install pyinstaller
+# 目录模式（默认）：Nuitka standalone 打包，并压成 dist\SmartAccess-vX.Y.Z.zip
+.\build.bat
 
-# 打包为单个 exe（保留终端窗口，方便查看日志）
-pyinstaller --onefile --icon=resource/icon.png --name=SmartAccess --add-data="resource/icon.png;resource" run_desktop.py
-
-# 若要隐藏终端黑窗，加上 --windowed（日志将不可见，建议配合文件日志使用）
-pyinstaller --onefile --windowed --icon=resource/icon.png --name=SmartAccess --add-data="resource/icon.png;resource" run_desktop.py
+# 单文件模式
+.\build.bat --onefile
 ```
 
-输出文件：`dist/SmartAccess.exe`
+打包前关闭正在运行的 SmartAccess。版本号在 `src/smartaccess/__init__.py` 的 `__version__`。验证产物、合并 main、打 tag、发布 Release 的完整步骤见 [docs/RELEASE.zh-CN.md](docs/RELEASE.zh-CN.md)。
+
+应用内置「检查更新」，读取 GitHub 最新正式 Release：Release 一发布，所有低版本的站端都会收到更新提示，自动更新覆盖程序文件并保留 `.env` 和 `workspace`。
 
 ## 验证
 
