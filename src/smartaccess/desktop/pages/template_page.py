@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
+    QDialog,
     QFormLayout,
     QHBoxLayout,
     QLabel,
@@ -23,6 +24,7 @@ from smartaccess.desktop.widgets.table_style import (
     NoWheelComboBox,
     configure_data_table,
 )
+from smartaccess.desktop.widgets.runtime_input_dialog import RuntimeInputDialog
 from smartaccess.desktop.viewmodels.template_vm import (
     DEFAULT_TEMPLATE_VERSION,
     TemplateViewModel,
@@ -35,6 +37,8 @@ class TemplatePage(QWidget):
     """模板发布、搜索和平台同步页面。"""
 
     HEADERS = ("模板", "版本", "工作流", "状态", "设备", "来源", "发布时间", "错误")
+
+    open_monitoring_requested = pyqtSignal()
 
     def __init__(self, facade: RuntimeFacade, parent: QWidget | None = None) -> None:
         """初始化模板页面。"""
@@ -101,6 +105,9 @@ class TemplatePage(QWidget):
         publish_btn = QPushButton("发布")
         publish_btn.clicked.connect(self._publish)
         row.addWidget(publish_btn)
+        run_btn = QPushButton("运行")
+        run_btn.clicked.connect(self._run_template)
+        row.addWidget(run_btn)
         refresh_btn = QPushButton("同步云端")
         refresh_btn.setObjectName("Secondary")
         refresh_btn.clicked.connect(self._refresh_cloud)
@@ -261,6 +268,34 @@ class TemplatePage(QWidget):
 
         self._vm.refresh_cloud()
 
+    def _run_template(self) -> None:
+        """运行选中的可运行模板。
+
+        模板含运行时输入时先弹输入框；启动后切换到运行监控页。
+        """
+
+        record = self._selected_record()
+        if record is None:
+            QMessageBox.information(self, "运行模板", "请先选择模板版本")
+            return
+        try:
+            workflow = self._vm.load_runnable_template(
+                record.identity.template_id,
+                record.identity.template_version,
+            )
+            runtime_inputs = None
+            fields = self._vm.runtime_input_fields(workflow)
+            if fields:
+                dialog = RuntimeInputDialog(fields, self)
+                if dialog.exec() != QDialog.DialogCode.Accepted:
+                    return
+                runtime_inputs = dialog.values()
+            self._vm.start_template_run(workflow, runtime_inputs)
+        except Exception as exc:  # noqa: BLE001 - 模板不可运行时说明原因
+            QMessageBox.critical(self, "无法运行", str(exc))
+            return
+        self.open_monitoring_requested.emit()
+
     def _delete(self) -> None:
         """删除选中的模板版本。"""
 
@@ -307,6 +342,23 @@ class TemplatePage(QWidget):
         return item.data(Qt.ItemDataRole.UserRole) if item else None
 
     @staticmethod
+    def _status_text(record: TemplateRecord) -> str:
+        """返回模板的状态文案。
+
+        云端模板按是否可在本机运行显示；其余沿用模板状态。
+
+        Args:
+            record: 模板记录。
+
+        Returns:
+            状态文案。
+        """
+
+        if record.source == "cloud":
+            return "云端 · 可运行" if record.runnable else "云端 · 不可运行"
+        return record.status.value
+
+    @staticmethod
     def _record_values(record: TemplateRecord) -> tuple[str, ...]:
         """返回表格行字段。"""
 
@@ -314,7 +366,7 @@ class TemplatePage(QWidget):
             record.identity.template_id,
             record.identity.template_version,
             record.workflow_id,
-            record.status.value,
+            TemplatePage._status_text(record),
             record.anchor_profile,
             record.source,
             TemplatePage._format_published_at(record.published_at),

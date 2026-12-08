@@ -6,6 +6,10 @@ from PyQt6.QtCore import pyqtSignal
 
 from smartaccess.desktop.viewmodels.base import ViewModel
 from smartaccess.runtime.application.template_service import TemplateRecord
+from smartaccess.runtime.application.workflow_input_resolver import (
+    RuntimeInputField,
+    runtime_input_fields,
+)
 from smartaccess.shared.contracts.workflow import WorkflowContract
 
 
@@ -83,6 +87,19 @@ class TemplateViewModel(ViewModel):
         if numeric_versions:
             return str(max(numeric_versions) + 1)
         return DEFAULT_TEMPLATE_VERSION
+
+    @staticmethod
+    def runtime_input_fields(workflow: WorkflowContract) -> list[RuntimeInputField]:
+        """返回模板运行前需要人工填写的字段。
+
+        Args:
+            workflow: 模板工作流。
+
+        Returns:
+            运行前人工输入字段列表。
+        """
+
+        return runtime_input_fields(workflow)
 
     @staticmethod
     def _is_semantic_version(version: str) -> bool:
@@ -169,6 +186,43 @@ class TemplateViewModel(ViewModel):
             template_id,
             template_version,
             force=force,
+        )
+        self.changed.emit()
+
+    def load_runnable_template(
+        self,
+        template_id: str,
+        template_version: str,
+    ) -> WorkflowContract:
+        """读取可在站端运行的模板内容。
+
+        Args:
+            template_id: 模板 ID。
+            template_version: 模板版本。
+
+        Returns:
+            工作流契约。
+        """
+
+        return self._facade.load_runnable_template(template_id, template_version)
+
+    def start_template_run(
+        self,
+        workflow: WorkflowContract,
+        runtime_inputs: dict[str, str] | None = None,
+    ) -> None:
+        """按模板内容启动一次本地运行。
+
+        Args:
+            workflow: 模板工作流。
+            runtime_inputs: 运行前填写的输入步骤值。
+        """
+
+        self._facade.start_run(
+            workflow,
+            background=True,
+            runtime_inputs=runtime_inputs,
+            trigger_source="local",
         )
         self.changed.emit()
 

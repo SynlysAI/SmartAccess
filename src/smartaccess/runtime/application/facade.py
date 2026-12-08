@@ -646,6 +646,25 @@ class RuntimeFacade:
 
         return self._templates.fetch(template_id, template_version)
 
+    def load_runnable_template(
+        self,
+        template_id: str,
+        template_version: str,
+    ) -> WorkflowContract:
+        """读取可在站端运行的模板内容。
+
+        本地模板优先，其次是已拉取且通过本机锚点校验的云端副本。
+
+        Args:
+            template_id: 模板 ID。
+            template_version: 模板版本。
+
+        Returns:
+            工作流契约。
+        """
+
+        return self._templates.load_runnable(template_id, template_version)
+
     def sync_platform_outbox(self):
         """同步平台 outbox。"""
 
