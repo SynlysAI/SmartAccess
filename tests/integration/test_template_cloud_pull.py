@@ -5,7 +5,9 @@ from pathlib import Path
 
 import pytest
 
+from smartaccess.runtime.application.ports import TemplateVersionExists
 from smartaccess.runtime.application.template_service import TemplateService
+from smartaccess.runtime.domain.template import TemplateVersionStatus
 from smartaccess.shared.contracts import AnchorsContract, WorkflowContract
 from smartaccess.shared.contracts.io import dump_yaml_contract
 from smartaccess.shared.events import EventBus
@@ -46,11 +48,12 @@ def _profile(profile_id: str, *anchor_ids: str) -> AnchorsContract:
     )
 
 
-def _cloud_workflow(anchor_id: str = "开始按钮") -> dict:
+def _cloud_workflow(anchor_id: str = "开始按钮", version: str = "1.0.0") -> dict:
     """构造一条云端创建的模板工作流。
 
     Args:
         anchor_id: 单击步骤引用的锚点 ID。
+        version: 模板版本。
 
     Returns:
         工作流字典。
@@ -62,7 +65,7 @@ def _cloud_workflow(anchor_id: str = "开始按钮") -> dict:
             "author": "xiaoxu",
             "lifecycle_state": "Published",
             "template_id": "tpl_web",
-            "template_version": "1.0.0",
+            "template_version": version,
         },
         "steps": [{"id": "step_1", "anchor_id": anchor_id, "action": "click"}],
     }
@@ -80,13 +83,15 @@ class FakeCloudPlatform:
         """初始化平台。
 
         Args:
-            templates: 键为（模板 ID, 版本），值为含 workflow 与可选 updated_at 的字典。
+            templates: 键为（模板 ID, 版本），值为含 workflow 与可选 updated_at、
+                source（默认 web）的字典。
             offline: 是否模拟平台离线。
         """
         self.templates = templates
         self.offline = offline
         self.fetch_error = ""
         self.fetched: list[tuple[str, str]] = []
+        self.publish_conflict = False
 
     def list_templates(
         self,
@@ -105,11 +110,24 @@ class FakeCloudPlatform:
                 "template_version": template_version,
                 "workflow_id": metadata["workflow_id"],
                 "anchor_profile": metadata["anchor_profile"],
+                "source": item.get("source", "web"),
             }
             if item.get("updated_at"):
                 entry["updated_at"] = item["updated_at"]
             items.append(entry)
         return items
+
+    def publish_template(self, payload: dict) -> dict:
+        """记录站端发布的模板；设置 publish_conflict 时模拟平台拒绝覆盖云端模板。"""
+        if self.publish_conflict:
+            raise TemplateVersionExists(
+                payload["template_id"], payload["template_version"]
+            )
+        self.templates[(payload["template_id"], payload["template_version"])] = {
+            "source": "smartaccess",
+            "workflow": payload["workflow"],
+        }
+        return {"ok": True}
 
     def fetch_template(
         self,
@@ -209,6 +227,7 @@ def test_pulls_new_cloud_template_and_marks_runnable(tmp_path: Path) -> None:
 
     record = _record(service)
     assert record.source == "cloud"
+    assert record.platform_source == "web"
     assert record.pulled is True
     assert record.runnable is True
     assert record.error == ""
@@ -319,19 +338,111 @@ def test_prunes_cloud_copy_removed_on_platform(tmp_path: Path) -> None:
     assert not (tmp_path / COPY_VERSION_DIR).exists()
 
 
-def test_restores_local_record_when_cloud_copy_pruned(tmp_path: Path) -> None:
-    """云端模板删除后，同身份的本地模板记录恢复。"""
+def test_keeps_local_record_when_platform_lists_same_identity(tmp_path: Path) -> None:
+    """平台列表里有同身份的模板时保留本地记录：来源不变、不下载副本，云端删除后也还在。"""
     _write_local_template(tmp_path, "tpl_web")
-    platform = FakeCloudPlatform({("tpl_web", "1.0.0"): {"workflow": _cloud_workflow()}})
+    platform = FakeCloudPlatform(
+        {("tpl_web", "1.0.0"): {"source": "smartaccess", "workflow": _cloud_workflow()}}
+    )
     service = _build_service(tmp_path, platform, {"dev-1": _profile("dev-1", "开始按钮")})
-    assert _record(service).source == "cloud"
+
+    record = _record(service)
+    assert record.source == "local"
+    assert record.runnable is True
+    assert record.error == ""
+    assert platform.fetched == []
+    assert not (tmp_path / COPY_VERSION_DIR).exists()
 
     platform.templates.clear()
     service.refresh_cloud_index()
 
-    restored = _record(service)
-    assert restored.source == "local"
-    assert restored.runnable is True
+    kept = _record(service)
+    assert kept.source == "local"
+    assert kept.runnable is True
+
+
+def test_discards_stale_cloud_copy_of_local_template(tmp_path: Path) -> None:
+    """旧版本为本站模板下载的多余副本，在本地原件还在时清掉。"""
+    _write_local_template(tmp_path, "tpl_web")
+    stale_copy = tmp_path / COPY_VERSION_DIR
+    stale_copy.mkdir(parents=True)
+    (stale_copy / "workflow.yaml").write_text("stale", encoding="utf-8")
+    platform = FakeCloudPlatform(
+        {("tpl_web", "1.0.0"): {"source": "smartaccess", "workflow": _cloud_workflow()}}
+    )
+    service = _build_service(tmp_path, platform, {"dev-1": _profile("dev-1", "开始按钮")})
+
+    assert _record(service).source == "local"
+    assert not stale_copy.exists()
+
+
+def test_station_published_template_keeps_source_after_sync(tmp_path: Path) -> None:
+    """站端发布后再同步云端，来源仍是本站发布，不变成云端记录。"""
+    platform = FakeCloudPlatform({})
+    service = _build_service(tmp_path, platform, {"dev-1": _profile("dev-1", "开始按钮")})
+    service.publish(WorkflowContract.model_validate(_cloud_workflow()))
+
+    service.refresh_cloud_index()
+
+    record = _record(service)
+    assert record.source == "smartaccess"
+    assert record.status == TemplateVersionStatus.PUBLISHED
+    assert record.runnable is True
+    assert record.error == ""
+    assert platform.fetched == []
+
+
+def test_publish_over_cloud_created_template_leaves_no_local_file(
+    tmp_path: Path,
+) -> None:
+    """发布撞上云端创建的模板版本时撤回本地快照，云端记录照常可见。"""
+    platform = FakeCloudPlatform(
+        {("tpl_web", "1.0.0"): {"workflow": _cloud_workflow()}}
+    )
+    service = _build_service(tmp_path, platform, {"dev-1": _profile("dev-1", "开始按钮")})
+    platform.publish_conflict = True
+
+    with pytest.raises(ValueError, match="不能用发布覆盖"):
+        service.publish(WorkflowContract.model_validate(_cloud_workflow()))
+
+    assert not (tmp_path / "templates" / "tpl_web" / "1.0.0").exists()
+    record = _record(service)
+    assert record.source == "cloud"
+    assert record.runnable is True
+
+
+def test_publish_does_not_supersede_cloud_records(tmp_path: Path) -> None:
+    """本站发布新版本时，同模板的云端版本在平台上仍是发布版本，不被归档。"""
+    platform = FakeCloudPlatform(
+        {
+            ("tpl_web", "1.0.0"): {"workflow": _cloud_workflow()},
+            ("tpl_web", "1.1.0"): {"workflow": _cloud_workflow(version="1.1.0")},
+        }
+    )
+    service = _build_service(tmp_path, platform, {"dev-1": _profile("dev-1", "开始按钮")})
+
+    service.publish(WorkflowContract.model_validate(_cloud_workflow(version="1.2.0")))
+
+    statuses = {
+        item.identity.template_version: item.status
+        for item in service.list_versions("tpl_web")
+    }
+    assert statuses == {
+        "1.0.0": TemplateVersionStatus.PUBLISHED,
+        "1.1.0": TemplateVersionStatus.PUBLISHED,
+        "1.2.0": TemplateVersionStatus.PUBLISHED,
+    }
+
+
+def test_search_templates_filters_by_source(tmp_path: Path) -> None:
+    """来源过滤只保留匹配的记录。"""
+    platform = FakeCloudPlatform({("tpl_web", "1.0.0"): {"workflow": _cloud_workflow()}})
+    service = _build_service(tmp_path, platform, {"dev-1": _profile("dev-1", "开始按钮")})
+
+    assert [item.identity.template_id for item in service.search_templates(source="cloud")] == [
+        "tpl_web"
+    ]
+    assert service.search_templates(source="smartaccess") == []
 
 
 def test_skips_unsafe_template_id(tmp_path: Path) -> None:
@@ -365,11 +476,13 @@ def test_revalidates_cached_copy_after_local_anchors_change(tmp_path: Path) -> N
 
 
 def test_load_runnable_prefers_local_copy_over_cloud_copy(tmp_path: Path) -> None:
-    """同身份的本地模板与云端副本并存时，运行读的是本地那份。"""
+    """平台也列出同身份模板时，运行读的仍是本地那份。"""
     _write_local_template(tmp_path, "tpl_web")
-    platform = FakeCloudPlatform({("tpl_web", "1.0.0"): {"workflow": _cloud_workflow()}})
+    platform = FakeCloudPlatform(
+        {("tpl_web", "1.0.0"): {"source": "smartaccess", "workflow": _cloud_workflow()}}
+    )
     service = _build_service(tmp_path, platform, {"dev-1": _profile("dev-1", "开始按钮")})
-    assert _record(service).source == "cloud"
+    assert _record(service).source == "local"
 
     workflow = service.load_runnable("tpl_web", "1.0.0")
 

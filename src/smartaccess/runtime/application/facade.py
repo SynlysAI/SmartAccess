@@ -517,18 +517,22 @@ class RuntimeFacade:
         self,
         query: str = "",
         status: str = "",
+        source: str = "",
     ) -> list[TemplateRecord]:
         """搜索模板记录。
 
         Args:
             query: 关键字。
             status: 模板状态过滤。
+            source: 模板来源过滤（local / smartaccess / cloud）。
 
         Returns:
             模板记录列表。
         """
 
-        return self._templates.search_templates(query=query, status=status)
+        return self._templates.search_templates(
+            query=query, status=status, source=source
+        )
 
     def refresh_cloud_templates(self) -> TemplateStats:
         """刷新云端模板索引。"""

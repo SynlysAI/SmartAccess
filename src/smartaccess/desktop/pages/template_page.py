@@ -31,12 +31,20 @@ from smartaccess.desktop.viewmodels.template_vm import (
 )
 from smartaccess.runtime.application.facade import RuntimeFacade
 from smartaccess.runtime.application.template_service import TemplateRecord
+from smartaccess.runtime.domain.template import TemplateIdentity
 
 
 class TemplatePage(QWidget):
     """模板发布、搜索、平台同步与运行页面。"""
 
     HEADERS = ("模板", "版本", "工作流", "状态", "设备", "来源", "发布时间", "错误")
+    SOURCE_LABELS = {"local": "本地", "smartaccess": "本站发布", "cloud": "云端"}
+    SOURCE_FILTERS = (
+        ("全部", ""),
+        ("本站发布", "smartaccess"),
+        ("本地", "local"),
+        ("云端", "cloud"),
+    )
 
     open_monitoring_requested = pyqtSignal()
 
@@ -112,6 +120,9 @@ class TemplatePage(QWidget):
         refresh_btn.setObjectName("Secondary")
         refresh_btn.clicked.connect(self._refresh_cloud)
         row.addWidget(refresh_btn)
+        self._sync_status = QLabel("")
+        self._sync_status.setObjectName("PageHint")
+        row.addWidget(self._sync_status)
         delete_btn = QPushButton("删除")
         delete_btn.setObjectName("Danger")
         delete_btn.clicked.connect(self._delete)
@@ -136,6 +147,11 @@ class TemplatePage(QWidget):
         self._status.currentIndexChanged.connect(self._refresh)
         form.addRow("搜索", self._query)
         form.addRow("状态", self._status)
+        self._source = NoWheelComboBox()
+        for label, value in self.SOURCE_FILTERS:
+            self._source.addItem(label, value)
+        self._source.currentIndexChanged.connect(self._refresh)
+        form.addRow("来源", self._source)
         return form
 
     def _reload_workflows(self) -> None:
@@ -171,11 +187,13 @@ class TemplatePage(QWidget):
         self._anchor_combo.blockSignals(False)
 
     def _refresh(self) -> None:
-        """刷新模板表格。"""
+        """刷新模板表格，并尽量保住原来选中的那一行。"""
 
+        selected = self._selected_identity()
         records = self._vm.templates(
             query=self._query.text(),
             status=str(self._status.currentData() or ""),
+            source=str(self._source.currentData() or ""),
         )
         self._table.setRowCount(len(records))
         for row, record in enumerate(records):
@@ -184,6 +202,10 @@ class TemplatePage(QWidget):
                 item = QTableWidgetItem(value)
                 item.setData(Qt.ItemDataRole.UserRole, record)
                 self._table.setItem(row, column, item)
+        for row, record in enumerate(records):
+            if record.identity == selected:
+                self._table.selectRow(row)
+                break
 
     def _publish(self) -> None:
         """发布当前工作流为模板。"""
@@ -194,7 +216,16 @@ class TemplatePage(QWidget):
             return
         try:
             template_id, template_version = self._template_identity(str(workflow_id))
-            if self._vm.template_exists(template_id, template_version):
+            existing = self._vm.find_template(template_id, template_version)
+            if existing is not None:
+                if self._is_cloud_created(existing):
+                    QMessageBox.warning(
+                        self,
+                        "无法发布",
+                        f"{template_id}@{template_version} 是云端创建的模板，不能用发布覆盖。\n"
+                        "请换一个版本号或模板 ID。",
+                    )
+                    return
                 choice = self._confirm_existing_template(template_id, template_version)
                 if choice == "cancel":
                     return
@@ -264,9 +295,31 @@ class TemplatePage(QWidget):
         return "cancel"
 
     def _refresh_cloud(self) -> None:
-        """刷新云端模板索引。"""
+        """同步云端模板，并把结果写在按钮旁边。"""
 
-        self._vm.refresh_cloud()
+        try:
+            stats = self._vm.refresh_cloud()
+        except Exception as exc:  # noqa: BLE001 - 同步失败只提示，不影响本地模板
+            self._set_sync_status(f"同步失败：{exc}", failed=True)
+            return
+        if not stats.cloud_available:
+            self._set_sync_status("平台不可用，已保留本地模板", failed=True)
+            return
+        text = f"已同步云端 {stats.cloud_count} 个模板"
+        if stats.failed_count:
+            text += f"，{stats.failed_count} 个有问题"
+        self._set_sync_status(text)
+
+    def _set_sync_status(self, text: str, *, failed: bool = False) -> None:
+        """更新同步结果提示。
+
+        Args:
+            text: 提示文本。
+            failed: 是否为失败提示（显示为红色）。
+        """
+
+        self._sync_status.setText(text)
+        self._sync_status.setStyleSheet("color: #B42318;" if failed else "")
 
     def _run_template(self) -> None:
         """运行选中的可运行模板。
@@ -297,33 +350,50 @@ class TemplatePage(QWidget):
         self.open_monitoring_requested.emit()
 
     def _delete(self) -> None:
-        """删除选中的模板版本。"""
+        """删除选中的模板版本。
+
+        能删的范围按来源决定：本地草稿只有本地可删；云端创建的模板只能移除本地副本，
+        云端原件要在平台上删；本站发布的模板才提供「同时删除云端」。
+        """
 
         record = self._selected_record()
         if record is None:
             QMessageBox.information(self, "删除模板", "请先选择模板版本")
             return
         identity = f"{record.identity.template_id}@{record.identity.template_version}"
+        local_only = record.source == "local"
+        owns_cloud = record.source == "smartaccess" or record.platform_source == "smartaccess"
         msg = QMessageBox(self)
         msg.setWindowTitle("删除模板")
         msg.setText(f"确认删除 {identity}？")
-        msg.setInformativeText("选择删除范围：")
-        local_btn = msg.addButton("仅删除本地", QMessageBox.ButtonRole.AcceptRole)
-        cloud_btn = msg.addButton("同时删除云端", QMessageBox.ButtonRole.DestructiveRole)
+        cloud_btn = None
+        if local_only:
+            msg.setInformativeText("该模板只在本地，删除后不可恢复。")
+            local_btn = msg.addButton("删除", QMessageBox.ButtonRole.DestructiveRole)
+        elif owns_cloud:
+            msg.setInformativeText("选择删除范围：")
+            local_label = "移除本地副本" if record.source == "cloud" else "仅删除本地"
+            local_btn = msg.addButton(local_label, QMessageBox.ButtonRole.AcceptRole)
+            cloud_btn = msg.addButton("同时删除云端", QMessageBox.ButtonRole.DestructiveRole)
+        else:
+            msg.setInformativeText(
+                "这是云端创建的模板，这里只能移除本地副本；云端原件请在平台上删除。"
+            )
+            local_btn = msg.addButton("移除本地副本", QMessageBox.ButtonRole.AcceptRole)
         cancel_btn = msg.addButton("取消", QMessageBox.ButtonRole.RejectRole)
         msg.setDefaultButton(cancel_btn)
         msg.exec()
         clicked = msg.clickedButton()
-        if clicked == cancel_btn:
+        if clicked is None or clicked == cancel_btn:
             return
         try:
-            if clicked == cloud_btn:
+            if cloud_btn is not None and clicked == cloud_btn:
                 self._vm.delete_cloud_first(
                     record.identity.template_id,
                     record.identity.template_version,
                     force=True,
                 )
-            else:
+            elif clicked == local_btn:
                 self._vm.delete(
                     record.identity.template_id,
                     record.identity.template_version,
@@ -340,6 +410,25 @@ class TemplatePage(QWidget):
             return None
         item = self._table.item(row, 0)
         return item.data(Qt.ItemDataRole.UserRole) if item else None
+
+    def _selected_identity(self) -> TemplateIdentity | None:
+        """返回当前选中行的模板身份；没有选中时返回 None。"""
+
+        record = self._selected_record()
+        return record.identity if record is not None else None
+
+    @staticmethod
+    def _is_cloud_created(record: TemplateRecord) -> bool:
+        """判断记录是否为云端创建、本站没有原件的模板。
+
+        Args:
+            record: 模板记录。
+
+        Returns:
+            是云端创建的模板时返回 True。
+        """
+
+        return record.source == "cloud" and record.platform_source != "smartaccess"
 
     @staticmethod
     def _status_text(record: TemplateRecord) -> str:
@@ -368,7 +457,7 @@ class TemplatePage(QWidget):
             record.workflow_id,
             TemplatePage._status_text(record),
             record.anchor_profile,
-            record.source,
+            TemplatePage.SOURCE_LABELS.get(record.source, record.source),
             TemplatePage._format_published_at(record.published_at),
             record.error,
         )

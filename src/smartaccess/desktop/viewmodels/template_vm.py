@@ -5,7 +5,11 @@ from __future__ import annotations
 from PyQt6.QtCore import pyqtSignal
 
 from smartaccess.desktop.viewmodels.base import ViewModel
-from smartaccess.runtime.application.template_service import TemplateRecord
+from smartaccess.runtime.application.template_service import (
+    TemplateRecord,
+    TemplateStats,
+)
+from smartaccess.runtime.domain.template import TemplateIdentity
 from smartaccess.runtime.application.workflow_input_resolver import (
     RuntimeInputField,
     runtime_input_fields,
@@ -30,18 +34,39 @@ class TemplateViewModel(ViewModel):
         self,
         query: str = "",
         status: str = "",
+        source: str = "",
     ) -> list[TemplateRecord]:
         """搜索模板记录。
 
         Args:
             query: 搜索关键字。
             status: 状态过滤。
+            source: 来源过滤（local / smartaccess / cloud）。
 
         Returns:
             模板记录列表。
         """
 
-        return self._facade.search_templates(query=query, status=status)
+        return self._facade.search_templates(
+            query=query, status=status, source=source
+        )
+
+    def find_template(self, template_id: str, template_version: str) -> TemplateRecord | None:
+        """查找一个模板版本的记录。
+
+        Args:
+            template_id: 模板 ID。
+            template_version: 模板版本。
+
+        Returns:
+            模板记录；不存在时返回 None。
+        """
+
+        wanted = TemplateIdentity(template_id, template_version)
+        return next(
+            (record for record in self._facade.list_templates() if record.identity == wanted),
+            None,
+        )
 
     def template_exists(self, template_id: str, template_version: str) -> bool:
         """判断模板版本是否已存在。
@@ -54,11 +79,7 @@ class TemplateViewModel(ViewModel):
             模板版本存在时返回 True。
         """
 
-        return any(
-            record.identity.template_id == template_id
-            and record.identity.template_version == template_version
-            for record in self._facade.list_templates()
-        )
+        return self.find_template(template_id, template_version) is not None
 
     def next_template_version(self, template_id: str) -> str:
         """生成指定模板的下一个版本号。
@@ -145,11 +166,16 @@ class TemplateViewModel(ViewModel):
         self.changed.emit()
         return record
 
-    def refresh_cloud(self) -> None:
-        """刷新云端模板索引。"""
+    def refresh_cloud(self) -> TemplateStats:
+        """刷新云端模板索引。
 
-        self._facade.refresh_cloud_templates()
+        Returns:
+            刷新后的模板统计。
+        """
+
+        stats = self._facade.refresh_cloud_templates()
         self.changed.emit()
+        return stats
 
     def delete(self, template_id: str, template_version: str, *, force: bool) -> None:
         """删除模板版本。
