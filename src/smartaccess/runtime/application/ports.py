@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -65,6 +66,23 @@ class ActionOutcome:
     ok: bool
     detail: str = ""
     screenshot_path: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ClickTarget:
+    """屏幕原生像素中的点击坐标及对应锚点区域。"""
+
+    x: int
+    y: int
+    bounds: tuple[float, float, float, float]
+
+
+ClickFeedback = Callable[[ClickTarget], None]
+RunClickFeedback = Callable[[str, ClickTarget], None]
+
+
+class ClickCancelled(Exception):
+    """工作流在发出鼠标动作前已被请求停止。"""
 
 
 @dataclass(slots=True)

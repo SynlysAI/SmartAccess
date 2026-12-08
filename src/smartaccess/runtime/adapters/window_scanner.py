@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import ctypes
+import os
 import platform
 import struct
 import zlib
 from ctypes import wintypes
 from dataclasses import dataclass
 from typing import Any
+
+from smartaccess.shared.contracts.anchors import RecordedWindowLayout
 
 _IS_WINDOWS = platform.system().lower() == "windows"
 _USER32: Any | None = ctypes.windll.user32 if _IS_WINDOWS else None
@@ -129,6 +132,55 @@ class WindowScanner:
         _USER32.EnumWindows(enum_proc(_callback), 0)
         results.sort(key=lambda item: item.title.lower())
         return results
+
+    @staticmethod
+    def foreground_handle() -> int | None:
+        return _USER32.GetForegroundWindow() if _USER32 is not None else None
+
+    @staticmethod
+    def window_layout(hwnd: int, *, fixed_origin: bool) -> RecordedWindowLayout | None:
+        if _USER32 is None or _USER32.IsIconic(hwnd):
+            return None
+        bounds = wintypes.RECT()
+        if not _USER32.GetWindowRect(hwnd, ctypes.byref(bounds)):
+            return None
+        width, height = bounds.right - bounds.left, bounds.bottom - bounds.top
+        if width <= 0 or height <= 0:
+            return None
+        get_dpi = getattr(_USER32, "GetDpiForWindow", None)
+        return RecordedWindowLayout(
+            width=width,
+            height=height,
+            dpi=(get_dpi(hwnd) or None) if get_dpi is not None else None,
+            origin=(bounds.left, bounds.top) if fixed_origin else None,
+        )
+
+    @staticmethod
+    def owns_point(hwnd: int, x: int, y: int) -> bool:
+        if _USER32 is None:
+            return False
+        point = wintypes.POINT(x, y)
+        if not _USER32.MonitorFromPoint(point, 0):  # MONITOR_DEFAULTTONULL
+            return False
+        hit = _USER32.WindowFromPoint(point)
+        return bool(hit and _USER32.GetAncestor(hit, 2) == hwnd)  # GA_ROOT
+
+    @staticmethod
+    def external_window(hwnd: int) -> tuple[str, tuple[int, int, int, int]] | None:
+        """Return the title and desktop bounds of a visible external window."""
+        if _USER32 is None or not _USER32.IsWindowVisible(hwnd) or _USER32.IsIconic(hwnd):
+            return None
+        pid = wintypes.DWORD()
+        if not _USER32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid)) or pid.value == os.getpid():
+            return None
+        title = _get_window_title(hwnd).strip()
+        bounds = wintypes.RECT()
+        if not _USER32.GetWindowRect(hwnd, ctypes.byref(bounds)):
+            return None
+        width, height = bounds.right - bounds.left, bounds.bottom - bounds.top
+        if not title or width <= 0 or height <= 0:
+            return None
+        return title, (bounds.left, bounds.top, width, height)
 
     def scan_contains(
         self,
@@ -391,6 +443,18 @@ def _configure_win32_api() -> None:
         wintypes.LPARAM,
     )
     _USER32.EnumWindows.restype = wintypes.BOOL
+    _USER32.GetForegroundWindow.argtypes = ()
+    _USER32.GetForegroundWindow.restype = wintypes.HWND
+    _USER32.WindowFromPoint.argtypes = (wintypes.POINT,)
+    _USER32.WindowFromPoint.restype = wintypes.HWND
+    _USER32.MonitorFromPoint.argtypes = (wintypes.POINT, wintypes.DWORD)
+    _USER32.MonitorFromPoint.restype = wintypes.HMONITOR
+    get_dpi = getattr(_USER32, "GetDpiForWindow", None)
+    if get_dpi is not None:
+        get_dpi.argtypes = (wintypes.HWND,)
+        get_dpi.restype = wintypes.UINT
+    _USER32.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+    _USER32.GetWindowThreadProcessId.restype = wintypes.DWORD
     _USER32.IsWindowVisible.argtypes = (wintypes.HWND,)
     _USER32.IsWindowEnabled.argtypes = (wintypes.HWND,)
     _USER32.GetWindowTextLengthW.argtypes = (wintypes.HWND,)

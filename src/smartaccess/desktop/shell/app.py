@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -11,6 +12,12 @@ from PyQt6.QtWidgets import QApplication
 from smartaccess import APP_NAME, __version__
 from smartaccess.shared.config.settings import AppSettings
 from smartaccess.shared.logging import get_logger
+
+
+class _HTTPStatusError(RuntimeError):
+    def __init__(self, status: int, detail: str) -> None:
+        super().__init__(f"HTTP {status}: {detail}")
+        self.status = status
 
 
 def _resolve_icon_path() -> Path | None:
@@ -122,7 +129,7 @@ def _http_post_json(
             return json.loads(resp.read().decode("utf-8"))
     except HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"HTTP {exc.code}: {detail[:300]}")
+        raise _HTTPStatusError(exc.code, detail[:300]) from exc
     except URLError as exc:
         raise RuntimeError(f"无法连接: {exc.reason}")
 
@@ -136,10 +143,7 @@ def _register_smartaccess_node(settings: AppSettings, token: str) -> None:
     """
 
     if not settings.device_id:
-        raise RuntimeError("未配置 SMARTACCESS_DEVICE_ID，请先在 .env 中配置唯一执行端 ID。")
-
-    from urllib.error import HTTPError, URLError
-    import json
+        raise ValueError("请填写这台电脑的执行端 ID。")
 
     from smartaccess.bootstrap.heartbeat import (
         build_device_info,
@@ -152,25 +156,12 @@ def _register_smartaccess_node(settings: AppSettings, token: str) -> None:
         "machine_fingerprint": build_machine_fingerprint(settings),
         "device_info": build_device_info(settings),
     }
-    try:
-        _http_post_json(
-            f"{base_url}/api/smartaccess/nodes/register",
-            payload,
-            timeout=settings.speclabos_timeout_seconds,
-            headers={"Authorization": f"Bearer {token}"},
-        )
-    except RuntimeError as exc:
-        text = str(exc)
-        if "HTTP 409" not in text:
-            raise
-        raise RuntimeError(
-            "当前 SMARTACCESS_DEVICE_ID 已被另一台电脑注册。\n\n"
-            f"冲突 ID：{settings.device_id}\n"
-            "请修改 .env 中的 SMARTACCESS_DEVICE_ID 后重新登录，"
-            "例如 pc-用户名-机器名。"
-        ) from exc
-    except (HTTPError, URLError, json.JSONDecodeError) as exc:
-        raise RuntimeError(f"执行端注册检查失败: {exc}") from exc
+    _http_post_json(
+        f"{base_url}/api/smartaccess/nodes/register",
+        payload,
+        timeout=settings.speclabos_timeout_seconds,
+        headers={"Authorization": f"Bearer {token}"},
+    )
 
 
 def show_login_dialog(settings: AppSettings) -> bool:
@@ -225,8 +216,17 @@ def show_login_dialog(settings: AppSettings) -> bool:
     password_edit.setEchoMode(QLineEdit.EchoMode.Password)
     password_edit.setPlaceholderText("请输入密码")
 
+    device_id_edit = QLineEdit(settings.device_id)
+    device_id_edit.setObjectName("LoginDeviceId")
+    device_id_edit.setAccessibleName("执行端设备 ID")
+    device_id_edit.setPlaceholderText("例如 lab-stm-pc01")
+    device_id_managed = bool(os.getenv("SMARTACCESS_DEVICE_ID"))
+    device_id_edit.setReadOnly(device_id_managed)
+    device_id_edit.setClearButtonEnabled(not device_id_managed)
+
     status_label = QLabel("")
     status_label.setObjectName("FormError")
+    status_label.setTextFormat(Qt.TextFormat.PlainText)
     status_label.setWordWrap(True)
     status_label.setVisible(False)
     # 隐藏时保留布局占位，避免显示登录/错误提示时窗口高度突变，
@@ -280,6 +280,13 @@ def show_login_dialog(settings: AppSettings) -> bool:
 
     form.addWidget(_field("用户名", username_edit))
     form.addWidget(_field("密码", password_edit))
+    form.addWidget(_field("执行端设备 ID", device_id_edit))
+    device_hint = QLabel(
+        "此 ID 由启动环境指定。" if device_id_managed else "每台电脑使用唯一 ID，已有配置会自动填入。"
+    )
+    device_hint.setObjectName("PageHint")
+    device_hint.setWordWrap(True)
+    form.addWidget(device_hint)
 
     register_link = QLabel(
         '<a href="https://speclabos.xmuzc.com/register"'
@@ -303,7 +310,10 @@ def show_login_dialog(settings: AppSettings) -> bool:
     form.addLayout(actions)
 
     root.addWidget(card)
-    username_edit.setFocus()
+    if settings.device_id or device_id_managed:
+        username_edit.setFocus()
+    else:
+        device_id_edit.setFocus()
 
     # ---- 登录逻辑 ----
     auth_result: dict | None = None
@@ -312,6 +322,7 @@ def show_login_dialog(settings: AppSettings) -> bool:
         """切换登录中状态。"""
         username_edit.setEnabled(not busy)
         password_edit.setEnabled(not busy)
+        device_id_edit.setEnabled(not busy)
         login_btn.setEnabled(not busy)
         login_btn.setText("登录中..." if busy else "登录")
         if busy:
@@ -320,7 +331,7 @@ def show_login_dialog(settings: AppSettings) -> bool:
         elif not status_label.text():
             status_label.setVisible(False)
 
-    def _show_login_error(message: str) -> None:
+    def _show_login_error(message: str, *, edit_device_id: bool = False, keep_password: bool = False) -> None:
         """在登录卡片中显示错误，并保留窗口供用户重试。
 
         Args:
@@ -330,14 +341,27 @@ def show_login_dialog(settings: AppSettings) -> bool:
         _set_busy(False)
         status_label.setText(message)
         status_label.setVisible(True)
-        password_edit.clear()
-        password_edit.setFocus()
+        if not keep_password:
+            password_edit.clear()
+        if edit_device_id and not device_id_managed:
+            device_id_edit.setFocus()
+            device_id_edit.selectAll()
+        else:
+            password_edit.setFocus()
 
     def _do_login() -> None:
         """执行登录请求。"""
         nonlocal auth_result
         username = username_edit.text().strip()
         password = password_edit.text()
+        device_id = device_id_edit.text().strip()
+        if not device_id:
+            message = (
+                "启动环境中的执行端 ID 为空，请检查启动设置后重开软件。"
+                if device_id_managed else "请先填写这台电脑的执行端设备 ID。"
+            )
+            _show_login_error(message, edit_device_id=True, keep_password=True)
+            return
         if not username:
             _show_login_error("请输入用户名。")
             username_edit.setFocus()
@@ -358,7 +382,7 @@ def show_login_dialog(settings: AppSettings) -> bool:
             )
         except Exception as exc:  # noqa: BLE001
             error_text = str(exc)
-            if "HTTP 401" in error_text or "HTTP 403" in error_text:
+            if isinstance(exc, _HTTPStatusError) and exc.status in (401, 403):
                 _show_login_error("用户名或密码错误，请重新输入。")
             else:
                 get_logger().warning("SmartAccess 登录请求失败: %s", error_text)
@@ -374,12 +398,34 @@ def show_login_dialog(settings: AppSettings) -> bool:
         if not token or not isinstance(user_payload, dict):
             _show_login_error("登录响应缺少必要信息，请稍后重试。")
             return
+        registration = settings.model_copy(update={"device_id": device_id})
         try:
-            _register_smartaccess_node(settings, token)
+            _register_smartaccess_node(registration, token)
+        except _HTTPStatusError as exc:
+            if exc.status == 409:
+                instructions = (
+                    "此 ID 由启动环境指定，请修改启动设置后重开软件。"
+                    if device_id_managed else "请在上方填写这台电脑的唯一 ID，再点「登录」。"
+                )
+                _show_login_error(f"执行端 ID「{device_id}」已被占用。\n{instructions}",
+                                  edit_device_id=True, keep_password=True)
+            else:
+                get_logger().warning("SmartAccess 执行端注册失败: HTTP %s", exc.status)
+                _show_login_error("执行端注册失败，请检查平台服务后重试。", keep_password=True)
+            return
         except Exception as exc:  # noqa: BLE001
             get_logger().warning("SmartAccess 执行端注册失败: %s", exc)
-            _show_login_error(f"执行端注册失败：{exc}")
+            _show_login_error("执行端注册失败，请检查网络或平台服务后重试。", keep_password=True)
             return
+        if device_id != settings.device_id:
+            try:
+                AppSettings.update_user_overrides(settings.workspace_dir, {"SMARTACCESS_DEVICE_ID": device_id})
+            except (OSError, ValueError) as exc:
+                get_logger().warning("保存执行端 ID 失败: %s", exc)
+                _show_login_error("无法保存执行端 ID，请检查工作区的设置文件和写入权限后重试。",
+                                  edit_device_id=True, keep_password=True)
+                return
+            settings.device_id = device_id
 
         auth_result = {
             "token": token,
@@ -391,6 +437,7 @@ def show_login_dialog(settings: AppSettings) -> bool:
 
     login_btn.clicked.connect(_do_login)
     password_edit.returnPressed.connect(_do_login)
+    device_id_edit.returnPressed.connect(_do_login)
     username_edit.returnPressed.connect(password_edit.setFocus)
 
     if dialog.exec() != QDialog.DialogCode.Accepted or auth_result is None:
@@ -404,7 +451,7 @@ def show_login_dialog(settings: AppSettings) -> bool:
     settings.speclabos_user_role = auth_result["role"]
     settings.speclabos_user_organization = auth_result["organization"]
     settings.platform_provider = "real"
-    get_logger().info("用户 %s 登录成功", auth_result["username"])
+    get_logger().info("用户 %s 登录成功，执行端 ID: %s", auth_result["username"], settings.device_id)
     return True
 
 

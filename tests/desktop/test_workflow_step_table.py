@@ -7,14 +7,15 @@ pytest.importorskip("PyQt6")
 from PyQt6.QtWidgets import (  # noqa: E402
     QApplication,
     QComboBox,
+    QDialog,
     QDialogButtonBox,
-    QLineEdit,
     QPushButton,
 )
 
 from smartaccess.bootstrap import build_runtime_facade  # noqa: E402
 from smartaccess.desktop.pages.workflow_page import WorkflowPage  # noqa: E402
 from smartaccess.desktop.widgets.workflow_step_table import (  # noqa: E402
+    ActionParameterDialog,
     IncrementRuleDialog,
     InputValueEditor,
     StepRow,
@@ -60,113 +61,63 @@ def test_anchor_options_follow_selected_view() -> None:
         },
     )
 
-    view = table.cellWidget(0, 2)
-    anchor = table.cellWidget(0, 3)
+    view = table.row_editor(0).view
+    anchor = table.row_editor(0).anchor
     assert isinstance(view, QComboBox)
     assert isinstance(anchor, QComboBox)
     assert _combo_values(anchor) == ["", "main_box"]
 
     view.setCurrentIndex(view.findData("view_1"))
 
-    anchor = table.cellWidget(0, 3)
+    anchor = table.row_editor(0).anchor
     assert isinstance(anchor, QComboBox)
     assert _combo_values(anchor) == ["", "dialog_button"]
     assert anchor.currentData() == ""
 
 
-def test_wait_step_preserves_anchor_and_condition_when_read_from_table() -> None:
-    _app()
+def test_wait_has_an_inline_duration_and_hides_target_controls() -> None:
+    app = _app()
     table = WorkflowStepTable()
-    table.set_steps(
-        [
-            StepRow(
-                step_id="wait_for_dialog",
-                action="wait",
-                view_id="dialog_reset_done",
-                anchor_id="reset_done_text",
-                match_mode="contains",
-                expected_text="复位结束",
-                timeout_seconds=30,
-            )
-        ],
-        ["main_box", "reset_done_text"],
-        ["main", "dialog_reset_done"],
-        anchors_by_view={
-            "main": ["main_box"],
-            "dialog_reset_done": ["reset_done_text"],
-        },
-    )
-
+    table.set_steps([
+        StepRow("wait_1", "wait", wait_seconds=0.123456, requires_confirmation=True),
+    ], ["main_box"])
+    table.show()
+    app.processEvents()
+    editor = table.row_editor(0)
+    assert not editor.anchor.isVisible()
+    assert editor.duration.isVisible() and editor.duration.isEnabled()
+    assert table.rows()[0].wait_seconds == 0.123456
+    editor.duration.setValue(6.5)
     row = table.rows()[0]
-
-    assert row.action == "wait"
-    assert row.view_id == "dialog_reset_done"
-    assert row.anchor_id == "reset_done_text"
-    assert row.match_mode == "contains"
-    assert row.expected_text == "复位结束"
-    assert row.timeout_seconds == 30
+    assert (row.action, row.view_id, row.anchor_id, row.wait_seconds) == ("wait", "main", None, 6.5)
+    assert row.requires_confirmation
+    table.close()
 
 
-def test_insert_wait_ocr_and_manual_confirmation_steps() -> None:
+def test_insert_wait_after_a_selected_step() -> None:
     _app()
     table = WorkflowStepTable()
-    table.set_steps(
-        [],
-        ["main_box", "dialog_text"],
-        ["main", "dialog_done"],
-        anchors_by_view={
-            "main": ["main_box"],
-            "dialog_done": ["dialog_text"],
-        },
-    )
-
-    table.insert_wait_ocr(0)
-    table.insert_manual_confirm(1)
-    rows = table.rows()
-
-    assert rows[0].action == "wait"
-    assert rows[0].anchor_id == "main_box"
-    assert rows[0].match_mode == "not_empty"
-    assert rows[0].timeout_seconds == 30
-    assert rows[1].action == "wait"
-    assert rows[1].anchor_id is None
-    assert rows[1].match_mode == "none"
-    assert rows[1].requires_confirmation is True
+    table.set_steps([], ["main_box"])
+    table.insert_action(0)
+    table.insert_action(1)
+    table.selectRow(0)
+    table.insert_wait(table.currentRow() + 1)
+    assert [row.action for row in table.rows()] == ["click", "wait", "click"]
+    assert table.currentRow() == 1
 
 
-def test_type_step_input_mode_round_trips_and_wait_disables_mode() -> None:
+def test_type_step_keeps_its_input_mode_and_wait_keeps_its_duration() -> None:
     _app()
     table = WorkflowStepTable()
-    table.set_steps(
-        [
-            StepRow(
-                step_id="sample_id",
-                action="type",
-                anchor_id="input",
-                input_mode="incrementing",
-            ),
-            StepRow(step_id="wait_1", action="wait", wait_seconds=1.0),
-        ],
-        ["input"],
-    )
-
+    table.set_steps([
+        StepRow("sample_id", "type", anchor_id="input", input_mode="incrementing"),
+        StepRow("wait_1", "wait", wait_seconds=1.0),
+    ], ["input"])
     type_row, wait_row = table.rows()
-    mode = table.cellWidget(1, 5)
-
     assert type_row.input_mode == "incrementing"
-    assert type_row.increment_rule == {
-        "pattern": "{device_id}-{author}-{date}-{counter:03d}",
-        "start": 1,
-        "width": 3,
-        "sequence_key": "default",
-        "date_format": "%Y%m%d",
-        "min_value": None,
-        "max_value": None,
-        "cycle": False,
-    }
+    assert type_row.anchor_id == "input"
     assert wait_row.input_mode == "free"
-    assert mode is not None
-    assert mode.isEnabled() is False
+    assert wait_row.wait_seconds == 1.0
 
 
 def test_increment_rule_round_trips_without_resetting_to_default() -> None:
@@ -202,34 +153,24 @@ def test_increment_rule_round_trips_without_resetting_to_default() -> None:
     assert row.increment_rule == custom_rule
 
 
-def test_value_cell_switches_between_free_and_incrementing_modes() -> None:
+def test_parameters_button_saves_incrementing_input(monkeypatch) -> None:
     _app()
     table = WorkflowStepTable()
-    table.set_steps(
-        [StepRow(step_id="sample_id", action="type", anchor_id="input", value="abc")],
-        ["input"],
-    )
-    mode = table.cellWidget(0, 5)
-    value = table.cellWidget(0, 4)
-    assert isinstance(mode, QComboBox)
-    assert isinstance(value, InputValueEditor)
+    table.set_steps([StepRow("sample_id", "type", anchor_id="input", value="abc")], ["input"])
 
+    def choose_incrementing(dialog):
+        mode = dialog._input_mode
+        assert isinstance(mode, QComboBox)
+        mode.setCurrentIndex(mode.findData("incrementing"))
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(ActionParameterDialog, "exec", choose_incrementing)
     assert table.rows()[0].value == "abc"
-    mode.setCurrentIndex(mode.findData("incrementing"))
-
+    table.row_editor(0).parameters.click()
     row = table.rows()[0]
     assert row.value is None
     assert row.input_mode == "incrementing"
-    assert row.increment_rule == {
-        "pattern": "{device_id}-{author}-{date}-{counter:03d}",
-        "start": 1,
-        "width": 3,
-        "sequence_key": "default",
-        "date_format": "%Y%m%d",
-        "min_value": None,
-        "max_value": None,
-        "cycle": False,
-    }
+    assert row.increment_rule["pattern"] == "{device_id}-{author}-{date}-{counter:03d}"
 
 
 def test_increment_rule_dialog_updates_width_and_validates_pattern() -> None:
@@ -308,14 +249,42 @@ def test_workflow_page_passes_view_anchor_mapping(tmp_path) -> None:
     page = WorkflowPage(facade)
     page._steps.insert_action(0)
 
-    view = page._steps.cellWidget(0, 2)
-    anchor = page._steps.cellWidget(0, 3)
+    view = page._steps.row_editor(0).view
+    anchor = page._steps.row_editor(0).anchor
     assert isinstance(view, QComboBox)
     assert isinstance(anchor, QComboBox)
     assert _combo_values(anchor) == ["", "main_box"]
 
     view.setCurrentIndex(view.findData("view_1"))
 
-    anchor = page._steps.cellWidget(0, 3)
+    anchor = page._steps.row_editor(0).anchor
     assert isinstance(anchor, QComboBox)
     assert _combo_values(anchor) == ["", "dialog_button"]
+
+def test_step_controls_fit_and_remain_usable_after_wrapping() -> None:
+    app = _app()
+    table = WorkflowStepTable()
+    anchor = "main_toolbar_button_" * 12
+    table.set_steps([
+        StepRow("read", "ocr", anchor_id=anchor, expected_text="状态就绪", match_mode="contains"),
+        StepRow("click", "click", anchor_id=anchor),
+        StepRow("pause", "wait", wait_seconds=4),
+    ], [anchor])
+    table.resize(760, 440)
+    table.show()
+    app.processEvents()
+    regular_height = table.rowHeight(0)
+    table.resize(435, 440)
+    app.processEvents()
+    editor = table.row_editor(0)
+    assert table.rowHeight(0) > regular_height
+    assert table.horizontalScrollBar().maximum() == 0
+    assert editor.layout().minimumSize().width() <= editor.width()
+    assert editor.anchor.currentData() == anchor
+    for button in editor.findChildren(QPushButton):
+        assert button.isVisible()
+        assert editor.rect().contains(button.mapTo(editor, button.rect().bottomRight()))
+    next(button for button in editor.findChildren(QPushButton) if button.accessibleName() == "下移").click()
+    assert [step.action for step in table.rows()] == ["click", "ocr", "wait"]
+    assert table.rows()[1].expected_text == "状态就绪"
+    table.close()

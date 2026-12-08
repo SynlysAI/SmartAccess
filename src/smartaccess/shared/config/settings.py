@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -281,11 +282,30 @@ class AppSettings(BaseModel):
 
         path = cls.user_settings_path(workspace_dir)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(
-            json.dumps(values, ensure_ascii=False, indent=2, sort_keys=True),
-            encoding="utf-8",
+        contents = json.dumps(values, ensure_ascii=False, indent=2, sort_keys=True)
+        temp = NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent, suffix=".tmp", delete=False,
         )
+        temp_path = Path(temp.name)
+        try:
+            with temp:
+                temp.write(contents)
+            temp_path.replace(path)
+        finally:
+            temp_path.unlink(missing_ok=True)
         return path
+
+    @classmethod
+    def update_user_overrides(cls, workspace_dir: Path | str, values: dict[str, str]) -> Path:
+        """更新指定设置，并保留工作区中的其他已有配置。"""
+        path = cls.user_settings_path(workspace_dir)
+        try:
+            existing = json.loads(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            existing = {}
+        if not isinstance(existing, dict):
+            raise ValueError("工作区设置文件的内容不是 JSON 对象。")
+        return cls.save_user_overrides(workspace_dir, {**existing, **values})
 
     @classmethod
     def clear_user_overrides(cls, workspace_dir: Path | str) -> None:

@@ -8,7 +8,7 @@ from string import Formatter
 import re
 from typing import Any, Callable
 
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -20,6 +20,7 @@ from PyQt6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
+    QSizePolicy,
     QSpinBox,
     QTableWidget,
     QTableWidgetItem,
@@ -31,11 +32,10 @@ from smartaccess.desktop.widgets.condition_editor import ConditionEditor
 from smartaccess.desktop.widgets.table_style import (
     NoWheelComboBox,
     NoWheelDoubleSpinBox,
-    TableCheckBox,
     configure_data_table,
-    interactive_header,
     set_embedded_editor_height,
 )
+from smartaccess.shared.contracts.anchors import RecordedWindowLayout
 from smartaccess.shared.contracts.workflow import (
     DEFAULT_ACTION_WAIT_SECONDS,
     DEFAULT_OCR_POLL_INTERVAL_SECONDS,
@@ -441,6 +441,7 @@ class StepRow:
     ignore_case: bool = False
     normalize_text: bool = False
     requires_confirmation: bool = False
+    recorded_layout: RecordedWindowLayout | None = None
 
 
 def _renumber_steps(steps: list[StepRow]) -> list[StepRow]:
@@ -678,6 +679,107 @@ class ActionParameterDialog(QDialog):
         return step
 
 
+class _ElidedLabel(QLabel):
+    """缩略长 ID 和摘要，悬停时仍可读完整内容。"""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+
+    def set_full_text(self, text: str) -> None:
+        self.setToolTip(text)
+        self._refresh_text()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._refresh_text()
+
+    def _refresh_text(self) -> None:
+        self.setText(self.fontMetrics().elidedText(self.toolTip(), Qt.TextElideMode.ElideRight, self.width()))
+
+
+class _StepEditor(QWidget):
+    """一条步骤的编辑控件，窄屏时把视图和锚点单独换行。"""
+
+    activated = pyqtSignal()
+
+    def __init__(
+        self, action: QComboBox, view: QComboBox, anchor: QComboBox, duration: QDoubleSpinBox,
+        confirm: QCheckBox, operations: QWidget, parameters: QPushButton,
+    ) -> None:
+        super().__init__()
+        self.action, self.view, self.anchor = action, view, anchor
+        self.duration, self.confirm, self.parameters = duration, confirm, parameters
+        self.step_label = _ElidedLabel()
+        self.step_label.setMinimumWidth(60)
+        self.step_label.setMaximumWidth(108)
+        self.step_label.setObjectName("WorkflowStepId")
+        self.summary = _ElidedLabel()
+        self.summary.setObjectName("PageHint")
+        self.duration_label = QLabel()
+        self._layout = QVBoxLayout(self)
+        self._layout.setContentsMargins(10, 7, 10, 7)
+        self._layout.setSpacing(5)
+        self._first = QHBoxLayout()
+        self._first.setSpacing(7)
+        self._first.addWidget(self.step_label, 1)
+        self._first.addWidget(action)
+        self._row_space = self._first.count()
+        self._first.addStretch()
+        self._first.addWidget(operations)
+        self._layout.addLayout(self._first)
+
+        self._target = QWidget()
+        targets = QHBoxLayout(self._target)
+        targets.setContentsMargins(0, 0, 0, 0)
+        targets.setSpacing(7)
+        targets.addWidget(QLabel("视图"))
+        targets.addWidget(view)
+        targets.addWidget(QLabel("锚点"))
+        targets.addWidget(anchor, 1)
+        self._layout.addWidget(self._target)
+        self._narrow: bool | None = None
+
+        details = QHBoxLayout()
+        details.setSpacing(7)
+        details.addWidget(self.duration_label)
+        details.addWidget(duration)
+        details.addWidget(confirm)
+        details.addWidget(self.summary, 1)
+        details.addWidget(parameters)
+        self._layout.addLayout(details)
+
+        for control in (
+            self, self.step_label, self.summary, action, view, anchor, duration, confirm,
+            parameters, *operations.findChildren(QPushButton),
+        ):
+            control.installEventFilter(self)
+
+    def eventFilter(self, obj, event):  # noqa: N802
+        if event.type() in {QEvent.Type.MouseButtonPress, QEvent.Type.FocusIn}:
+            self.activated.emit()
+        return super().eventFilter(obj, event)
+
+    def arrange(self, *, narrow: bool) -> int:
+        is_wait = self.action.currentData() == "wait"
+        if self._narrow != narrow:
+            self._first.removeWidget(self._target)
+            self._layout.removeWidget(self._target)
+            if narrow:
+                self._layout.insertWidget(1, self._target)
+            else:
+                self._first.insertWidget(self._row_space, self._target, 1)
+            self._narrow = narrow
+        space_index = self._row_space if narrow else self._row_space + 1
+        self._first.setStretch(space_index, int(narrow or is_wait))
+        self._target.setVisible(not is_wait)
+        self.duration_label.setText("等待时长" if is_wait else "动作后等待")
+        self.parameters.setVisible(self.action.currentData() in {"type", "hotkey", "ocr"})
+        self._layout.activate()
+        return self._layout.sizeHint().height() + 2
+
+
 class WorkflowStepTable(QTableWidget):
     """工作流步骤编辑表格。"""
 
@@ -686,7 +788,7 @@ class WorkflowStepTable(QTableWidget):
     def __init__(self, parent=None) -> None:
         """初始化步骤表。"""
 
-        super().__init__(0, 10, parent)
+        super().__init__(0, 1, parent)
         self._anchor_ids: list[str] = []
         self._anchors_by_view: dict[str, list[str]] = {}
         self._view_ids: list[str] = ["main"]
@@ -695,34 +797,28 @@ class WorkflowStepTable(QTableWidget):
         self._default_action_wait_seconds = DEFAULT_ACTION_WAIT_SECONDS
         self._default_ocr_timeout_seconds = DEFAULT_OCR_TIMEOUT_SECONDS
         self._default_ocr_poll_interval_seconds = DEFAULT_OCR_POLL_INTERVAL_SECONDS
-        self.setHorizontalHeaderLabels(
-            [
-                "步骤",
-                "动作",
-                "视图",
-                "锚点",
-                "参数摘要",
-                "",
-                "动作后等待",
-                "",
-                "执行前确认",
-                "操作",
-            ]
-        )
-        configure_data_table(self, row_height=38)
-        interactive_header(self)
-        self.setMinimumHeight(120)
-        self.setColumnHidden(5, True)
-        self.setColumnHidden(7, True)
-        self.setColumnWidth(0, 100)
-        self.setColumnWidth(1, 118)
-        self.setColumnWidth(2, 110)
-        self.setColumnWidth(3, 180)
-        self.setColumnWidth(4, 420)
-        self.setColumnWidth(6, 112)
-        self.setColumnWidth(8, 86)
-        self.setColumnWidth(9, 148)
-        self.cellDoubleClicked.connect(self._cell_double_clicked)
+        configure_data_table(self, stretch_last=True)
+        self.setObjectName("WorkflowSteps")
+        self.setStyleSheet("QTableWidget#WorkflowSteps::item { padding: 0; }")
+        self.horizontalHeader().hide()
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setMinimumHeight(150)
+        self.setAccessibleName("工作流步骤")
+
+    def row_editor(self, row: int) -> _StepEditor:
+        """返回指定步骤的编辑控件。"""
+
+        return self.cellWidget(row, 0)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        for row in range(self.rowCount()):
+            self._arrange_editor(row)
+
+    def _arrange_editor(self, row: int) -> None:
+        editor = self.row_editor(row)
+        if editor is not None:
+            self.setRowHeight(row, editor.arrange(narrow=self.viewport().width() < 590))
 
     def configure_defaults(
         self,
@@ -786,32 +882,37 @@ class WorkflowStepTable(QTableWidget):
         row = self.rowCount()
         self.insertRow(row)
         self._set_row_model(row, step)
-        self.setCellWidget(row, 1, self._action_combo(step.action))
-        self.setCellWidget(row, 2, self._view_combo(view_ids or ["main"], step.view_id))
-        self.setCellWidget(
-            row,
-            3,
-            self._anchor_combo(self._anchor_ids_for_view(step.view_id), step.anchor_id),
-        )
-        self._set_parameter_summary(row, step)
+        action = self._action_combo(step.action)
+        view = self._view_combo(view_ids or ["main"], step.view_id)
+        anchor = self._anchor_combo()
         wait = NoWheelDoubleSpinBox()
         wait.setObjectName("TableSpinBox")
         set_embedded_editor_height(wait)
-        wait.setRange(0, 3600)
-        wait.setDecimals(1)
+        wait.setAccessibleName("等待时间（秒）")
+        wait.setRange(0, max(3600, float(step.wait_seconds)))
+        wait.setDecimals(3)
         wait.setSingleStep(0.5)
         wait.setSuffix(" s")
-        wait.setValue(
-            0.0
-            if step.action == "wait"
-            else float(step.wait_seconds)
-        )
-        wait.valueChanged.connect(lambda _value: self.rows_changed.emit())
-        self.setCellWidget(row, 6, wait)
-        confirm = self._checkbox(step.requires_confirmation)
-        self.setCellWidget(row, 8, confirm)
-        self.setCellWidget(row, 9, self._row_buttons(row))
-        self._sync_action_controls(row)
+        wait.setFixedWidth(106)
+        wait.setValue(float(step.wait_seconds))
+        confirm = QCheckBox("执行前确认")
+        confirm.setChecked(step.requires_confirmation)
+        parameters = QPushButton("配置参数")
+        parameters.setObjectName("TableAction")
+        parameters.setMinimumSize(76, 26)
+        parameters.clicked.connect(lambda: self._configure_parameters(row))
+        editor = _StepEditor(action, view, anchor, wait, confirm, self._row_buttons(row), parameters)
+        editor.step_label.set_full_text(step.step_id)
+        self.setCellWidget(row, 0, editor)
+        self._refresh_anchor_combo(row, anchor_id=step.anchor_id, fallback=anchor_ids)
+        self._set_parameter_summary(row, step)
+        self._arrange_editor(row)
+        editor.activated.connect(lambda: self.setCurrentCell(row, 0))
+        action.currentIndexChanged.connect(lambda: self._action_changed(row))
+        view.currentIndexChanged.connect(lambda: self._view_changed(row))
+        anchor.currentIndexChanged.connect(lambda: self.rows_changed.emit())
+        confirm.toggled.connect(lambda: self.rows_changed.emit())
+        wait.valueChanged.connect(lambda value: self._wait_changed(row, value))
         self.rows_changed.emit()
         return row
 
@@ -872,74 +973,48 @@ class WorkflowStepTable(QTableWidget):
     def rows(self) -> list[StepRow]:
         """返回全部步骤行模型。"""
 
-        result: list[StepRow] = []
-        for row in range(self.rowCount()):
-            stored = self._row_model(row)
-            if stored is None:
-                continue
-            action = self._combo_data(row, 1) or "click"
-            view_id = self._combo_data(row, 2) or "main"
-            anchor_id = self._combo_data(row, 3) or None
-            confirm = self._checkbox_value(row, 8)
-            wait_seconds = (
-                stored.wait_seconds
-                if action == "wait"
-                else self._spin_value(row, 6)
-            )
-            result.append(
-                replace(
-                    stored,
-                    action=action,
-                    view_id="main" if action == "wait" else str(view_id),
-                    anchor_id=None if action == "wait" else anchor_id,
-                    wait_seconds=(
-                        float(wait_seconds)
-                        if wait_seconds is not None
-                        else self._default_action_wait_seconds
-                    ),
-                    requires_confirmation=bool(confirm),
-                )
-            )
-        return result
+        return [
+            step for row in range(self.rowCount())
+            if (step := self._current_step(row)) is not None
+        ]
+
+    def _new_combo(self, name: str) -> QComboBox:
+        combo = NoWheelComboBox()
+        combo.setObjectName("TableComboBox")
+        combo.setAccessibleName(name)
+        combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        combo.currentTextChanged.connect(combo.setToolTip)
+        set_embedded_editor_height(combo)
+        return combo
 
     def _action_combo(self, action: str) -> QComboBox:
         """创建动作下拉框。"""
 
-        combo = NoWheelComboBox()
-        combo.setObjectName("TableComboBox")
-        set_embedded_editor_height(combo)
+        combo = self._new_combo("动作")
+        combo.setFixedWidth(92)
         for key, label in ACTION_OPTIONS:
             combo.addItem(label, key)
         index = combo.findData(action)
         combo.setCurrentIndex(max(0, index))
-        combo.currentIndexChanged.connect(lambda _idx, c=combo: self._action_changed(c))
         return combo
 
     def _view_combo(self, view_ids: list[str], view_id: str | None) -> QComboBox:
         """创建视图下拉框。"""
 
-        combo = NoWheelComboBox()
-        combo.setObjectName("TableComboBox")
-        set_embedded_editor_height(combo)
+        combo = self._new_combo("视图")
+        combo.setMinimumWidth(82)
+        combo.setMaximumWidth(150)
         for item in view_ids or ["main"]:
             combo.addItem(item, item)
         index = combo.findData(view_id or "main")
         combo.setCurrentIndex(max(0, index))
-        combo.currentIndexChanged.connect(lambda _idx, c=combo: self._view_changed(c))
         return combo
 
-    def _anchor_combo(self, anchor_ids: list[str], anchor_id: str | None) -> QComboBox:
+    def _anchor_combo(self) -> QComboBox:
         """创建锚点下拉框。"""
 
-        combo = NoWheelComboBox()
-        combo.setObjectName("TableComboBox")
-        set_embedded_editor_height(combo)
-        combo.addItem("无", "")
-        for item in anchor_ids:
-            combo.addItem(item, item)
-        index = combo.findData(anchor_id or "")
-        combo.setCurrentIndex(max(0, index))
-        combo.currentIndexChanged.connect(lambda _idx: self.rows_changed.emit())
+        combo = self._new_combo("锚点")
+        combo.setMinimumWidth(75)
         return combo
 
     def _anchor_ids_for_view(self, view_id: str | None) -> list[str]:
@@ -949,140 +1024,88 @@ class WorkflowStepTable(QTableWidget):
             return list(self._anchor_ids)
         return list(self._anchors_by_view.get(view_id or "main", []))
 
-    def _view_changed(self, combo: QComboBox) -> None:
+    def _view_changed(self, row: int) -> None:
         """Refresh the row anchor choices when its view changes."""
 
-        row = self.indexAt(combo.pos()).row()
-        if row >= 0:
-            self._refresh_anchor_combo(row)
-            self.rows_changed.emit()
+        self._refresh_anchor_combo(row)
+        self.rows_changed.emit()
 
-    def _refresh_anchor_combo(self, row: int) -> None:
-        """Rebuild a row's anchor combo for its selected view."""
+    def _refresh_anchor_combo(
+        self, row: int, *, anchor_id: str | None = None, fallback: list[str] | None = None
+    ) -> None:
+        """更新当前视图下的锚点列表，保留仍可用的选择。"""
 
-        current = self._combo_data(row, 3)
-        view_id = self._combo_data(row, 2) or "main"
-        anchor_ids = self._anchor_ids_for_view(str(view_id))
-        anchor_id = str(current) if current in anchor_ids else None
-        self.setCellWidget(row, 3, self._anchor_combo(anchor_ids, anchor_id))
-
-    def _checkbox(self, checked: bool) -> QCheckBox:
-        """创建表格内复选框。
-
-        Args:
-            checked: 初始勾选状态。
-
-        Returns:
-            可编辑的确认复选框。
-        """
-
-        checkbox = TableCheckBox()
-        checkbox.setObjectName("TableCheck")
-        set_embedded_editor_height(checkbox)
-        checkbox.setChecked(checked)
-        checkbox.toggled.connect(lambda _checked: self.rows_changed.emit())
-        return checkbox
+        editor = self.row_editor(row)
+        combo = editor.anchor
+        current = anchor_id or combo.currentData() or ""
+        view_id = editor.view.currentData() or "main"
+        anchor_ids = self._anchor_ids_for_view(view_id)
+        if not self._anchors_by_view and fallback is not None:
+            anchor_ids = fallback
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItem("请选择", "")
+        for item in anchor_ids:
+            combo.addItem(item, item)
+        combo.setCurrentIndex(max(0, combo.findData(current)))
+        combo.blockSignals(False)
+        combo.setToolTip(combo.currentText())
 
     def _row_buttons(self, row: int) -> QWidget:
         """创建行操作按钮。"""
 
         widget = QWidget()
+        widget.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         layout = QHBoxLayout(widget)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(4)
         for label, tooltip, danger, callback in [
-            (
-                "配置",
-                "配置动作参数",
-                False,
-                lambda _checked=False, r=row: self._configure_parameters(r),
-            ),
             ("↑", "上移", False, lambda _checked=False, r=row: self._move_row(r, -1)),
             ("↓", "下移", False, lambda _checked=False, r=row: self._move_row(r, 1)),
             ("×", "删除", True, lambda _checked=False, r=row: self._delete_row(r)),
         ]:
             button = QPushButton(label)
             button.setToolTip(tooltip)
+            button.setAccessibleName(tooltip)
             button.setObjectName("TableDanger" if danger else "TableAction")
-            button.setFixedSize(46 if label == "配置" else 22, 22)
+            button.setFixedSize(28, 26)
             button.clicked.connect(callback)
             layout.addWidget(button)
         return widget
 
-    def _action_changed(self, combo: QComboBox) -> None:
+    def _action_changed(self, row: int) -> None:
         """动作变化时同步控件启用状态。"""
 
-        row = self.indexAt(combo.pos()).row()
-        if row >= 0:
-            stored = self._row_model(row)
-            action = str(combo.currentData() or "click")
-            if stored is not None and action != stored.action:
-                previous_action = stored.action
-                current_wait = (
-                    stored.wait_seconds
-                    if previous_action == "wait"
-                    else self._spin_value(row, 6)
-                )
-                current = replace(
-                    stored,
-                    view_id=str(self._combo_data(row, 2) or "main"),
-                    anchor_id=self._combo_data(row, 3) or None,
-                    wait_seconds=(
-                        float(current_wait)
-                        if current_wait is not None
-                        else self._default_action_wait_seconds
-                    ),
-                    requires_confirmation=self._checkbox_value(row, 8),
-                )
-                self._set_row_model(row, self._step_for_action(current, action))
-                if action == "wait":
-                    view = self.cellWidget(row, 2)
-                    if isinstance(view, QComboBox):
-                        index = view.findData("main")
-                        view.setCurrentIndex(max(0, index))
-                    self.setCellWidget(row, 3, self._anchor_combo([], None))
-                elif previous_action == "wait":
-                    self._refresh_anchor_combo(row)
-            self._sync_action_controls(row)
-            self.rows_changed.emit()
+        editor = self.row_editor(row)
+        stored = self._row_model(row)
+        action = str(editor.action.currentData() or "click")
+        if stored is None or stored.action == action:
+            return
+        current = replace(
+            stored,
+            view_id=str(editor.view.currentData() or "main"),
+            anchor_id=editor.anchor.currentData() or None,
+            requires_confirmation=editor.confirm.isChecked(),
+        )
+        updated = self._step_for_action(current, action)
+        self._set_row_model(row, updated)
+        editor.duration.blockSignals(True)
+        editor.duration.setValue(float(updated.wait_seconds))
+        editor.duration.blockSignals(False)
+        if action == "wait":
+            editor.view.setCurrentIndex(max(0, editor.view.findData("main")))
+            editor.anchor.setCurrentIndex(0)
+        self._set_parameter_summary(row, updated)
+        self._arrange_editor(row)
+        self.rows_changed.emit()
 
-    def _sync_action_controls(self, row: int) -> None:
-        """根据动作启用或禁用行控件。"""
-
-        action = str(self._combo_data(row, 1) or "click")
-        is_wait = action == "wait"
-        for column in (2, 3):
-            widget = self.cellWidget(row, column)
-            if widget is not None:
-                widget.setEnabled(not is_wait)
-        wait = self.cellWidget(row, 6)
-        if isinstance(wait, QDoubleSpinBox):
-            wait.setEnabled(not is_wait)
-            if is_wait:
-                wait.setValue(0.0)
-            else:
-                stored = self._row_model(row)
-                wait.setValue(
-                    float(
-                        stored.wait_seconds
-                        if stored is not None and stored.wait_seconds is not None
-                        else self._default_action_wait_seconds
-                    )
-                )
+    def _wait_changed(self, row: int, value: float) -> None:
         stored = self._row_model(row)
         if stored is not None:
-            self._set_parameter_summary(row, stored)
-
-    def _cell_double_clicked(self, row: int, column: int) -> None:
-        """双击参数摘要单元格时打开动作参数配置弹窗。
-
-        Args:
-            row: 被双击的表格行号。
-            column: 被双击的表格列号。
-        """
-
-        if column == 4:
-            self._configure_parameters(row)
+            updated = replace(stored, wait_seconds=value)
+            self._set_row_model(row, updated)
+            self._set_parameter_summary(row, updated)
+            self.rows_changed.emit()
 
     def _configure_parameters(self, row: int) -> None:
         """打开指定步骤的动作参数配置弹窗。
@@ -1118,31 +1141,22 @@ class WorkflowStepTable(QTableWidget):
         stored = self._row_model(row)
         if stored is None:
             return None
-        action = str(self._combo_data(row, 1) or stored.action)
-        wait_seconds = (
-            stored.wait_seconds
-            if action == "wait"
-            else self._spin_value(row, 6)
-        )
+        editor = self.row_editor(row)
+        action = str(editor.action.currentData() or stored.action)
         return replace(
             stored,
             action=action,
             view_id=(
                 "main"
                 if action == "wait"
-                else str(self._combo_data(row, 2) or "main")
+                else str(editor.view.currentData() or "main")
             ),
             anchor_id=(
                 None
                 if action == "wait"
-                else self._combo_data(row, 3) or None
+                else editor.anchor.currentData() or None
             ),
-            wait_seconds=(
-                float(wait_seconds)
-                if wait_seconds is not None
-                else self._default_action_wait_seconds
-            ),
-            requires_confirmation=self._checkbox_value(row, 8),
+            requires_confirmation=editor.confirm.isChecked(),
         )
 
     def _step_for_action(self, step: StepRow, action: str) -> StepRow:
@@ -1160,6 +1174,7 @@ class WorkflowStepTable(QTableWidget):
             anchor_id=None if action == "wait" else step.anchor_id,
             wait_seconds=wait_seconds,
             requires_confirmation=step.requires_confirmation,
+            recorded_layout=step.recorded_layout if action in {"click", "double_click"} else None,
         )
         if action == "ocr":
             updated.match_mode = "not_empty"
@@ -1170,11 +1185,12 @@ class WorkflowStepTable(QTableWidget):
     def _set_row_model(self, row: int, step: StepRow) -> None:
         """保存步骤行隐藏模型。"""
 
-        item = self.item(row, 0) or QTableWidgetItem()
-        item.setText(step.step_id)
+        item = self.item(row, 0)
+        if item is None:
+            item = QTableWidgetItem()
+            item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+            self.setItem(row, 0, item)
         item.setData(Qt.ItemDataRole.UserRole, step)
-        item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
-        self.setItem(row, 0, item)
 
     def _row_model(self, row: int) -> StepRow | None:
         """读取步骤行隐藏模型。"""
@@ -1196,11 +1212,10 @@ class WorkflowStepTable(QTableWidget):
                 self._default_ocr_poll_interval_seconds
             ),
         )
-        item = self.item(row, 4) or QTableWidgetItem()
-        item.setText(summary)
-        item.setToolTip(summary)
-        item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
-        self.setItem(row, 4, item)
+        editor = self.row_editor(row)
+        editor.summary.set_full_text(
+            summary if step.action in {"type", "hotkey", "ocr"} else ""
+        )
 
     def _move_row(self, row: int, delta: int) -> None:
         """移动行。"""
@@ -1234,39 +1249,15 @@ class WorkflowStepTable(QTableWidget):
             if self.rowCount() > 0:
                 self.selectRow(min(row, self.rowCount() - 1))
 
-    def _rebind_buttons(self) -> None:
-        """重新绑定行按钮。"""
-
-        for row in range(self.rowCount()):
-            self.setCellWidget(row, 9, self._row_buttons(row))
-
     def _next_step_id(self, prefix: str) -> str:
         """生成步骤 ID。"""
 
         existing = {
-            self.item(row, 0).text().strip()
+            model.step_id
             for row in range(self.rowCount())
-            if self.item(row, 0)
+            if (model := self._row_model(row)) is not None
         }
         index = 1
         while f"{prefix}_{index}" in existing:
             index += 1
         return f"{prefix}_{index}"
-
-    def _combo_data(self, row: int, column: int):
-        """读取下拉框数据。"""
-
-        widget = self.cellWidget(row, column)
-        return widget.currentData() if isinstance(widget, QComboBox) else None
-
-    def _checkbox_value(self, row: int, column: int) -> bool:
-        """读取复选框状态。"""
-
-        widget = self.cellWidget(row, column)
-        return widget.isChecked() if isinstance(widget, QCheckBox) else False
-
-    def _spin_value(self, row: int, column: int) -> float | None:
-        """读取数字框内容。"""
-
-        widget = self.cellWidget(row, column)
-        return widget.value() if isinstance(widget, QDoubleSpinBox) else None

@@ -7,9 +7,17 @@ import time
 from ctypes import wintypes
 from typing import Any
 
-from smartaccess.runtime.application.ports import ActionOutcome, WindowInfo
+from smartaccess.runtime.application.ports import (
+    ActionOutcome,
+    ClickCancelled,
+    ClickFeedback,
+    ClickTarget,
+    WindowInfo,
+)
 from smartaccess.runtime.application.roi_resolver import resolve_anchor_roi
-from smartaccess.shared.contracts.anchors import AnchorDefinition, AnchorView, AnchorsContract
+from smartaccess.shared.contracts.anchors import (
+    AnchorDefinition, AnchorView, AnchorsContract, RecordedWindowLayout,
+)
 
 from .window_scanner import (
     WindowScanner,
@@ -173,6 +181,9 @@ class Win32AutomationProvider:
         action: str,
         target: str | None,
         value: Any | None,
+        *,
+        click_feedback: ClickFeedback | None = None,
+        recorded_layout: RecordedWindowLayout | None = None,
     ) -> ActionOutcome:
         """执行一个自动化动作。
 
@@ -188,13 +199,35 @@ class Win32AutomationProvider:
         anchor = self._anchor(target) if target else None
         if target and anchor is None:
             return ActionOutcome(ok=False, detail=f"未找到锚点: {target}")
-        if self._hwnd and not self._uses_screen_canvas():
+        if self._hwnd and (recorded_layout is not None or not self._uses_screen_canvas()):
             self._focus_interaction_window()
         try:
-            self._dispatch_action(action, anchor, value)
+            if (click_feedback is not None or recorded_layout is not None) and anchor is not None and action in {
+                "click", "double_click",
+            }:
+                count = 2 if action == "double_click" else 1
+                self._click_anchor_times(
+                    anchor, count=count, feedback=click_feedback, recorded_layout=recorded_layout,
+                )
+            else:
+                self._dispatch_action(action, anchor, value)
+        except ClickCancelled:
+            raise
         except Exception as exc:  # noqa: BLE001 - 自动化错误需返回给运行层
             return ActionOutcome(ok=False, detail=str(exc))
         return ActionOutcome(ok=True, detail=f"{action} {target or ''}".strip())
+
+    def run_action_with_click_feedback(
+        self, action: str, target: str | None, value: Any | None, feedback: ClickFeedback
+    ) -> ActionOutcome:
+        """执行动作，并在发送点击前展示实际目标。"""
+
+        return self.run_action(action, target, value, click_feedback=feedback)
+
+    def run_recorded_click(
+        self, action: str, anchor_id: str, layout: RecordedWindowLayout, feedback: ClickFeedback | None,
+    ) -> ActionOutcome:
+        return self.run_action(action, anchor_id, None, click_feedback=feedback, recorded_layout=layout)
 
     def screenshot(self, label: str) -> bytes:
         """截取当前目标窗口图像。"""
@@ -372,7 +405,10 @@ class Win32AutomationProvider:
 
         self._click_anchor_times(anchor, count=2)
 
-    def _click_anchor_times(self, anchor: AnchorDefinition, *, count: int) -> None:
+    def _click_anchor_times(
+        self, anchor: AnchorDefinition, *, count: int, feedback: ClickFeedback | None = None,
+        recorded_layout: RecordedWindowLayout | None = None,
+    ) -> None:
         """按指定次数点击锚点中心位置。
 
         Args:
@@ -380,14 +416,44 @@ class Win32AutomationProvider:
             count: 点击次数。
         """
 
+        if recorded_layout is not None:
+            self._require_recorded_layout(recorded_layout)
+        target = self._click_target(anchor)
+        if feedback is not None:
+            feedback(target)
+            if recorded_layout is not None:
+                self._require_recorded_layout(recorded_layout)
+            if self._click_target(anchor) != target:
+                raise RuntimeError("预览期间目标位置已改变，请检查窗口后重试")
+        if recorded_layout is not None:
+            if WindowScanner.foreground_handle() != self._hwnd or not WindowScanner.owns_point(
+                self._hwnd, target.x, target.y,
+            ):
+                raise RuntimeError("目标未处于前台或录制落点不可见，本步未点击")
+        moved = self._user32.SetCursorPos(target.x, target.y)
+        if recorded_layout is not None and not moved:
+            raise RuntimeError("无法把鼠标移到录制落点，本步未点击")
+        self._click_current_position(count)
+
+    def _require_recorded_layout(self, expected: RecordedWindowLayout) -> None:
+        actual = (
+            WindowScanner.window_layout(self._hwnd, fixed_origin=expected.origin is not None)
+            if self._hwnd else None
+        )
+        if actual != expected:
+            raise RuntimeError("窗口尺寸、缩放或画布位置与录制时不同，恢复后重试；本步未点击")
+
+    def _click_target(self, anchor: AnchorDefinition) -> ClickTarget:
+        """使用与真实鼠标动作一致的窗口和缩放坐标定位。"""
+
         if self._uses_screen_canvas():
             roi = anchor.action_region.pixel
             left, top = self._screen_canvas_origin()
-            screen_x = int(left + roi.x + roi.width / 2)
-            screen_y = int(top + roi.y + roi.height / 2)
-            self._user32.SetCursorPos(screen_x, screen_y)
-            self._click_current_position(count)
-            return
+            return ClickTarget(
+                int(left + roi.x + roi.width / 2),
+                int(top + roi.y + roi.height / 2),
+                (left + roi.x, top + roi.y, roi.width, roi.height),
+            )
         width, height = self._capture_reference_size()
         roi = resolve_anchor_roi(
             anchor,
@@ -405,8 +471,11 @@ class Win32AutomationProvider:
         if height:
             rel_y = min(max(rel_y, 0), max(height - 1, 0))
         offset_x, offset_y = self._capture_origin_offset()
-        self._user32.SetCursorPos(int(left + rel_x - offset_x), int(top + rel_y - offset_y))
-        self._click_current_position(count)
+        return ClickTarget(
+            int(left + rel_x - offset_x),
+            int(top + rel_y - offset_y),
+            (left + roi.x - offset_x, top + roi.y - offset_y, roi.width, roi.height),
+        )
 
     def _click_current_position(self, count: int) -> None:
         """在当前鼠标位置点击指定次数。

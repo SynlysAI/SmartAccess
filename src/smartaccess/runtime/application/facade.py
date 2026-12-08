@@ -14,6 +14,7 @@ from smartaccess.runtime.application.ports import (
     AutomationProvider,
     OcrReading,
     PlatformClient,
+    RunClickFeedback,
     VisionProvider,
     WindowInfo,
     InstrumentProfileDraftGenerator,
@@ -765,6 +766,12 @@ class RuntimeFacade:
         else:
             _run()
         return session
+
+    def set_click_feedback(self, handler: RunClickFeedback | None) -> None:
+        """提供本地桌面点击反馈回调。"""
+
+        if self._orchestrator is not None:
+            self._orchestrator.set_click_feedback(handler)
 
     def request_run_stop(
         self,

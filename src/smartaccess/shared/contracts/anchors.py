@@ -26,6 +26,15 @@ class ScreenshotSize(FlexibleContractModel):
     height: int | None = Field(default=None, ge=0)
 
 
+class RecordedWindowLayout(ContractModel):
+    """Window geometry required for a coordinate recorded during a demonstration."""
+
+    width: int = Field(gt=0)
+    height: int = Field(gt=0)
+    dpi: int | None = Field(default=None, gt=0)
+    origin: tuple[int, int] | None = None
+
+
 class WindowSignature(FlexibleContractModel):
     """用于定位目标软件窗口的线索。"""
 

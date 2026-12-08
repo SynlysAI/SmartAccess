@@ -5,6 +5,7 @@ from __future__ import annotations
 from smartaccess.runtime.application.ports import (
     ActionOutcome,
     AutomationProvider,
+    ClickFeedback,
 )
 from smartaccess.shared.contracts.anchors import (
     AnchorDefinition,
@@ -112,7 +113,9 @@ class Executor:
         anchor = self._profile.anchor_for_view(step.view_id, step.anchor_id)
         return anchor or self._profile.anchor_map().get(step.anchor_id)
 
-    def run_step(self, step: WorkflowStep) -> ActionOutcome:
+    def run_step(
+        self, step: WorkflowStep, *, click_feedback: ClickFeedback | None = None
+    ) -> ActionOutcome:
         """执行一个动作步骤。
 
         Args:
@@ -135,7 +138,14 @@ class Executor:
         self._check_safety(step)
         if not self._automation.locate_anchor(step.anchor_id):
             raise AnchorMissingError(f"锚点无法定位: {step.anchor_id}")
-        outcome = self._automation.run_action(step.action, step.anchor_id, step.value)
+        run_recorded = getattr(self._automation, "run_recorded_click", None)
+        run_with_feedback = getattr(self._automation, "run_action_with_click_feedback", None)
+        if step.recorded_layout is not None and step.action in {"click", "double_click"} and callable(run_recorded):
+            outcome = run_recorded(step.action, step.anchor_id, step.recorded_layout, click_feedback)
+        elif click_feedback is not None and callable(run_with_feedback):
+            outcome = run_with_feedback(step.action, step.anchor_id, step.value, click_feedback)
+        else:
+            outcome = self._automation.run_action(step.action, step.anchor_id, step.value)
         if not outcome.ok:
             raise ExecutorError(outcome.detail or "动作执行失败")
         return outcome

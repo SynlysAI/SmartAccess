@@ -6,6 +6,7 @@ from typing import Any, Literal
 
 from pydantic import Field, model_validator
 
+from .anchors import RecordedWindowLayout
 from .base import ContractModel, FlexibleContractModel, NonEmptyStr
 
 SIMPLIFIED_WORKFLOW_ACTIONS: tuple[str, ...] = (
@@ -119,6 +120,7 @@ class WorkflowStep(FlexibleContractModel):
     poll_interval_seconds: float | None = Field(default=None, ge=0.1)
     wait_seconds: float | None = Field(default=None, ge=0)
     requires_confirmation: bool = False
+    recorded_layout: RecordedWindowLayout | None = None
     migration_error: str | None = Field(default=None, exclude=True)
 
     @model_validator(mode="before")
