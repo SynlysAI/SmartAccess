@@ -92,6 +92,7 @@ def build_runtime_facade(settings: AppSettings) -> RuntimeFacade:
         source_device_id=settings.device_id,
         publisher=settings.speclabos_username,
         device_image_path=settings.device_image_path,
+        anchors_loader=anchors.get_profile,
     )
     migration = MigrationService(workspace_dir=settings.workspace_dir)
     workspace = WorkspaceService(

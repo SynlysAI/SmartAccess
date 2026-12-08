@@ -1,0 +1,383 @@
+"""云端模板自动拉取测试。"""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from smartaccess.runtime.application.template_service import TemplateService
+from smartaccess.shared.contracts import AnchorsContract, WorkflowContract
+from smartaccess.shared.contracts.io import dump_yaml_contract
+from smartaccess.shared.events import EventBus
+
+COPY_VERSION_DIR = Path("templates_cloud") / "tpl_web" / "1.0.0"
+
+
+def _profile(profile_id: str, *anchor_ids: str) -> AnchorsContract:
+    """构造一台设备的锚点配置。
+
+    Args:
+        profile_id: 设备 ID。
+        *anchor_ids: 设备上的锚点 ID。
+
+    Returns:
+        锚点配置契约。
+    """
+    return AnchorsContract.model_validate(
+        {
+            "profile_id": profile_id,
+            "window_signature": {"title_contains": "测试"},
+            "anchors": [
+                {
+                    "id": anchor_id,
+                    "action_region": {
+                        "pixel": {"x": 10, "y": 10, "width": 80, "height": 32},
+                        "normalized": {
+                            "x": 0.01,
+                            "y": 0.01,
+                            "width": 0.08,
+                            "height": 0.03,
+                        },
+                    },
+                }
+                for anchor_id in anchor_ids
+            ],
+        }
+    )
+
+
+def _cloud_workflow(anchor_id: str = "开始按钮") -> dict:
+    """构造一条云端创建的模板工作流。
+
+    Args:
+        anchor_id: 单击步骤引用的锚点 ID。
+
+    Returns:
+        工作流字典。
+    """
+    return {
+        "metadata": {
+            "workflow_id": "wf_web",
+            "anchor_profile": "dev-1",
+            "author": "xiaoxu",
+            "lifecycle_state": "Published",
+            "template_id": "tpl_web",
+            "template_version": "1.0.0",
+        },
+        "steps": [{"id": "step_1", "anchor_id": anchor_id, "action": "click"}],
+    }
+
+
+class FakeCloudPlatform:
+    """返回固定云端模板列表与内容的测试平台。"""
+
+    def __init__(
+        self,
+        templates: dict[tuple[str, str], dict],
+        *,
+        offline: bool = False,
+    ) -> None:
+        """初始化平台。
+
+        Args:
+            templates: 键为（模板 ID, 版本），值为含 workflow 与可选 updated_at 的字典。
+            offline: 是否模拟平台离线。
+        """
+        self.templates = templates
+        self.offline = offline
+        self.fetched: list[tuple[str, str]] = []
+
+    def list_templates(
+        self,
+        *,
+        device_id: str | None = None,
+        source_device_id: str | None = None,
+    ) -> list[dict]:
+        """返回模板列表；离线时抛错。"""
+        if self.offline:
+            raise RuntimeError("平台离线")
+        items = []
+        for (template_id, template_version), item in self.templates.items():
+            metadata = item["workflow"]["metadata"]
+            entry = {
+                "template_id": template_id,
+                "template_version": template_version,
+                "workflow_id": metadata["workflow_id"],
+                "anchor_profile": metadata["anchor_profile"],
+            }
+            if item.get("updated_at"):
+                entry["updated_at"] = item["updated_at"]
+            items.append(entry)
+        return items
+
+    def fetch_template(
+        self,
+        template_id: str,
+        template_version: str,
+        source_device_id: str | None = None,
+    ) -> dict:
+        """返回模板详情并记录拉取；离线时抛错。"""
+        if self.offline:
+            raise RuntimeError("平台离线")
+        self.fetched.append((template_id, template_version))
+        return {
+            "template_id": template_id,
+            "template_version": template_version,
+            "workflow": self.templates[(template_id, template_version)]["workflow"],
+        }
+
+
+def _build_service(
+    tmp_path: Path,
+    platform: FakeCloudPlatform,
+    profiles: dict[str, AnchorsContract] | None,
+) -> TemplateService:
+    """用给定的平台与本机锚点配置构造模板服务。
+
+    Args:
+        tmp_path: 测试工作区。
+        platform: 测试平台。
+        profiles: 本机锚点配置，键为设备 ID；构造后会按调用时的内容读取。
+
+    Returns:
+        模板服务。
+    """
+    return TemplateService(
+        platform=platform,
+        workspace_dir=tmp_path,
+        event_bus=EventBus(),
+        source_device_id="pc-1",
+        anchors_loader=(profiles or {}).get,
+    )
+
+
+def _record(service: TemplateService, template_id: str = "tpl_web"):
+    """取指定模板最新版本的记录。
+
+    Args:
+        service: 模板服务。
+        template_id: 模板 ID。
+
+    Returns:
+        模板记录。
+    """
+    return next(
+        item
+        for item in service.list_all()
+        if item.identity.template_id == template_id
+    )
+
+
+def _write_local_template(tmp_path: Path, template_id: str) -> None:
+    """在本地模板目录放一条站端发布的模板。
+
+    Args:
+        tmp_path: 测试工作区。
+        template_id: 模板 ID。
+    """
+    source = _cloud_workflow()
+    workflow = WorkflowContract.model_validate(
+        {
+            **source,
+            "metadata": {
+                **source["metadata"],
+                "workflow_id": f"wf_{template_id}",
+                "template_id": template_id,
+            },
+        }
+    )
+    dump_yaml_contract(
+        workflow,
+        tmp_path / "templates" / template_id / "1.0.0" / "workflow.yaml",
+    )
+
+
+def test_pulls_new_cloud_template_and_marks_runnable(tmp_path: Path) -> None:
+    """首次刷新下载云端模板内容，锚点校验通过后标记为可运行。"""
+    platform = FakeCloudPlatform(
+        {
+            ("tpl_web", "1.0.0"): {
+                "updated_at": "2026-12-07T00:00:00+00:00",
+                "workflow": _cloud_workflow(),
+            }
+        }
+    )
+    service = _build_service(tmp_path, platform, {"dev-1": _profile("dev-1", "开始按钮")})
+
+    record = _record(service)
+    assert record.source == "cloud"
+    assert record.pulled is True
+    assert record.runnable is True
+    assert record.error == ""
+    assert record.platform_updated_at == "2026-12-07T00:00:00+00:00"
+    assert (tmp_path / COPY_VERSION_DIR / "workflow.yaml").exists()
+    meta = json.loads(
+        (tmp_path / COPY_VERSION_DIR / "meta.json").read_text(encoding="utf-8")
+    )
+    assert meta["ok"] is True
+    assert meta["pulled"] is True
+    assert meta["anchor_profile"] == "dev-1"
+    assert not (tmp_path / "templates" / "tpl_web").exists()
+
+
+def test_does_not_redownload_when_platform_update_time_unchanged(
+    tmp_path: Path,
+) -> None:
+    """平台没有给出更新时间时，重复刷新不重复下载。"""
+    platform = FakeCloudPlatform({("tpl_web", "1.0.0"): {"workflow": _cloud_workflow()}})
+    service = _build_service(tmp_path, platform, {"dev-1": _profile("dev-1", "开始按钮")})
+
+    service.refresh_cloud_index()
+    service.refresh_cloud_index()
+
+    assert platform.fetched == [("tpl_web", "1.0.0")]
+    assert _record(service).runnable is True
+
+
+def test_redownloads_when_platform_update_time_changes(tmp_path: Path) -> None:
+    """平台更新时间变化后重新下载。"""
+    item = {"updated_at": "t1", "workflow": _cloud_workflow()}
+    platform = FakeCloudPlatform({("tpl_web", "1.0.0"): item})
+    service = _build_service(tmp_path, platform, {"dev-1": _profile("dev-1", "开始按钮")})
+
+    item["updated_at"] = "t2"
+    service.refresh_cloud_index()
+
+    assert platform.fetched == [("tpl_web", "1.0.0"), ("tpl_web", "1.0.0")]
+    assert _record(service).platform_updated_at == "t2"
+
+
+def test_marks_not_runnable_when_anchors_mismatch(tmp_path: Path) -> None:
+    """工作流引用的锚点本机没有时保留内容，但标记不可运行。"""
+    platform = FakeCloudPlatform(
+        {("tpl_web", "1.0.0"): {"workflow": _cloud_workflow(anchor_id="不存在的锚点")}}
+    )
+    service = _build_service(tmp_path, platform, {"dev-1": _profile("dev-1", "开始按钮")})
+
+    record = _record(service)
+    assert record.pulled is True
+    assert record.runnable is False
+    assert "不匹配" in record.error
+    assert (tmp_path / COPY_VERSION_DIR / "workflow.yaml").exists()
+
+
+def test_marks_not_runnable_when_workflow_invalid(tmp_path: Path) -> None:
+    """内容不是合法工作流时不写入文件，只记录原因。"""
+    broken = _cloud_workflow()
+    broken["steps"][0]["action"] = "explode"
+    platform = FakeCloudPlatform({("tpl_web", "1.0.0"): {"workflow": broken}})
+    service = _build_service(tmp_path, platform, {"dev-1": _profile("dev-1", "开始按钮")})
+
+    record = _record(service)
+    assert record.pulled is False
+    assert record.runnable is False
+    assert "不是合法工作流" in record.error
+    assert not (tmp_path / COPY_VERSION_DIR / "workflow.yaml").exists()
+
+
+def test_platform_offline_keeps_local_records(tmp_path: Path) -> None:
+    """平台不可用时跳过本轮，不影响本地模板。"""
+    _write_local_template(tmp_path, "tpl_local")
+    offline = FakeCloudPlatform({}, offline=True)
+    service = _build_service(tmp_path, offline, {"dev-1": _profile("dev-1", "开始按钮")})
+    assert _record(service, "tpl_local").runnable is True
+
+    stats = service.refresh_cloud_index()
+
+    assert stats.cloud_available is False
+    assert _record(service, "tpl_local").runnable is True
+
+
+def test_prunes_cloud_copy_removed_on_platform(tmp_path: Path) -> None:
+    """平台上已删除的云端模板，本地副本与记录一并清理。"""
+    platform = FakeCloudPlatform({("tpl_web", "1.0.0"): {"workflow": _cloud_workflow()}})
+    service = _build_service(tmp_path, platform, {"dev-1": _profile("dev-1", "开始按钮")})
+    assert (tmp_path / COPY_VERSION_DIR).exists()
+
+    platform.templates.clear()
+    service.refresh_cloud_index()
+
+    assert all(item.identity.template_id != "tpl_web" for item in service.list_all())
+    assert not (tmp_path / COPY_VERSION_DIR).exists()
+
+
+def test_restores_local_record_when_cloud_copy_pruned(tmp_path: Path) -> None:
+    """云端模板删除后，同身份的本地模板记录恢复。"""
+    _write_local_template(tmp_path, "tpl_web")
+    platform = FakeCloudPlatform({("tpl_web", "1.0.0"): {"workflow": _cloud_workflow()}})
+    service = _build_service(tmp_path, platform, {"dev-1": _profile("dev-1", "开始按钮")})
+    assert _record(service).source == "cloud"
+
+    platform.templates.clear()
+    service.refresh_cloud_index()
+
+    restored = _record(service)
+    assert restored.source == "local"
+    assert restored.runnable is True
+
+
+def test_skips_unsafe_template_id(tmp_path: Path) -> None:
+    """模板 ID 含路径分隔符时跳过，不下载也不写目录。"""
+    platform = FakeCloudPlatform({("../evil", "1.0.0"): {"workflow": _cloud_workflow()}})
+    service = _build_service(tmp_path, platform, {"dev-1": _profile("dev-1", "开始按钮")})
+
+    record = _record(service, "../evil")
+    assert record.pulled is False
+    assert "非法" in record.error
+    assert platform.fetched == []
+    assert not (tmp_path / "evil").exists()
+
+
+def test_revalidates_cached_copy_after_local_anchors_change(tmp_path: Path) -> None:
+    """本机锚点配置变化后，已缓存的云端模板自动重新校验，且不重新下载。"""
+    platform = FakeCloudPlatform(
+        {("tpl_web", "1.0.0"): {"updated_at": "t1", "workflow": _cloud_workflow()}}
+    )
+    profiles = {"dev-1": _profile("dev-1", "别的锚点")}
+    service = _build_service(tmp_path, platform, profiles)
+    assert _record(service).runnable is False
+
+    profiles["dev-1"] = _profile("dev-1", "开始按钮")
+    service.refresh_cloud_index()
+
+    record = _record(service)
+    assert record.runnable is True
+    assert record.error == ""
+    assert platform.fetched == [("tpl_web", "1.0.0")]
+
+
+def test_load_runnable_prefers_local_copy_over_cloud_copy(tmp_path: Path) -> None:
+    """同身份的本地模板与云端副本并存时，运行读的是本地那份。"""
+    _write_local_template(tmp_path, "tpl_web")
+    platform = FakeCloudPlatform({("tpl_web", "1.0.0"): {"workflow": _cloud_workflow()}})
+    service = _build_service(tmp_path, platform, {"dev-1": _profile("dev-1", "开始按钮")})
+    assert _record(service).source == "cloud"
+
+    workflow = service.load_runnable("tpl_web", "1.0.0")
+
+    assert workflow.metadata.workflow_id == "wf_tpl_web"
+    assert service.fetch("tpl_web", "1.0.0").metadata.workflow_id == "wf_tpl_web"
+
+
+def test_load_runnable_reads_cloud_copy_and_explains_failures(tmp_path: Path) -> None:
+    """云端副本可运行时读副本；不存在、不可运行时给出中文原因。"""
+    platform = FakeCloudPlatform(
+        {
+            ("tpl_web", "1.0.0"): {"workflow": _cloud_workflow()},
+            ("tpl_bad", "1.0.0"): {
+                "workflow": {**_cloud_workflow(), "metadata": {
+                    **_cloud_workflow()["metadata"],
+                    "template_id": "tpl_bad",
+                }, "steps": [{"id": "step_1", "anchor_id": "没有的锚点", "action": "click"}]},
+            },
+        }
+    )
+    service = _build_service(tmp_path, platform, {"dev-1": _profile("dev-1", "开始按钮")})
+
+    assert service.load_runnable("tpl_web", "1.0.0").metadata.template_id == "tpl_web"
+    assert not (tmp_path / "templates" / "tpl_web").exists()
+
+    with pytest.raises(RuntimeError, match="不能在本机运行"):
+        service.load_runnable("tpl_bad", "1.0.0")
+    with pytest.raises(RuntimeError, match="不存在"):
+        service.load_runnable("tpl_none", "1.0.0")
