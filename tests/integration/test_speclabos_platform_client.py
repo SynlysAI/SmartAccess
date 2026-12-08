@@ -4,7 +4,10 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 from threading import Thread
 
+import pytest
+
 from smartaccess.runtime.adapters.speclabos_client import SpecLabOSPlatformClient
+from smartaccess.runtime.application.ports import TemplateVersionExists
 
 
 class CaptureHandler(BaseHTTPRequestHandler):
@@ -94,6 +97,45 @@ class ListTemplatesHandler(BaseHTTPRequestHandler):
         """关闭测试 HTTP 日志。"""
 
         return None
+
+
+class ConflictHandler(BaseHTTPRequestHandler):
+    """对模板发布返回 409 的测试 handler。"""
+
+    def do_POST(self):  # noqa: N802
+        """处理 POST 请求。"""
+
+        self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        self.send_response(409)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(
+            json.dumps({"detail": "tpl_weixin@1.0.0 已由平台创建，不能用站端发布覆盖"}).encode(
+                "utf-8"
+            )
+        )
+
+    def log_message(self, format, *args):  # noqa: A002
+        """关闭测试 HTTP 日志。"""
+
+        return None
+
+
+def test_publish_template_conflict_raises_version_exists() -> None:
+    """平台对云端创建的模板版本返回 409 时，翻译成 TemplateVersionExists。"""
+    server = HTTPServer(("127.0.0.1", 0), ConflictHandler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    client = SpecLabOSPlatformClient(base_url=f"http://127.0.0.1:{server.server_port}")
+
+    with pytest.raises(TemplateVersionExists) as exc_info:
+        client.publish_template(
+            {"template_id": "tpl_weixin", "template_version": "1.0.0", "workflow": {}}
+        )
+
+    server.shutdown()
+    assert exc_info.value.template_id == "tpl_weixin"
+    assert exc_info.value.template_version == "1.0.0"
 
 
 def test_publish_template_posts_smartaccess_endpoint() -> None:

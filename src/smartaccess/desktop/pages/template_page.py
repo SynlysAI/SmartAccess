@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
+    QDialog,
     QFormLayout,
     QHBoxLayout,
     QLabel,
@@ -23,18 +24,29 @@ from smartaccess.desktop.widgets.table_style import (
     NoWheelComboBox,
     configure_data_table,
 )
+from smartaccess.desktop.widgets.runtime_input_dialog import RuntimeInputDialog
 from smartaccess.desktop.viewmodels.template_vm import (
     DEFAULT_TEMPLATE_VERSION,
     TemplateViewModel,
 )
 from smartaccess.runtime.application.facade import RuntimeFacade
 from smartaccess.runtime.application.template_service import TemplateRecord
+from smartaccess.runtime.domain.template import TemplateIdentity
 
 
 class TemplatePage(QWidget):
-    """模板发布、搜索和平台同步页面。"""
+    """模板发布、搜索、平台同步与运行页面。"""
 
     HEADERS = ("模板", "版本", "工作流", "状态", "设备", "来源", "发布时间", "错误")
+    SOURCE_LABELS = {"local": "本地", "smartaccess": "本站发布", "cloud": "云端"}
+    SOURCE_FILTERS = (
+        ("全部", ""),
+        ("本站发布", "smartaccess"),
+        ("本地", "local"),
+        ("云端", "cloud"),
+    )
+
+    open_monitoring_requested = pyqtSignal()
 
     def __init__(self, facade: RuntimeFacade, parent: QWidget | None = None) -> None:
         """初始化模板页面。"""
@@ -101,6 +113,9 @@ class TemplatePage(QWidget):
         publish_btn = QPushButton("发布")
         publish_btn.clicked.connect(self._publish)
         row.addWidget(publish_btn)
+        run_btn = QPushButton("运行")
+        run_btn.clicked.connect(self._run_template)
+        row.addWidget(run_btn)
         refresh_btn = QPushButton("同步云端")
         refresh_btn.setObjectName("Secondary")
         refresh_btn.clicked.connect(self._refresh_cloud)
@@ -129,6 +144,11 @@ class TemplatePage(QWidget):
         self._status.currentIndexChanged.connect(self._refresh)
         form.addRow("搜索", self._query)
         form.addRow("状态", self._status)
+        self._source = NoWheelComboBox()
+        for label, value in self.SOURCE_FILTERS:
+            self._source.addItem(label, value)
+        self._source.currentIndexChanged.connect(self._refresh)
+        form.addRow("来源", self._source)
         return form
 
     def _reload_workflows(self) -> None:
@@ -164,11 +184,13 @@ class TemplatePage(QWidget):
         self._anchor_combo.blockSignals(False)
 
     def _refresh(self) -> None:
-        """刷新模板表格。"""
+        """刷新模板表格，并尽量保住原来选中的那一行。"""
 
+        selected = self._selected_identity()
         records = self._vm.templates(
             query=self._query.text(),
             status=str(self._status.currentData() or ""),
+            source=str(self._source.currentData() or ""),
         )
         self._table.setRowCount(len(records))
         for row, record in enumerate(records):
@@ -177,6 +199,10 @@ class TemplatePage(QWidget):
                 item = QTableWidgetItem(value)
                 item.setData(Qt.ItemDataRole.UserRole, record)
                 self._table.setItem(row, column, item)
+        for row, record in enumerate(records):
+            if record.identity == selected:
+                self._table.selectRow(row)
+                break
 
     def _publish(self) -> None:
         """发布当前工作流为模板。"""
@@ -187,7 +213,16 @@ class TemplatePage(QWidget):
             return
         try:
             template_id, template_version = self._template_identity(str(workflow_id))
-            if self._vm.template_exists(template_id, template_version):
+            existing = self._vm.find_template(template_id, template_version)
+            if existing is not None:
+                if self._is_cloud_created(existing):
+                    QMessageBox.warning(
+                        self,
+                        "无法发布",
+                        f"{template_id}@{template_version} 是云端创建的模板，不能用发布覆盖。\n"
+                        "请换一个版本号或模板 ID。",
+                    )
+                    return
                 choice = self._confirm_existing_template(template_id, template_version)
                 if choice == "cancel":
                     return
@@ -257,38 +292,94 @@ class TemplatePage(QWidget):
         return "cancel"
 
     def _refresh_cloud(self) -> None:
-        """刷新云端模板索引。"""
+        """同步云端模板，完成后弹窗说明结果（不占顶部操作区的位置）。"""
 
-        self._vm.refresh_cloud()
+        try:
+            stats = self._vm.refresh_cloud()
+        except Exception as exc:  # noqa: BLE001 - 同步失败只提示，不影响本地模板
+            QMessageBox.warning(self, "同步云端", f"同步失败：{exc}")
+            return
+        if not stats.cloud_available:
+            QMessageBox.warning(self, "同步云端", "平台不可用，已保留本地模板")
+            return
+        text = f"已同步云端 {stats.cloud_count} 个模板"
+        if stats.failed_count:
+            text += f"，{stats.failed_count} 个有问题"
+        QMessageBox.information(self, "同步云端", text)
+
+    def _run_template(self) -> None:
+        """运行选中的可运行模板。
+
+        模板含运行时输入时先弹输入框；启动后切换到运行监控页。
+        """
+
+        record = self._selected_record()
+        if record is None:
+            QMessageBox.information(self, "运行模板", "请先选择模板版本")
+            return
+        try:
+            workflow = self._vm.load_runnable_template(
+                record.identity.template_id,
+                record.identity.template_version,
+            )
+            runtime_inputs = None
+            fields = self._vm.runtime_input_fields(workflow)
+            if fields:
+                dialog = RuntimeInputDialog(fields, self)
+                if dialog.exec() != QDialog.DialogCode.Accepted:
+                    return
+                runtime_inputs = dialog.values()
+            self._vm.start_template_run(workflow, runtime_inputs)
+        except Exception as exc:  # noqa: BLE001 - 模板不可运行时说明原因
+            QMessageBox.critical(self, "无法运行", str(exc))
+            return
+        self.open_monitoring_requested.emit()
 
     def _delete(self) -> None:
-        """删除选中的模板版本。"""
+        """删除选中的模板版本。
+
+        能删的范围按来源决定：本地草稿只有本地可删；云端创建的模板只能移除本地副本，
+        云端原件要在平台上删；本站发布的模板才提供「同时删除云端」。
+        """
 
         record = self._selected_record()
         if record is None:
             QMessageBox.information(self, "删除模板", "请先选择模板版本")
             return
         identity = f"{record.identity.template_id}@{record.identity.template_version}"
+        local_only = record.source == "local"
+        owns_cloud = record.source == "smartaccess" or record.platform_source == "smartaccess"
         msg = QMessageBox(self)
         msg.setWindowTitle("删除模板")
         msg.setText(f"确认删除 {identity}？")
-        msg.setInformativeText("选择删除范围：")
-        local_btn = msg.addButton("仅删除本地", QMessageBox.ButtonRole.AcceptRole)
-        cloud_btn = msg.addButton("同时删除云端", QMessageBox.ButtonRole.DestructiveRole)
+        cloud_btn = None
+        if local_only:
+            msg.setInformativeText("该模板只在本地，删除后不可恢复。")
+            local_btn = msg.addButton("删除", QMessageBox.ButtonRole.DestructiveRole)
+        elif owns_cloud:
+            msg.setInformativeText("选择删除范围：")
+            local_label = "移除本地副本" if record.source == "cloud" else "仅删除本地"
+            local_btn = msg.addButton(local_label, QMessageBox.ButtonRole.AcceptRole)
+            cloud_btn = msg.addButton("同时删除云端", QMessageBox.ButtonRole.DestructiveRole)
+        else:
+            msg.setInformativeText(
+                "这是云端创建的模板，这里只能移除本地副本；云端原件请在平台上删除。"
+            )
+            local_btn = msg.addButton("移除本地副本", QMessageBox.ButtonRole.AcceptRole)
         cancel_btn = msg.addButton("取消", QMessageBox.ButtonRole.RejectRole)
         msg.setDefaultButton(cancel_btn)
         msg.exec()
         clicked = msg.clickedButton()
-        if clicked == cancel_btn:
+        if clicked is None or clicked == cancel_btn:
             return
         try:
-            if clicked == cloud_btn:
+            if cloud_btn is not None and clicked == cloud_btn:
                 self._vm.delete_cloud_first(
                     record.identity.template_id,
                     record.identity.template_version,
                     force=True,
                 )
-            else:
+            elif clicked == local_btn:
                 self._vm.delete(
                     record.identity.template_id,
                     record.identity.template_version,
@@ -306,6 +397,42 @@ class TemplatePage(QWidget):
         item = self._table.item(row, 0)
         return item.data(Qt.ItemDataRole.UserRole) if item else None
 
+    def _selected_identity(self) -> TemplateIdentity | None:
+        """返回当前选中行的模板身份；没有选中时返回 None。"""
+
+        record = self._selected_record()
+        return record.identity if record is not None else None
+
+    @staticmethod
+    def _is_cloud_created(record: TemplateRecord) -> bool:
+        """判断记录是否为云端创建、本站没有原件的模板。
+
+        Args:
+            record: 模板记录。
+
+        Returns:
+            是云端创建的模板时返回 True。
+        """
+
+        return record.source == "cloud" and record.platform_source != "smartaccess"
+
+    @staticmethod
+    def _status_text(record: TemplateRecord) -> str:
+        """返回模板的状态文案。
+
+        云端模板按是否可在本机运行显示；其余沿用模板状态。
+
+        Args:
+            record: 模板记录。
+
+        Returns:
+            状态文案。
+        """
+
+        if record.source == "cloud":
+            return "云端 · 可运行" if record.runnable else "云端 · 不可运行"
+        return record.status.value
+
     @staticmethod
     def _record_values(record: TemplateRecord) -> tuple[str, ...]:
         """返回表格行字段。"""
@@ -314,9 +441,9 @@ class TemplatePage(QWidget):
             record.identity.template_id,
             record.identity.template_version,
             record.workflow_id,
-            record.status.value,
+            TemplatePage._status_text(record),
             record.anchor_profile,
-            record.source,
+            TemplatePage.SOURCE_LABELS.get(record.source, record.source),
             TemplatePage._format_published_at(record.published_at),
             record.error,
         )

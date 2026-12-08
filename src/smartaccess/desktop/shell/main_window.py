@@ -101,6 +101,7 @@ class MainWindow(QMainWindow):
         # 系统状态信息低频参考，默认收起把宽度让给主内容区，由顶栏 ⓘ 切换。
         self._right_panel.hide()
         self._monitoring_page: MonitoringPage | None = None
+        self._template_page: TemplatePage | None = None
         self._data_collection_page = None
         self._run_started_at: dict[str, datetime] = {}
         self._quitting = False
@@ -397,7 +398,11 @@ class MainWindow(QMainWindow):
                 self._monitoring_page = MonitoringPage(self._facade)
                 self._stack.addWidget(self._monitoring_page)
             elif title == "模板/平台" and self._facade is not None:
-                self._stack.addWidget(TemplatePage(self._facade))
+                self._template_page = TemplatePage(self._facade)
+                self._template_page.open_monitoring_requested.connect(
+                    self._open_monitoring
+                )
+                self._stack.addWidget(self._template_page)
             elif title == "运行概览" and self._facade is not None:
                 self._stack.addWidget(DashboardPage(self._facade))
             elif title == "系统设置" and self._facade is not None:
@@ -718,6 +723,14 @@ class MainWindow(QMainWindow):
         title = _NAV_ITEMS[row][0]
         self._context.setText(self._context_text(title))
         self._logger.info("切换页面: %s", title)
+
+    def _open_monitoring(self) -> None:
+        """切换到运行监控页。"""
+
+        for row, (title, _hint) in enumerate(_NAV_ITEMS):
+            if title == "运行监控":
+                self._nav.setCurrentRow(row)
+                return
 
     def _context_text(self, title: str) -> str:
         """生成右侧系统状态文本。

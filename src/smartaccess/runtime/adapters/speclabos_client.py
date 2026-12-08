@@ -15,7 +15,11 @@ from urllib.parse import quote, urlencode, urljoin
 from urllib.request import ProxyHandler, Request, build_opener
 from uuid import uuid4
 
-from smartaccess.runtime.application.ports import PlatformOffline, TemplateVersionMissing
+from smartaccess.runtime.application.ports import (
+    PlatformOffline,
+    TemplateVersionExists,
+    TemplateVersionMissing,
+)
 
 
 class SpecLabOSPlatformClient:
@@ -145,7 +149,15 @@ class SpecLabOSPlatformClient:
             "published_by": str(payload.get("published_by") or "smartaccess"),
             "workflow": workflow,
         }
-        return self._request("POST", self._endpoints["publish_template"], normalized)
+        try:
+            return self._request("POST", self._endpoints["publish_template"], normalized)
+        except PlatformOffline as exc:
+            # 平台对「版本已存在且是云端创建的」返回 409，单独翻译出来让站端撤回本地快照
+            if "HTTP 409" in exc.detail:
+                raise TemplateVersionExists(
+                    payload["template_id"], payload["template_version"]
+                ) from exc
+            raise
 
     def delete_template(
         self,
@@ -227,7 +239,7 @@ class SpecLabOSPlatformClient:
         """把仪器档案同步到 SpecLabOS。
 
         Args:
-            payload: 包含 device_id、node_id、name、window_title。
+            payload: 包含 device_id、node_id、name、window_title，以及可选的 anchors_revision 与 anchors（锚点配置全量）。
 
         Returns:
             平台响应。
