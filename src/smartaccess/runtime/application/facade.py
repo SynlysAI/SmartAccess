@@ -8,6 +8,7 @@ import threading
 import time
 from typing import Any
 
+from smartaccess.runtime.application.device_publish import build_device_sync_payload
 from smartaccess.runtime.application.ports import (
     ArtifactStore,
     AutomationProvider,
@@ -272,17 +273,17 @@ class RuntimeFacade:
         node_id = (self._settings.device_id or "").strip()
         if not node_id:
             raise RuntimeError("未配置执行端设备 ID，请先在系统设置中填写。")
-        if self._anchors.get_profile(device_id) is None:
+        profile = self._anchors.get_profile(device_id)
+        if profile is None:
             raise RuntimeError("请先保存设备，再同步到平台。")
         self._platform.sync_device(
-            {
-                "device_id": device_id,
-                "node_id": node_id,
-                "name": device_id,
-                "window_title": window_title,
-                "published_by": (self._settings.speclabos_username or "").strip()
+            build_device_sync_payload(
+                profile,
+                node_id=node_id,
+                window_title=window_title,
+                published_by=(self._settings.speclabos_username or "").strip()
                 or "smartaccess",
-            }
+            )
         )
         stored_image = self._anchors.save_device_image_path(device_id, image_path)
         if stored_image:
@@ -644,6 +645,25 @@ class RuntimeFacade:
         """
 
         return self._templates.fetch(template_id, template_version)
+
+    def load_runnable_template(
+        self,
+        template_id: str,
+        template_version: str,
+    ) -> WorkflowContract:
+        """读取可在站端运行的模板内容。
+
+        本地模板优先，其次是已拉取且通过本机锚点校验的云端副本。
+
+        Args:
+            template_id: 模板 ID。
+            template_version: 模板版本。
+
+        Returns:
+            工作流契约。
+        """
+
+        return self._templates.load_runnable(template_id, template_version)
 
     def sync_platform_outbox(self):
         """同步平台 outbox。"""

@@ -186,7 +186,7 @@ class StubPlatformClient:
         """记录仪器档案同步。
 
         Args:
-            payload: 包含 device_id、node_id、name、window_title。
+            payload: 包含 device_id、node_id、name、window_title，以及可选的 anchors_revision 与 anchors（锚点配置全量）。
 
         Returns:
             平台响应。

@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import Callable
 
+from smartaccess.runtime.application.device_publish import compute_anchors_revision
 from smartaccess.runtime.application.ports import (
     PlatformClient,
     TemplateVersionMissing,
@@ -15,11 +18,29 @@ from smartaccess.runtime.domain.template import (
     TemplateIdentity,
     TemplateVersionStatus,
 )
+from smartaccess.shared.contracts import validate_workflow_against_anchors
+from smartaccess.shared.contracts.anchors import AnchorsContract
 from smartaccess.shared.contracts.io import dump_yaml_contract, load_yaml_contract
 from smartaccess.shared.contracts.workflow import WorkflowContract
 from smartaccess.shared.events.bus import EventBus
 from smartaccess.shared.events.runtime import RuntimeEventName
 from smartaccess.shared.logging import get_logger
+
+
+CLOUD_COPY_DIR = "templates_cloud"
+CLOUD_META_FILE = "meta.json"
+CLOUD_WORKFLOW_FILE = "workflow.yaml"
+UNSAFE_PATH_CHARS = set('/\\:*?"<>|')
+MAX_IDENTITY_LENGTH = 128
+
+
+def _now_text() -> str:
+    """返回当前本地时间的 ISO 文本。
+
+    Returns:
+        当前时间文本。
+    """
+    return datetime.now().astimezone().isoformat()
 
 
 @dataclass(slots=True)
@@ -33,6 +54,9 @@ class TemplateRecord:
     published_at: str
     workflow_id: str = ""
     error: str = ""
+    pulled: bool = False
+    runnable: bool = False
+    platform_updated_at: str = ""
 
 
 @dataclass(slots=True)
@@ -57,6 +81,7 @@ class TemplateService:
         source_device_id: str = "",
         publisher: str = "",
         device_image_path: str = "",
+        anchors_loader: Callable[[str], AnchorsContract | None] | None = None,
     ) -> None:
         """初始化模板服务。
 
@@ -67,6 +92,7 @@ class TemplateService:
             source_device_id: 当前 SmartAccess 执行端电脑 ID。
             publisher: 当前登录用户名，发布模板时随 payload 上报给平台。
             device_image_path: 兼容旧调用，设备图片已改到设备接入页按仪器上传。
+            anchors_loader: 按设备 ID 读取本机锚点配置的函数，用于校验云端模板。
         """
 
         del device_image_path
@@ -75,6 +101,7 @@ class TemplateService:
         self._event_bus = event_bus
         self._source_device_id = source_device_id
         self._publisher = publisher
+        self._anchors_loader = anchors_loader
         self._records: dict[str, list[TemplateRecord]] = {}
         self._last_cloud_count = 0
         self._cloud_available = False
@@ -93,28 +120,16 @@ class TemplateService:
             except Exception:  # noqa: BLE001 - 单个坏文件不能阻断启动
                 self._logger.exception("模板加载失败: %s", path)
                 continue
-            meta = workflow.metadata
-            if not meta.template_id or not meta.template_version:
+            record = self._local_record(workflow)
+            if record is None:
                 continue
-            record = TemplateRecord(
-                identity=TemplateIdentity(meta.template_id, meta.template_version),
-                status=(
-                    TemplateVersionStatus.PUBLISHED
-                    if meta.lifecycle_state == "Published"
-                    else TemplateVersionStatus.DRAFT
-                ),
-                anchor_profile=meta.anchor_profile or "",
-                source="smartaccess" if getattr(meta, "published_at", None) else "local",
-                published_at=getattr(meta, "published_at", None) or "",
-                workflow_id=meta.workflow_id,
-            )
             self._upsert(record)
             loaded_count += 1
         if loaded_count:
             self._logger.info("已加载 %d 个本地模板", loaded_count)
 
     def refresh_cloud_index(self) -> TemplateStats:
-        """刷新平台模板索引。"""
+        """刷新平台模板索引，并自动拉取新增或有更新的云端模板内容。"""
 
         try:
             cloud_templates = self._platform.list_templates(
@@ -126,6 +141,7 @@ class TemplateService:
         self._cloud_available = True
         self._last_cloud_count = len(cloud_templates)
         self._logger.info("云端模板索引已刷新: 共 %d 个模板", self._last_cloud_count)
+        seen: set[TemplateIdentity] = set()
         for item in cloud_templates:
             template_id = str(item.get("template_id") or "").strip()
             template_version = str(
@@ -133,9 +149,11 @@ class TemplateService:
             ).strip()
             if not template_id or not template_version:
                 continue
+            identity = TemplateIdentity(template_id, template_version)
+            seen.add(identity)
             self._upsert(
                 TemplateRecord(
-                    identity=TemplateIdentity(template_id, template_version),
+                    identity=identity,
                     status=TemplateVersionStatus.PUBLISHED,
                     anchor_profile=str(
                         item.get("anchor_profile")
@@ -147,6 +165,20 @@ class TemplateService:
                     workflow_id=str(item.get("workflow_id") or ""),
                 )
             )
+            try:
+                self._ensure_cloud_copy(identity, str(item.get("updated_at") or ""))
+            except Exception as exc:  # noqa: BLE001 - 单个模板处理异常不能影响其他模板与服务启动
+                self._logger.exception(
+                    "云端模板处理失败: %s@%s", template_id, template_version
+                )
+                self._apply_cloud_state(
+                    identity,
+                    pulled=False,
+                    runnable=False,
+                    error=f"云端模板处理失败：{exc}",
+                    platform_updated_at="",
+                )
+        self._prune_cloud_copies(seen)
         return self.stats()
 
     def stats(self) -> TemplateStats:
@@ -295,6 +327,8 @@ class TemplateService:
             raise TemplateVersionMissing(template_id, template_version)
         if target.status == TemplateVersionStatus.PUBLISHED and not force:
             raise ValueError("当前发布版本需要确认后才能删除")
+        if target.source == "cloud":
+            self._remove_cloud_copy(target.identity)
         records.remove(target)
         path = self._template_path(target.identity)
         if path.exists():
@@ -402,6 +436,468 @@ class TemplateService:
         if not path.exists():
             raise TemplateVersionMissing(template_id, template_version)
         return load_yaml_contract(path, WorkflowContract)
+
+    def load_runnable(self, template_id: str, template_version: str) -> WorkflowContract:
+        """读取可在站端运行的模板内容：本地模板优先，其次是已拉取的云端副本。
+
+        云端副本在运行前按本机当前的锚点配置再校验一次：校验结论是刷新时算的，
+        锚点配置此后可能已变化；不通过即抛出，并把结论回写到记录。
+
+        Args:
+            template_id: 模板 ID。
+            template_version: 模板版本。
+
+        Returns:
+            工作流契约。
+
+        Raises:
+            RuntimeError: 模板不存在、内容未拉取到本地或未通过本机锚点校验。
+        """
+        label = f"{template_id}@{template_version}"
+        try:
+            return self.fetch(template_id, template_version)
+        except TemplateVersionMissing:
+            pass
+        record = next(
+            (
+                item
+                for item in self._records.get(template_id, [])
+                if item.identity.template_version == template_version
+            ),
+            None,
+        )
+        if record is None:
+            raise RuntimeError(f"模板 {label} 不存在")
+        if record.source != "cloud" or not record.pulled:
+            raise RuntimeError(f"模板 {label} 的内容尚未拉取到本地，请点「同步云端」")
+        if not record.runnable:
+            raise RuntimeError(f"模板 {label} 不能在本机运行：{record.error}")
+        path = self._cloud_workflow_path(record.identity)
+        if not path.exists():
+            raise RuntimeError(f"模板 {label} 的本地内容已丢失，请点「同步云端」")
+        workflow = load_yaml_contract(path, WorkflowContract)
+        if workflow.migration_errors:
+            error = "工作流含无法迁移的步骤"
+        else:
+            error = self._validate_against_anchors(workflow)
+        if error:
+            record.runnable = False
+            record.error = error
+            raise RuntimeError(f"模板 {label} 不能在本机运行：{error}")
+        return workflow
+
+    def _local_record(self, workflow: WorkflowContract) -> TemplateRecord | None:
+        """由一份本地模板工作流生成记录。
+
+        Args:
+            workflow: 模板工作流。
+
+        Returns:
+            模板记录；缺少模板身份时返回 None。
+        """
+        meta = workflow.metadata
+        if not meta.template_id or not meta.template_version:
+            return None
+        return TemplateRecord(
+            identity=TemplateIdentity(meta.template_id, meta.template_version),
+            status=(
+                TemplateVersionStatus.PUBLISHED
+                if meta.lifecycle_state == "Published"
+                else TemplateVersionStatus.DRAFT
+            ),
+            anchor_profile=meta.anchor_profile or "",
+            source="smartaccess" if getattr(meta, "published_at", None) else "local",
+            published_at=getattr(meta, "published_at", None) or "",
+            workflow_id=meta.workflow_id,
+            runnable=True,
+        )
+
+    def _ensure_cloud_copy(self, identity: TemplateIdentity, platform_updated_at: str) -> None:
+        """确保一个云端模板的内容已在本地，并按本机锚点校验。
+
+        平台暂时不可用、本地写入失败这类瞬时故障不缓存结论，下一次刷新会重试；
+        内容不合法、与本机锚点不匹配这类结论缓存到平台更新该版本或本机锚点变化为止。
+
+        Args:
+            identity: 模板身份。
+            platform_updated_at: 平台返回的模板更新时间，用来判断是否需要重新下载。
+        """
+        if not self._is_safe_identity(identity):
+            self._logger.warning(
+                "云端模板 ID 含非法字符，已跳过拉取: %s", identity.template_id
+            )
+            self._apply_cloud_state(
+                identity,
+                pulled=False,
+                runnable=False,
+                error="模板 ID 或版本含非法字符，无法在站端保存",
+                platform_updated_at=platform_updated_at,
+            )
+            return
+        meta = self._read_cloud_meta(identity)
+        if (
+            meta is not None
+            and not meta.get("retry")
+            and meta.get("platform_updated_at") == platform_updated_at
+        ):
+            meta = self._revalidate_if_anchors_changed(identity, meta)
+            pulled = bool(meta.get("pulled"))
+            self._apply_cloud_state(
+                identity,
+                pulled=pulled,
+                runnable=pulled and bool(meta.get("ok")),
+                error=str(meta.get("error") or ""),
+                platform_updated_at=platform_updated_at,
+            )
+            return
+        try:
+            detail = self._platform.fetch_template(
+                identity.template_id,
+                identity.template_version,
+                source_device_id=self._source_device_id or None,
+            )
+            workflow_data = detail.get("workflow") if isinstance(detail, dict) else None
+        except Exception as exc:  # noqa: BLE001 - 平台暂时不可用或模板已下线：不缓存，下次刷新重试
+            self._apply_cloud_state(
+                identity,
+                pulled=False,
+                runnable=False,
+                error=f"拉取失败：{exc}",
+                platform_updated_at="",
+            )
+            return
+        try:
+            workflow = WorkflowContract.model_validate(workflow_data)
+            # 契约会把无法迁移的旧步骤丢掉并记入 migration_errors，这样的工作流不能运行。
+            if workflow.migration_errors:
+                details = "；".join(
+                    f"步骤 {item.id}（{item.action}）：{item.reason}"
+                    for item in workflow.migration_errors
+                )
+                raise ValueError(f"工作流含无法迁移的步骤：{details}")
+        except Exception as exc:  # noqa: BLE001 - 内容不合法：结论缓存到平台更新该版本为止
+            error = f"拉取失败或内容不是合法工作流：{exc}"
+            self._write_cloud_meta(
+                identity,
+                {
+                    "platform_updated_at": platform_updated_at,
+                    "pulled_at": _now_text(),
+                    "pulled": False,
+                    "ok": False,
+                    "error": error,
+                },
+            )
+            self._apply_cloud_state(
+                identity,
+                pulled=False,
+                runnable=False,
+                error=error,
+                platform_updated_at=platform_updated_at,
+            )
+            return
+        revision = self._local_anchors_revision(workflow.metadata.anchor_profile)
+        error = self._validate_against_anchors(workflow)
+        pulled = True
+        try:
+            self._write_cloud_workflow(identity, workflow)
+        except Exception as exc:  # noqa: BLE001 - 本地写入失败：不缓存，下次刷新重试
+            pulled = False
+            error = f"模板内容写入本地失败：{exc}"
+        self._write_cloud_meta(
+            identity,
+            {
+                "platform_updated_at": platform_updated_at if pulled else "",
+                "pulled_at": _now_text(),
+                "pulled": pulled,
+                "retry": not pulled,
+                "ok": pulled and not error,
+                "error": error,
+                "anchor_profile": workflow.metadata.anchor_profile,
+                "anchors_revision": revision,
+            },
+        )
+        self._apply_cloud_state(
+            identity,
+            pulled=pulled,
+            runnable=pulled and not error,
+            error=error,
+            platform_updated_at=platform_updated_at,
+        )
+
+    def _revalidate_if_anchors_changed(
+        self,
+        identity: TemplateIdentity,
+        meta: dict,
+    ) -> dict:
+        """本机锚点配置变化时，用本地副本重新校验云端模板。
+
+        Args:
+            identity: 模板身份。
+            meta: 本地副本的元数据。
+
+        Returns:
+            更新后的元数据。
+        """
+        if not meta.get("pulled"):
+            return meta
+        revision = self._local_anchors_revision(str(meta.get("anchor_profile") or ""))
+        if meta.get("anchors_revision") == revision:
+            return meta
+        try:
+            workflow = load_yaml_contract(
+                self._cloud_workflow_path(identity),
+                WorkflowContract,
+            )
+        except Exception as exc:  # noqa: BLE001 - 内容读不出来时按不可运行处理
+            meta = {
+                **meta,
+                "ok": False,
+                "error": f"本地模板内容无法读取：{exc}",
+                "anchors_revision": revision,
+            }
+            self._write_cloud_meta(identity, meta)
+            return meta
+        error = self._validate_against_anchors(workflow)
+        meta = {**meta, "ok": not error, "error": error, "anchors_revision": revision}
+        self._write_cloud_meta(identity, meta)
+        return meta
+
+    def _validate_against_anchors(self, workflow: WorkflowContract) -> str:
+        """用本机锚点配置校验一份工作流。
+
+        Args:
+            workflow: 工作流契约。
+
+        Returns:
+            失败原因；通过时为空字符串。
+        """
+        device_id = workflow.metadata.anchor_profile
+        profile = (
+            self._anchors_loader(device_id)
+            if self._anchors_loader is not None and device_id
+            else None
+        )
+        if profile is None:
+            return f"本机不存在锚点配置：{device_id}"
+        issues = validate_workflow_against_anchors(workflow, profile)
+        if issues:
+            return "与本机锚点配置不匹配：" + "；".join(issues)
+        return ""
+
+    def _local_anchors_revision(self, device_id: str) -> str:
+        """计算一台设备在本机的锚点版本号。
+
+        Args:
+            device_id: 设备 ID。
+
+        Returns:
+            锚点版本号；取不到设备时为空字符串。
+        """
+        profile = (
+            self._anchors_loader(device_id)
+            if self._anchors_loader is not None and device_id
+            else None
+        )
+        if profile is None:
+            return ""
+        return compute_anchors_revision(profile.model_dump(mode="json"))
+
+    def _apply_cloud_state(
+        self,
+        identity: TemplateIdentity,
+        *,
+        pulled: bool,
+        runnable: bool,
+        error: str,
+        platform_updated_at: str,
+    ) -> None:
+        """把拉取与校验结论写到模板记录上。
+
+        Args:
+            identity: 模板身份。
+            pulled: 内容是否已在本地。
+            runnable: 能否在站端运行。
+            error: 失败原因。
+            platform_updated_at: 平台返回的模板更新时间。
+        """
+        record = next(
+            (
+                item
+                for item in self._records.get(identity.template_id, [])
+                if item.identity.template_version == identity.template_version
+            ),
+            None,
+        )
+        if record is None or record.source != "cloud":
+            return
+        record.pulled = pulled
+        record.runnable = runnable
+        record.error = error
+        record.platform_updated_at = platform_updated_at
+
+    def _prune_cloud_copies(self, seen: set[TemplateIdentity]) -> None:
+        """清理平台上已不存在的云端模板。
+
+        Args:
+            seen: 平台当前返回的模板身份集合。
+        """
+        for template_id in list(self._records):
+            for record in list(self._records[template_id]):
+                if record.source != "cloud" or record.identity in seen:
+                    continue
+                self._remove_cloud_copy(record.identity)
+                self._records[template_id].remove(record)
+                if self._template_path(record.identity).exists():
+                    self._restore_local_record(record.identity)
+                if not self._records.get(template_id):
+                    self._records.pop(template_id, None)
+
+    def _restore_local_record(self, identity: TemplateIdentity) -> None:
+        """本地模板目录存在同一身份的文件时恢复其记录。
+
+        Args:
+            identity: 模板身份。
+        """
+        try:
+            workflow = load_yaml_contract(self._template_path(identity), WorkflowContract)
+        except Exception:  # noqa: BLE001 - 文件损坏时保持无记录
+            self._logger.exception("本地模板加载失败: %s", identity)
+            return
+        record = self._local_record(workflow)
+        if record is not None:
+            self._upsert(record)
+
+    def _remove_cloud_copy(self, identity: TemplateIdentity) -> None:
+        """删除一个云端模板的本地副本目录。
+
+        Args:
+            identity: 模板身份。
+        """
+        if self._is_safe_identity(identity):
+            shutil.rmtree(self._cloud_dir(identity), ignore_errors=True)
+
+    @staticmethod
+    def _is_safe_identity(identity: TemplateIdentity) -> bool:
+        """判断模板身份能否安全地作为目录名。
+
+        Args:
+            identity: 模板身份。
+
+        Returns:
+            模板 ID 与版本都合法时返回 True。
+        """
+        for value in (identity.template_id, identity.template_version):
+            if not value or value != value.strip() or value in {".", ".."}:
+                return False
+            if len(value) > MAX_IDENTITY_LENGTH:
+                return False
+            if any(char in UNSAFE_PATH_CHARS for char in value):
+                return False
+        return True
+
+    def _cloud_dir(self, identity: TemplateIdentity) -> Path:
+        """返回云端模板副本的版本目录。
+
+        Args:
+            identity: 模板身份。
+
+        Returns:
+            版本目录路径。
+        """
+        return (
+            self._workspace_dir
+            / CLOUD_COPY_DIR
+            / identity.template_id
+            / identity.template_version
+        )
+
+    def _cloud_workflow_path(self, identity: TemplateIdentity) -> Path:
+        """返回云端模板副本的工作流文件路径。
+
+        Args:
+            identity: 模板身份。
+
+        Returns:
+            工作流文件路径。
+        """
+        return self._cloud_dir(identity) / CLOUD_WORKFLOW_FILE
+
+    def _cloud_meta_path(self, identity: TemplateIdentity) -> Path:
+        """返回云端模板副本的元数据文件路径。
+
+        Args:
+            identity: 模板身份。
+
+        Returns:
+            元数据文件路径。
+        """
+        return self._cloud_dir(identity) / CLOUD_META_FILE
+
+    def _read_cloud_meta(self, identity: TemplateIdentity) -> dict | None:
+        """读取云端模板副本的元数据。
+
+        Args:
+            identity: 模板身份。
+
+        Returns:
+            元数据字典；不存在或损坏时返回 None。
+        """
+        path = self._cloud_meta_path(identity)
+        if not path.exists():
+            return None
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return data if isinstance(data, dict) else None
+
+    def _write_cloud_meta(self, identity: TemplateIdentity, meta: dict) -> None:
+        """写入云端模板副本的元数据；失败只记日志。
+
+        Args:
+            identity: 模板身份。
+            meta: 元数据字典。
+        """
+        try:
+            self._write_text_atomic(
+                self._cloud_meta_path(identity),
+                json.dumps(meta, ensure_ascii=False, indent=2),
+            )
+        except OSError:
+            self._logger.exception("云端模板元数据写入失败: %s", identity)
+
+    def _write_cloud_workflow(
+        self,
+        identity: TemplateIdentity,
+        workflow: WorkflowContract,
+    ) -> None:
+        """把云端模板内容写到本地副本。
+
+        Args:
+            identity: 模板身份。
+            workflow: 工作流契约。
+
+        Raises:
+            OSError: 目录无法创建或文件无法写入。
+        """
+        path = self._cloud_workflow_path(identity)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"{CLOUD_WORKFLOW_FILE}.tmp")
+        dump_yaml_contract(workflow, tmp)
+        tmp.replace(path)
+
+    @staticmethod
+    def _write_text_atomic(path: Path, text: str) -> None:
+        """先写临时文件再替换，避免留下写了一半的文件。
+
+        Args:
+            path: 目标文件路径。
+            text: 文件内容。
+        """
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(f"{path.name}.tmp")
+        tmp.write_text(text, encoding="utf-8")
+        tmp.replace(path)
 
     def _template_path(self, identity: TemplateIdentity) -> Path:
         """返回模板工作流路径。"""
