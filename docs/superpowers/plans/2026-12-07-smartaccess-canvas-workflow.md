@@ -799,6 +799,7 @@ class FakeCloudPlatform:
         """
         self.templates = templates
         self.offline = offline
+        self.fetch_error = ""
         self.fetched: list[tuple[str, str]] = []
 
     def list_templates(
@@ -830,9 +831,11 @@ class FakeCloudPlatform:
         template_version: str,
         source_device_id: str | None = None,
     ) -> dict:
-        """返回模板详情并记录拉取；离线时抛错。"""
+        """返回模板详情并记录拉取；离线或设置了 fetch_error 时抛错。"""
         if self.offline:
             raise RuntimeError("平台离线")
+        if self.fetch_error:
+            raise RuntimeError(self.fetch_error)
         self.fetched.append((template_id, template_version))
         return {
             "template_id": template_id,
@@ -1075,6 +1078,62 @@ def test_revalidates_cached_copy_after_local_anchors_change(tmp_path: Path) -> N
     assert platform.fetched == [("tpl_web", "1.0.0")]
 
 
+def test_corrupted_meta_json_does_not_break_refresh(tmp_path: Path) -> None:
+    """meta.json 被改坏成合法 JSON 但不是对象时，刷新照常进行并重新下载。"""
+    platform = FakeCloudPlatform(
+        {("tpl_web", "1.0.0"): {"updated_at": "t1", "workflow": _cloud_workflow()}}
+    )
+    service = _build_service(tmp_path, platform, {"dev-1": _profile("dev-1", "开始按钮")})
+    (tmp_path / COPY_VERSION_DIR / "meta.json").write_text("[]", encoding="utf-8")
+
+    stats = service.refresh_cloud_index()
+
+    assert stats.cloud_available is True
+    assert _record(service).runnable is True
+    assert len(platform.fetched) == 2
+
+
+def test_failing_anchor_loader_does_not_break_refresh(tmp_path: Path) -> None:
+    """锚点读取函数抛错时只影响该模板并记录原因，不向外抛。"""
+    platform = FakeCloudPlatform({("tpl_web", "1.0.0"): {"workflow": _cloud_workflow()}})
+
+    def broken_loader(device_id: str):
+        """模拟损坏的锚点存储。"""
+        raise RuntimeError("锚点存储损坏")
+
+    service = TemplateService(
+        platform=platform,
+        workspace_dir=tmp_path,
+        event_bus=EventBus(),
+        source_device_id="pc-1",
+        anchors_loader=broken_loader,
+    )
+
+    record = _record(service)
+    assert record.runnable is False
+    assert "处理失败" in record.error
+    assert "锚点存储损坏" in record.error
+
+
+def test_transient_fetch_failure_is_retried_on_next_refresh(tmp_path: Path) -> None:
+    """拉取失败不缓存：平台恢复后下一次刷新自动重试并变为可运行。"""
+    platform = FakeCloudPlatform(
+        {("tpl_web", "1.0.0"): {"updated_at": "t1", "workflow": _cloud_workflow()}}
+    )
+    platform.fetch_error = "平台暂时不可用"
+    service = _build_service(tmp_path, platform, {"dev-1": _profile("dev-1", "开始按钮")})
+    first = _record(service)
+    assert first.pulled is False
+    assert first.runnable is False
+    assert "拉取失败" in first.error
+
+    platform.fetch_error = ""
+    service.refresh_cloud_index()
+
+    assert _record(service).runnable is True
+    assert len(platform.fetched) == 1
+
+
 def test_load_runnable_prefers_local_copy_over_cloud_copy(tmp_path: Path) -> None:
     """同身份的本地模板与云端副本并存时，运行读的是本地那份。"""
     _write_local_template(tmp_path, "tpl_web")
@@ -1263,7 +1322,19 @@ def _now_text() -> str:
                     workflow_id=str(item.get("workflow_id") or ""),
                 )
             )
-            self._ensure_cloud_copy(identity, str(item.get("updated_at") or ""))
+            try:
+                self._ensure_cloud_copy(identity, str(item.get("updated_at") or ""))
+            except Exception as exc:  # noqa: BLE001 - 单个模板处理异常不能影响其他模板与服务启动
+                self._logger.exception(
+                    "云端模板处理失败: %s@%s", template_id, template_version
+                )
+                self._apply_cloud_state(
+                    identity,
+                    pulled=False,
+                    runnable=False,
+                    error=f"云端模板处理失败：{exc}",
+                    platform_updated_at="",
+                )
         self._prune_cloud_copies(seen)
         return self.stats()
 ```
@@ -1348,6 +1419,9 @@ def _now_text() -> str:
     def _ensure_cloud_copy(self, identity: TemplateIdentity, platform_updated_at: str) -> None:
         """确保一个云端模板的内容已在本地，并按本机锚点校验。
 
+        平台暂时不可用、本地写入失败这类瞬时故障不缓存结论，下一次刷新会重试；
+        内容不合法、与本机锚点不匹配这类结论缓存到平台更新该版本或本机锚点变化为止。
+
         Args:
             identity: 模板身份。
             platform_updated_at: 平台返回的模板更新时间，用来判断是否需要重新下载。
@@ -1383,6 +1457,16 @@ def _now_text() -> str:
                 source_device_id=self._source_device_id or None,
             )
             workflow_data = detail.get("workflow") if isinstance(detail, dict) else None
+        except Exception as exc:  # noqa: BLE001 - 平台暂时不可用或模板已下线：不缓存，下次刷新重试
+            self._apply_cloud_state(
+                identity,
+                pulled=False,
+                runnable=False,
+                error=f"拉取失败：{exc}",
+                platform_updated_at="",
+            )
+            return
+        try:
             workflow = WorkflowContract.model_validate(workflow_data)
             # 契约会把无法迁移的旧步骤丢掉并记入 migration_errors，这样的工作流不能运行。
             if workflow.migration_errors:
@@ -1391,7 +1475,7 @@ def _now_text() -> str:
                     for item in workflow.migration_errors
                 )
                 raise ValueError(f"工作流含无法迁移的步骤：{details}")
-        except Exception as exc:  # noqa: BLE001 - 单个模板拉取失败不影响其他模板
+        except Exception as exc:  # noqa: BLE001 - 内容不合法：结论缓存到平台更新该版本为止
             error = f"拉取失败或内容不是合法工作流：{exc}"
             self._write_cloud_meta(
                 identity,
@@ -1416,13 +1500,13 @@ def _now_text() -> str:
         pulled = True
         try:
             self._write_cloud_workflow(identity, workflow)
-        except Exception as exc:  # noqa: BLE001 - 磁盘错误只影响该模板
+        except Exception as exc:  # noqa: BLE001 - 本地写入失败：不缓存，下次刷新重试
             pulled = False
             error = f"模板内容写入本地失败：{exc}"
         self._write_cloud_meta(
             identity,
             {
-                "platform_updated_at": platform_updated_at,
+                "platform_updated_at": platform_updated_at if pulled else "",
                 "pulled_at": _now_text(),
                 "pulled": pulled,
                 "ok": pulled and not error,
@@ -1661,9 +1745,10 @@ def _now_text() -> str:
         if not path.exists():
             return None
         try:
-            return json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
+        return data if isinstance(data, dict) else None
 
     def _write_cloud_meta(self, identity: TemplateIdentity, meta: dict) -> None:
         """写入云端模板副本的元数据；失败只记日志。
@@ -1738,7 +1823,7 @@ def _now_text() -> str:
 cd /e/github_project/SmartAccess && .venv/Scripts/python.exe -m pytest tests/integration/test_template_cloud_pull.py tests/integration/test_services.py -q -p no:cacheprovider
 ```
 
-预期：新文件 13 个用例全部 PASS，`test_services.py` 原有用例不受影响。
+预期：新文件 16 个用例全部 PASS，`test_services.py` 原有用例不受影响。
 
 - [ ] **Step 6: 提交**
 

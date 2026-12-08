@@ -165,7 +165,19 @@ class TemplateService:
                     workflow_id=str(item.get("workflow_id") or ""),
                 )
             )
-            self._ensure_cloud_copy(identity, str(item.get("updated_at") or ""))
+            try:
+                self._ensure_cloud_copy(identity, str(item.get("updated_at") or ""))
+            except Exception as exc:  # noqa: BLE001 - 单个模板处理异常不能影响其他模板与服务启动
+                self._logger.exception(
+                    "云端模板处理失败: %s@%s", template_id, template_version
+                )
+                self._apply_cloud_state(
+                    identity,
+                    pulled=False,
+                    runnable=False,
+                    error=f"云端模板处理失败：{exc}",
+                    platform_updated_at="",
+                )
         self._prune_cloud_copies(seen)
         return self.stats()
 
@@ -491,6 +503,9 @@ class TemplateService:
     def _ensure_cloud_copy(self, identity: TemplateIdentity, platform_updated_at: str) -> None:
         """确保一个云端模板的内容已在本地，并按本机锚点校验。
 
+        平台暂时不可用、本地写入失败这类瞬时故障不缓存结论，下一次刷新会重试；
+        内容不合法、与本机锚点不匹配这类结论缓存到平台更新该版本或本机锚点变化为止。
+
         Args:
             identity: 模板身份。
             platform_updated_at: 平台返回的模板更新时间，用来判断是否需要重新下载。
@@ -526,6 +541,16 @@ class TemplateService:
                 source_device_id=self._source_device_id or None,
             )
             workflow_data = detail.get("workflow") if isinstance(detail, dict) else None
+        except Exception as exc:  # noqa: BLE001 - 平台暂时不可用或模板已下线：不缓存，下次刷新重试
+            self._apply_cloud_state(
+                identity,
+                pulled=False,
+                runnable=False,
+                error=f"拉取失败：{exc}",
+                platform_updated_at="",
+            )
+            return
+        try:
             workflow = WorkflowContract.model_validate(workflow_data)
             # 契约会把无法迁移的旧步骤丢掉并记入 migration_errors，这样的工作流不能运行。
             if workflow.migration_errors:
@@ -534,7 +559,7 @@ class TemplateService:
                     for item in workflow.migration_errors
                 )
                 raise ValueError(f"工作流含无法迁移的步骤：{details}")
-        except Exception as exc:  # noqa: BLE001 - 单个模板拉取失败不影响其他模板
+        except Exception as exc:  # noqa: BLE001 - 内容不合法：结论缓存到平台更新该版本为止
             error = f"拉取失败或内容不是合法工作流：{exc}"
             self._write_cloud_meta(
                 identity,
@@ -559,13 +584,13 @@ class TemplateService:
         pulled = True
         try:
             self._write_cloud_workflow(identity, workflow)
-        except Exception as exc:  # noqa: BLE001 - 磁盘错误只影响该模板
+        except Exception as exc:  # noqa: BLE001 - 本地写入失败：不缓存，下次刷新重试
             pulled = False
             error = f"模板内容写入本地失败：{exc}"
         self._write_cloud_meta(
             identity,
             {
-                "platform_updated_at": platform_updated_at,
+                "platform_updated_at": platform_updated_at if pulled else "",
                 "pulled_at": _now_text(),
                 "pulled": pulled,
                 "ok": pulled and not error,
@@ -804,9 +829,10 @@ class TemplateService:
         if not path.exists():
             return None
         try:
-            return json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return None
+        return data if isinstance(data, dict) else None
 
     def _write_cloud_meta(self, identity: TemplateIdentity, meta: dict) -> None:
         """写入云端模板副本的元数据；失败只记日志。

@@ -85,6 +85,7 @@ class FakeCloudPlatform:
         """
         self.templates = templates
         self.offline = offline
+        self.fetch_error = ""
         self.fetched: list[tuple[str, str]] = []
 
     def list_templates(
@@ -116,9 +117,11 @@ class FakeCloudPlatform:
         template_version: str,
         source_device_id: str | None = None,
     ) -> dict:
-        """返回模板详情并记录拉取；离线时抛错。"""
+        """返回模板详情并记录拉取；离线或设置了 fetch_error 时抛错。"""
         if self.offline:
             raise RuntimeError("平台离线")
+        if self.fetch_error:
+            raise RuntimeError(self.fetch_error)
         self.fetched.append((template_id, template_version))
         return {
             "template_id": template_id,
@@ -396,3 +399,59 @@ def test_load_runnable_reads_cloud_copy_and_explains_failures(tmp_path: Path) ->
         service.load_runnable("tpl_bad", "1.0.0")
     with pytest.raises(RuntimeError, match="不存在"):
         service.load_runnable("tpl_none", "1.0.0")
+
+
+def test_corrupted_meta_json_does_not_break_refresh(tmp_path: Path) -> None:
+    """meta.json 被改坏成合法 JSON 但不是对象时，刷新照常进行并重新下载。"""
+    platform = FakeCloudPlatform(
+        {("tpl_web", "1.0.0"): {"updated_at": "t1", "workflow": _cloud_workflow()}}
+    )
+    service = _build_service(tmp_path, platform, {"dev-1": _profile("dev-1", "开始按钮")})
+    (tmp_path / COPY_VERSION_DIR / "meta.json").write_text("[]", encoding="utf-8")
+
+    stats = service.refresh_cloud_index()
+
+    assert stats.cloud_available is True
+    assert _record(service).runnable is True
+    assert len(platform.fetched) == 2
+
+
+def test_failing_anchor_loader_does_not_break_refresh(tmp_path: Path) -> None:
+    """锚点读取函数抛错时只影响该模板并记录原因，不向外抛。"""
+    platform = FakeCloudPlatform({("tpl_web", "1.0.0"): {"workflow": _cloud_workflow()}})
+
+    def broken_loader(device_id: str):
+        """模拟损坏的锚点存储。"""
+        raise RuntimeError("锚点存储损坏")
+
+    service = TemplateService(
+        platform=platform,
+        workspace_dir=tmp_path,
+        event_bus=EventBus(),
+        source_device_id="pc-1",
+        anchors_loader=broken_loader,
+    )
+
+    record = _record(service)
+    assert record.runnable is False
+    assert "处理失败" in record.error
+    assert "锚点存储损坏" in record.error
+
+
+def test_transient_fetch_failure_is_retried_on_next_refresh(tmp_path: Path) -> None:
+    """拉取失败不缓存：平台恢复后下一次刷新自动重试并变为可运行。"""
+    platform = FakeCloudPlatform(
+        {("tpl_web", "1.0.0"): {"updated_at": "t1", "workflow": _cloud_workflow()}}
+    )
+    platform.fetch_error = "平台暂时不可用"
+    service = _build_service(tmp_path, platform, {"dev-1": _profile("dev-1", "开始按钮")})
+    first = _record(service)
+    assert first.pulled is False
+    assert first.runnable is False
+    assert "拉取失败" in first.error
+
+    platform.fetch_error = ""
+    service.refresh_cloud_index()
+
+    assert _record(service).runnable is True
+    assert len(platform.fetched) == 1
