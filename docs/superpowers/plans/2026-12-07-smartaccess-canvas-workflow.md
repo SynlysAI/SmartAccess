@@ -42,7 +42,7 @@
 - Consumes: 无
 - Produces: 分支 `feature/workflow-orchestration`（基于 `develop`）
 
-- [ ] **Step 1: 确认工作区可以切分支**
+- [x] **Step 1: 确认工作区可以切分支**
 
 在仓库根目录执行：
 
@@ -52,7 +52,7 @@ cd /e/github_project/SmartAccess && git status --short
 
 预期：只有未跟踪文件（`??` 开头），没有已修改的已跟踪文件。未跟踪文件（`.env`、`workspace/`、`.venv`、`uv.lock` 等）切分支时会原样保留。如果 SmartAccess 桌面端正在从这个目录运行，先从托盘退出再继续，避免运行中的进程读到另一个分支的代码。
 
-- [ ] **Step 2: 建分支并提交文档**
+- [x] **Step 2: 建分支并提交文档**
 
 ```bash
 cd /e/github_project/SmartAccess
@@ -63,7 +63,7 @@ git commit -m "文档：站端配合画布编排的设计 spec 与实施计划" 
 - 新增实施计划"
 ```
 
-- [ ] **Step 3: 确认基线测试通过**
+- [x] **Step 3: 确认基线测试通过**
 
 ```bash
 cd /e/github_project/SmartAccess && .venv/Scripts/python.exe -m pytest tests/integration/test_remote_task_worker.py tests/integration/test_speclabos_platform_client.py tests/integration/test_services.py -q -p no:cacheprovider
@@ -86,7 +86,7 @@ cd /e/github_project/SmartAccess && .venv/Scripts/python.exe -m pytest tests/int
   - `compute_anchors_revision(anchors: dict) -> str`：规范化 JSON（键排序、`ensure_ascii=False`、无多余空白、UTF-8）的 SHA-256，格式 `sha256:<hex>`
   - `build_device_sync_payload(profile: AnchorsContract, *, node_id: str, window_title: str, published_by: str) -> dict`：返回 `device_id`、`node_id`、`name`、`window_title`、`published_by`、`anchors_revision`、`anchors`
 
-- [ ] **Step 1: 写失败的测试**
+- [x] **Step 1: 写失败的测试**
 
 创建 `tests/integration/test_device_publish.py`：
 
@@ -195,7 +195,7 @@ def test_facade_publish_sends_anchors(tmp_path: Path) -> None:
     assert sent["anchors"]["profile_id"] == "dev-1"
 ```
 
-- [ ] **Step 2: 运行测试，确认失败**
+- [x] **Step 2: 运行测试，确认失败**
 
 ```bash
 cd /e/github_project/SmartAccess && .venv/Scripts/python.exe -m pytest tests/integration/test_device_publish.py -q -p no:cacheprovider
@@ -203,7 +203,7 @@ cd /e/github_project/SmartAccess && .venv/Scripts/python.exe -m pytest tests/int
 
 预期：收集阶段报 `ModuleNotFoundError: No module named 'smartaccess.runtime.application.device_publish'`。
 
-- [ ] **Step 3: 新建发布载荷模块**
+- [x] **Step 3: 新建发布载荷模块**
 
 创建 `src/smartaccess/runtime/application/device_publish.py`：
 
@@ -267,7 +267,7 @@ def build_device_sync_payload(
     }
 ```
 
-- [ ] **Step 4: 门面的发布改调新模块**
+- [x] **Step 4: 门面的发布改调新模块**
 
 在 `src/smartaccess/runtime/application/facade.py` 的导入区，`from smartaccess.runtime.application.ports import ...` 之前按字母序加一行：
 
@@ -294,7 +294,7 @@ from smartaccess.runtime.application.device_publish import build_device_sync_pay
 
 方法其余部分（保存并上传设备图片）不动。
 
-- [ ] **Step 5: 运行测试，确认通过**
+- [x] **Step 5: 运行测试，确认通过**
 
 ```bash
 cd /e/github_project/SmartAccess && .venv/Scripts/python.exe -m pytest tests/integration/test_device_publish.py -q -p no:cacheprovider
@@ -302,7 +302,7 @@ cd /e/github_project/SmartAccess && .venv/Scripts/python.exe -m pytest tests/int
 
 预期：3 个用例全部 PASS。
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 cd /e/github_project/SmartAccess && git add src/smartaccess/runtime/application/device_publish.py src/smartaccess/runtime/application/facade.py tests/integration/test_device_publish.py
@@ -323,7 +323,7 @@ git commit -m "设备发布带上锚点配置" -m "- 新增 device_publish：生
 - Produces:
   - `RemoteTaskWorker.handle_message` 的返回值多一种 `"expired"`；拒绝事件的 `payload` 带 `error_type`，取值 `TaskExpired`、`AnchorProfileMissing`、`WorkflowAnchorMismatch`，锚点不匹配时另带 `issues` 列表
 
-- [ ] **Step 1: 给现有测试的假门面补上锚点配置，并写失败的新用例**
+- [x] **Step 1: 给现有测试的假门面补上锚点配置，并写失败的新用例**
 
 把 `tests/integration/test_remote_task_worker.py` 的文件开头——模块 docstring 与下面两行 import，直到 `from smartaccess.runtime.application.remote_task_worker import RemoteTaskWorker` 这一行（含）——替换为：
 
@@ -509,7 +509,7 @@ def test_worker_accepts_message_with_usable_expiry() -> None:
         assert uploader.events[0]["status"] == "accepted"
 ```
 
-- [ ] **Step 2: 运行测试，确认新用例失败、原用例通过**
+- [x] **Step 2: 运行测试，确认新用例失败、原用例通过**
 
 ```bash
 cd /e/github_project/SmartAccess && .venv/Scripts/python.exe -m pytest tests/integration/test_remote_task_worker.py -q -p no:cacheprovider
@@ -517,7 +517,7 @@ cd /e/github_project/SmartAccess && .venv/Scripts/python.exe -m pytest tests/int
 
 预期：三个拒绝用例 FAIL（返回了 `accepted`），`test_worker_accepts_message_with_usable_expiry` 与原有四个用例 PASS。
 
-- [ ] **Step 3: 给远程任务消费加校验闸**
+- [x] **Step 3: 给远程任务消费加校验闸**
 
 在 `src/smartaccess/runtime/application/remote_task_worker.py` 的导入区做两处修改：`import logging` 之前加一行，`from smartaccess.shared.contracts.workflow import WorkflowContract` 之前加一行：
 
@@ -671,7 +671,7 @@ from smartaccess.shared.contracts import validate_workflow_against_anchors
         return None
 ```
 
-- [ ] **Step 4: 运行测试，确认通过**
+- [x] **Step 4: 运行测试，确认通过**
 
 ```bash
 cd /e/github_project/SmartAccess && .venv/Scripts/python.exe -m pytest tests/integration/test_remote_task_worker.py -q -p no:cacheprovider
@@ -679,7 +679,7 @@ cd /e/github_project/SmartAccess && .venv/Scripts/python.exe -m pytest tests/int
 
 预期：全部 PASS。
 
-- [ ] **Step 5: 提交**
+- [x] **Step 5: 提交**
 
 ```bash
 cd /e/github_project/SmartAccess && git add src/smartaccess/runtime/application/remote_task_worker.py tests/integration/test_remote_task_worker.py
@@ -707,7 +707,7 @@ git commit -m "远程任务消费加校验闸与过期检查" -m "- 启动运行
   - `TemplateService.load_runnable(template_id: str, template_version: str) -> WorkflowContract`；不可运行时抛 `RuntimeError`，说明为中文
   - 云端副本位置：`workspace/templates_cloud/<template_id>/<template_version>/{workflow.yaml, meta.json}`；`meta.json` 含 `platform_updated_at`、`pulled_at`、`pulled`、`ok`、`error`、`anchor_profile`、`anchors_revision`
 
-- [ ] **Step 1: 写失败的测试**
+- [x] **Step 1: 写失败的测试**
 
 创建 `tests/integration/test_template_cloud_pull.py`：
 
@@ -1171,7 +1171,7 @@ def test_load_runnable_reads_cloud_copy_and_explains_failures(tmp_path: Path) ->
         service.load_runnable("tpl_none", "1.0.0")
 ```
 
-- [ ] **Step 2: 运行测试，确认失败**
+- [x] **Step 2: 运行测试，确认失败**
 
 ```bash
 cd /e/github_project/SmartAccess && .venv/Scripts/python.exe -m pytest tests/integration/test_template_cloud_pull.py -q -p no:cacheprovider
@@ -1179,7 +1179,7 @@ cd /e/github_project/SmartAccess && .venv/Scripts/python.exe -m pytest tests/int
 
 预期：全部 FAIL 或 ERROR，报 `TypeError: __init__() got an unexpected keyword argument 'anchors_loader'`，或 `AttributeError: 'TemplateRecord' object has no attribute 'pulled'`。
 
-- [ ] **Step 3: 扩展模板服务**
+- [x] **Step 3: 扩展模板服务**
 
 对 `src/smartaccess/runtime/application/template_service.py` 做以下修改。
 
@@ -1799,7 +1799,7 @@ def _now_text() -> str:
         tmp.replace(path)
 ```
 
-- [ ] **Step 4: 装配时注入锚点读取函数**
+- [x] **Step 4: 装配时注入锚点读取函数**
 
 在 `src/smartaccess/bootstrap/runtime.py` 的 `build_runtime_facade` 里，把 `TemplateService(...)` 的调用替换为：
 
@@ -1817,7 +1817,7 @@ def _now_text() -> str:
 
 `anchors` 在这段之前几行已经创建（`anchors = AnchorService(...)`），`get_profile` 的签名是 `(profile_id: str | None) -> AnchorsContract | None`，可直接作为加载函数。
 
-- [ ] **Step 5: 运行测试，确认通过**
+- [x] **Step 5: 运行测试，确认通过**
 
 ```bash
 cd /e/github_project/SmartAccess && .venv/Scripts/python.exe -m pytest tests/integration/test_template_cloud_pull.py tests/integration/test_services.py -q -p no:cacheprovider
@@ -1825,7 +1825,7 @@ cd /e/github_project/SmartAccess && .venv/Scripts/python.exe -m pytest tests/int
 
 预期：新文件 16 个用例全部 PASS，`test_services.py` 原有用例不受影响。
 
-- [ ] **Step 6: 提交**
+- [x] **Step 6: 提交**
 
 ```bash
 cd /e/github_project/SmartAccess && git add src/smartaccess/runtime/application/template_service.py src/smartaccess/bootstrap/runtime.py tests/integration/test_template_cloud_pull.py
@@ -1853,7 +1853,7 @@ git commit -m "云端模板自动拉取与本机锚点校验" -m "- 刷新云端
   - `TemplateViewModel.load_runnable_template(...)`、`.runtime_input_fields(workflow)`、`.start_template_run(workflow, runtime_inputs=None)`
   - `TemplatePage.open_monitoring_requested`（pyqtSignal，无参数）
 
-- [ ] **Step 1: 写失败的测试**
+- [x] **Step 1: 写失败的测试**
 
 创建 `tests/desktop/test_template_page.py`：
 
@@ -2013,7 +2013,7 @@ def test_run_button_requires_selection(monkeypatch) -> None:
     assert infos == ["请先选择模板版本"]
 ```
 
-- [ ] **Step 2: 运行测试，确认失败**
+- [x] **Step 2: 运行测试，确认失败**
 
 ```bash
 cd /e/github_project/SmartAccess && .venv/Scripts/python.exe -m pytest tests/desktop/test_template_page.py -q -p no:cacheprovider
@@ -2021,7 +2021,7 @@ cd /e/github_project/SmartAccess && .venv/Scripts/python.exe -m pytest tests/des
 
 预期：3 个用例 FAIL 或 ERROR（`TemplatePage` 没有 `open_monitoring_requested` 或 `_run_template`）。文件里的 `_app()` 辅助按仓库桌面测试的惯例提供 `QApplication`，所以单独运行这个文件也能正常收集与执行。
 
-- [ ] **Step 3: 门面新增读取可运行模板的方法**
+- [x] **Step 3: 门面新增读取可运行模板的方法**
 
 在 `src/smartaccess/runtime/application/facade.py` 的 `fetch_template` 方法之后新增：
 
@@ -2046,7 +2046,7 @@ cd /e/github_project/SmartAccess && .venv/Scripts/python.exe -m pytest tests/des
         return self._templates.load_runnable(template_id, template_version)
 ```
 
-- [ ] **Step 4: 视图模型新增三个方法**
+- [x] **Step 4: 视图模型新增三个方法**
 
 在 `src/smartaccess/desktop/viewmodels/template_vm.py` 的导入区，`from smartaccess.runtime.application.template_service import TemplateRecord` 之后加一个导入（`WorkflowContract` 文件里已经导入，不用再加）：
 
@@ -2111,7 +2111,7 @@ from smartaccess.runtime.application.workflow_input_resolver import (
         self.changed.emit()
 ```
 
-- [ ] **Step 5: 模板页加「运行」**
+- [x] **Step 5: 模板页加「运行」**
 
 对 `src/smartaccess/desktop/pages/template_page.py` 做以下修改。
 
@@ -2194,7 +2194,7 @@ from smartaccess.desktop.widgets.runtime_input_dialog import RuntimeInputDialog
         return record.status.value
 ```
 
-- [ ] **Step 6: 主窗口连接切换信号**
+- [x] **Step 6: 主窗口连接切换信号**
 
 在 `src/smartaccess/desktop/shell/main_window.py` 里，`self._monitoring_page: MonitoringPage | None = None` 之后加一行：
 
@@ -2232,7 +2232,7 @@ from smartaccess.desktop.widgets.runtime_input_dialog import RuntimeInputDialog
                 return
 ```
 
-- [ ] **Step 7: 运行测试，确认通过**
+- [x] **Step 7: 运行测试，确认通过**
 
 ```bash
 cd /e/github_project/SmartAccess && .venv/Scripts/python.exe -m pytest tests/desktop/test_template_page.py tests/desktop/test_shell_smoke.py -q -p no:cacheprovider
@@ -2240,7 +2240,7 @@ cd /e/github_project/SmartAccess && .venv/Scripts/python.exe -m pytest tests/des
 
 预期：全部 PASS。
 
-- [ ] **Step 8: 手工检查**
+- [ ] **Step 8: 手工检查**（已按裁决推迟到最终本机验收，未执行）
 
 启动桌面端（`.venv/Scripts/python.exe -m smartaccess` 或平时的方式），进入「模板/平台」页：
 
@@ -2249,7 +2249,7 @@ cd /e/github_project/SmartAccess && .venv/Scripts/python.exe -m pytest tests/des
 - 选中一条不可运行的模板点「运行」：弹窗说明原因，不启动。
 - 本地发布的模板同样可以「运行」。
 
-- [ ] **Step 9: 提交**
+- [x] **Step 9: 提交**
 
 ```bash
 cd /e/github_project/SmartAccess && git add src/smartaccess/runtime/application/facade.py src/smartaccess/desktop/viewmodels/template_vm.py src/smartaccess/desktop/pages/template_page.py src/smartaccess/desktop/shell/main_window.py tests/desktop/test_template_page.py
@@ -2270,7 +2270,7 @@ git commit -m "模板页支持直接运行模板" -m "- 新增「运行」：本
 - Consumes: 任务 2 到 5
 - Produces: 文档与回归结论
 
-- [ ] **Step 1: 写 CHANGELOG**
+- [x] **Step 1: 写 CHANGELOG**
 
 在 `docs/CHANGELOG.zh-CN.md` 的标题行之后、第一条版本记录之前插入：
 
@@ -2282,7 +2282,7 @@ git commit -m "模板页支持直接运行模板" -m "- 新增「运行」：本
 - 云端创建的模板自动拉取到本地（`workspace/templates_cloud/`），与本机锚点校验通过后可在「模板/平台」页直接运行。
 ```
 
-- [ ] **Step 2: 补 README**
+- [x] **Step 2: 补 README**
 
 在 `README.md` 的「SmartAccess 与 SpecLabOS 联动」小节末尾追加：
 
@@ -2292,7 +2292,7 @@ git commit -m "模板页支持直接运行模板" -m "- 新增「运行」：本
 - 平台下发的任务在执行前会按本机锚点配置校验；消息过期、锚点配置缺失或工作流引用了本机没有的锚点时不会执行，原因会回传到平台的运行记录。
 ```
 
-- [ ] **Step 3: 全量回归**
+- [x] **Step 3: 全量回归**
 
 ```bash
 cd /e/github_project/SmartAccess && .venv/Scripts/python.exe -m pytest -q -p no:cacheprovider
@@ -2300,7 +2300,7 @@ cd /e/github_project/SmartAccess && .venv/Scripts/python.exe -m pytest -q -p no:
 
 预期：全部 PASS。如有与本次改动无关的既有失败，记录下来但不要顺手修改。
 
-- [ ] **Step 4: 勾选计划并提交**
+- [x] **Step 4: 勾选计划并提交**
 
 把本计划里已完成的步骤勾选为 `- [x]`，然后：
 

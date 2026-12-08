@@ -229,6 +229,10 @@ worker 会消费 SpecLabOS 下发给 `SMARTACCESS_DEVICE_ID` 的任务，启动�
 
 `SMARTACCESS_DEVICE_ID` 表示当前安装 SmartAccess 的执行端电脑 ID，例如 `lab-pc-01`；它决定哪台 SmartAccess worker 消费平台任务。`vpn软件`、`weixin` 这类值属于目标设备/目标软件或锚点配置，不应作为 `SMARTACCESS_DEVICE_ID`。
 
+- 设备接入页「发布」会把锚点配置和设备信息一起发布到 SpecLabOS，平台上的画布编排据此提供视图与锚点选项。
+- 云端在画布上创建的模板会自动拉取到本站（`workspace/templates_cloud/`），与本机锚点配置校验通过后，可在「模板/平台」页选中后点「运行」直接执行。
+- 平台下发的任务在执行前会按本机锚点配置校验；消息过期、锚点配置缺失或工作流引用了本机没有的锚点时不会执行，原因会回传到平台的运行记录。
+
 ## 新增一个仪器接入的最小步骤
 
 1. 在 `docs/contracts/` 明确该仪器的 `anchors.yaml`、平台字段映射和运行 trace 读取方式。
