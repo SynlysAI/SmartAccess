@@ -1862,12 +1862,25 @@ git commit -m "云端模板自动拉取与本机锚点校验" -m "- 刷新云端
 
 from types import SimpleNamespace
 
-from PyQt6.QtWidgets import QMessageBox
+from PyQt6.QtWidgets import QApplication, QMessageBox
 
 from smartaccess.desktop.pages.template_page import TemplatePage
 from smartaccess.runtime.application.template_service import TemplateRecord
 from smartaccess.runtime.domain.template import TemplateIdentity, TemplateVersionStatus
 from smartaccess.shared.contracts import WorkflowContract
+
+_APP: QApplication | None = None
+
+
+def _app() -> QApplication:
+    """返回测试用 QApplication（会话内复用）。
+
+    Returns:
+        QApplication 实例。
+    """
+    global _APP
+    _APP = QApplication.instance() or _APP or QApplication([])
+    return _APP
 
 
 def _workflow() -> WorkflowContract:
@@ -1953,6 +1966,7 @@ class FakeTemplateFacade:
 
 def test_run_button_starts_local_run_and_opens_monitoring(monkeypatch) -> None:
     """运行可运行的模板：按本地来源启动运行，并请求切到运行监控页。"""
+    _app()
     facade = FakeTemplateFacade(_record())
     page = TemplatePage(facade)
     page._table.selectRow(0)
@@ -1968,6 +1982,7 @@ def test_run_button_starts_local_run_and_opens_monitoring(monkeypatch) -> None:
 
 def test_run_button_reports_unrunnable_template(monkeypatch) -> None:
     """模板不可运行时弹窗说明原因，不启动运行。"""
+    _app()
     errors: list[str] = []
     monkeypatch.setattr(QMessageBox, "critical", lambda *args: errors.append(str(args[2])))
     facade = FakeTemplateFacade(_record(runnable=False), load_error="模板 tpl_web@1.0.0 不能在本机运行")
@@ -1986,6 +2001,7 @@ def test_run_button_reports_unrunnable_template(monkeypatch) -> None:
 
 def test_run_button_requires_selection(monkeypatch) -> None:
     """没有选中模板时提示先选择。"""
+    _app()
     infos: list[str] = []
     monkeypatch.setattr(QMessageBox, "information", lambda *args: infos.append(str(args[2])))
     facade = FakeTemplateFacade(_record())
@@ -2003,7 +2019,7 @@ def test_run_button_requires_selection(monkeypatch) -> None:
 cd /e/github_project/SmartAccess && .venv/Scripts/python.exe -m pytest tests/desktop/test_template_page.py -q -p no:cacheprovider
 ```
 
-预期：3 个用例 FAIL 或 ERROR（`TemplatePage` 没有 `open_monitoring_requested` 或 `_run_template`）。
+预期：3 个用例 FAIL 或 ERROR（`TemplatePage` 没有 `open_monitoring_requested` 或 `_run_template`）。文件里的 `_app()` 辅助按仓库桌面测试的惯例提供 `QApplication`，所以单独运行这个文件也能正常收集与执行。
 
 - [ ] **Step 3: 门面新增读取可运行模板的方法**
 
