@@ -721,7 +721,7 @@ class CalibrationPage(QWidget):
         if self._require_device_fields(device_id=device_id, title=title) is None:
             return
         try:
-            self._vm.sync_instrument_to_platform(
+            failed_views = self._vm.sync_instrument_to_platform(
                 device_id,
                 title,
                 self._device_image_path.text().strip(),
@@ -729,7 +729,13 @@ class CalibrationPage(QWidget):
         except Exception as exc:  # noqa: BLE001 - 同步失败需要直接提示给操作者
             QMessageBox.critical(self, "发布失败", str(exc))
             return
-        QMessageBox.information(self, "已发布", f"设备 {device_id} 已发布到SpecLabOS平台")
+        summary = f"设备 {device_id} 已发布到SpecLabOS平台"
+        if failed_views:
+            summary += (
+                f"\n有 {len(failed_views)} 个视图的截图未能上传（{'、'.join(failed_views)}），"
+                "平台画布暂时看不到这些视图的预览，可重新发布。"
+            )
+        QMessageBox.information(self, "已发布", summary)
 
     def _ai_assist(self) -> None:
         """调用 AI 生成设备锚点草稿并加载到页面。"""

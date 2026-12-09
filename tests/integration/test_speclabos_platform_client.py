@@ -3,6 +3,7 @@
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 from threading import Thread
+from urllib.parse import quote
 
 import pytest
 
@@ -194,6 +195,39 @@ def test_upload_device_image_posts_multipart(tmp_path) -> None:
     assert b"pc-workstation" in request["body"]
     assert b'filename="device-image.png"' in request["body"]
     assert b"fake-png-content" in request["body"]
+
+
+def test_upload_view_image_posts_multipart_to_device_endpoint() -> None:
+    """视图截图以 multipart 上传到设备的视图截图接口，设备 ID 按路径段转义。"""
+    CaptureMultipartHandler.requests = []
+    server = HTTPServer(("127.0.0.1", 0), CaptureMultipartHandler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    client = SpecLabOSPlatformClient(
+        base_url=f"http://127.0.0.1:{server.server_port}",
+        api_key="test-token",
+    )
+
+    result = client.upload_view_image(
+        "电阻仪/dev",
+        "main",
+        b"capture-bytes",
+        anchors_revision="sha256:abc",
+    )
+
+    server.shutdown()
+    request = CaptureMultipartHandler.requests[-1]
+    assert result["ok"] is True
+    device_segment = quote("电阻仪/dev", safe="")
+    assert request["path"] == (
+        f"/api/smartaccess/devices/{device_segment}/view-images"
+    )
+    assert request["content_type"].startswith("multipart/form-data; boundary=")
+    assert request["authorization"] == "Bearer test-token"
+    assert b'name="view_id"\r\n\r\nmain\r\n' in request["body"]
+    assert b'name="anchors_revision"\r\n\r\nsha256:abc\r\n' in request["body"]
+    assert b'filename="capture.png"' in request["body"]
+    assert b"capture-bytes" in request["body"]
 
 
 def test_list_templates_extracts_nested_items() -> None:

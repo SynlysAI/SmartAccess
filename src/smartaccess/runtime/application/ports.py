@@ -245,6 +245,30 @@ class PlatformClient(Protocol):
             平台响应。
         """
 
+    def upload_view_image(
+        self,
+        device_id: str,
+        view_id: str,
+        data: bytes,
+        *,
+        filename: str = "capture.png",
+        anchors_revision: str = "",
+    ) -> dict[str, Any]:
+        """上传设备某个视图的校准截图。
+
+        截图与锚点区域共用同一参考系，平台画布据此叠加显示锚点位置。
+
+        Args:
+            device_id: 仪器设备 ID。
+            view_id: 视图 ID。
+            data: PNG 截图字节。
+            filename: 上传文件名。
+            anchors_revision: 截图对应的锚点配置版本号。
+
+        Returns:
+            平台响应。
+        """
+
     def sync_device(self, payload: dict[str, Any]) -> dict[str, Any]:
         """把仪器档案同步到 SpecLabOS。
 

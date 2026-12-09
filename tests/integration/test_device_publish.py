@@ -100,3 +100,47 @@ def test_facade_publish_sends_anchors(tmp_path: Path) -> None:
     assert sent["published_by"] == "smartaccess"
     assert sent["anchors_revision"].startswith("sha256:")
     assert sent["anchors"]["profile_id"] == "dev-1"
+
+
+def test_facade_publish_uploads_view_captures(tmp_path: Path) -> None:
+    """发布时把各视图的校准截图一并发给平台；没有截图的视图不上传。"""
+    settings = AppSettings(workspace_dir=tmp_path)
+    settings.device_id = "pc-workstation"
+    settings.platform_provider = "stub"
+    facade = build_runtime_facade(settings)
+    facade.save_instrument(_profile())
+    facade.save_instrument_capture("dev-1", b"main-capture")
+
+    failed = facade.sync_instrument_to_platform("dev-1", "电阻仪")
+
+    platform = facade.providers()["platform"]
+    uploads = [
+        payload for kind, payload in platform.uploads if kind == "view_image"
+    ]
+    assert failed == []
+    assert [(item["view_id"], item["size"]) for item in uploads] == [
+        ("main", len(b"main-capture"))
+    ]
+    assert uploads[0]["anchors_revision"].startswith("sha256:")
+    assert uploads[0]["device_id"] == "dev-1"
+
+
+def test_facade_publish_reports_failed_view_capture(tmp_path: Path) -> None:
+    """单个视图截图上传失败不中断发布，返回失败的视图 ID 供界面提示。"""
+    settings = AppSettings(workspace_dir=tmp_path)
+    settings.device_id = "pc-workstation"
+    settings.platform_provider = "stub"
+    facade = build_runtime_facade(settings)
+    facade.save_instrument(_profile())
+    facade.save_instrument_capture("dev-1", b"main-capture")
+    platform = facade.providers()["platform"]
+
+    def _fail_upload(*args, **kwargs):
+        raise RuntimeError("platform offline")
+
+    platform.upload_view_image = _fail_upload  # type: ignore[method-assign]
+
+    failed = facade.sync_instrument_to_platform("dev-1", "电阻仪")
+
+    assert failed == ["main"]
+    assert any(kind == "sync_device" for kind, _ in platform.uploads)
