@@ -74,15 +74,18 @@ class CalibrationViewModel(ViewModel):
         device_id: str,
         window_title: str,
         image_path: str = "",
-    ) -> None:
+    ) -> list[str]:
         """把当前设备同步到 SpecLabOS。
 
         Args:
             device_id: 设备 ID。
             window_title: 窗口标题。
             image_path: 本地展示图片路径。
+
+        Returns:
+            校准截图上传失败的视图 ID 列表；全部成功时为空列表。
         """
-        self._facade.sync_instrument_to_platform(
+        return self._facade.sync_instrument_to_platform(
             device_id,
             window_title,
             image_path,

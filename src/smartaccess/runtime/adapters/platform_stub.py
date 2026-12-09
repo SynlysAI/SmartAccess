@@ -182,6 +182,42 @@ class StubPlatformClient:
         )
         return {"ok": True, "source_device_id": source_device_id}
 
+    def upload_view_image(
+        self,
+        device_id: str,
+        view_id: str,
+        data: bytes,
+        *,
+        filename: str = "capture.png",
+        anchors_revision: str = "",
+    ) -> dict[str, Any]:
+        """记录视图截图上传。
+
+        Args:
+            device_id: 仪器设备 ID。
+            view_id: 视图 ID。
+            data: PNG 截图字节。
+            filename: 上传文件名。
+            anchors_revision: 截图对应的锚点配置版本号。
+
+        Returns:
+            平台响应。
+        """
+        self._raise_if_offline("upload_view_image")
+        self.uploads.append(
+            (
+                "view_image",
+                {
+                    "device_id": device_id,
+                    "view_id": view_id,
+                    "filename": filename,
+                    "anchors_revision": anchors_revision,
+                    "size": len(data),
+                },
+            )
+        )
+        return {"ok": True, "device_id": device_id, "view_id": view_id}
+
     def sync_device(self, payload: dict[str, Any]) -> dict[str, Any]:
         """记录仪器档案同步。
 

@@ -52,6 +52,7 @@ class SpecLabOSPlatformClient:
             "report_heartbeat": "/api/smartaccess/nodes/heartbeat",
             "register_node": "/api/smartaccess/nodes/register",
             "upload_device_image": "/api/smartaccess/device-images",
+            "upload_view_image": "/api/smartaccess/devices/{device_id}/view-images",
             "sync_device": "/api/smartaccess/devices/sync",
             **(endpoints or {}),
         }
@@ -264,31 +265,93 @@ class SpecLabOSPlatformClient:
         if not path.is_file():
             raise FileNotFoundError(image_path)
         content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-        boundary = f"----SmartAccessBoundary{uuid4().hex}"
-        filename = f"device-image{path.suffix.lower()}"
-        body = b"".join(
-            [
-                (
-                    f"--{boundary}\r\n"
-                    'Content-Disposition: form-data; name="source_device_id"'
-                    f"\r\n\r\n{source_device_id}\r\n"
-                ).encode("utf-8"),
-                (
-                    f"--{boundary}\r\n"
-                    f'Content-Disposition: form-data; name="file"; '
-                    f'filename="{filename}"\r\n'
-                    f"Content-Type: {content_type}\r\n\r\n"
-                ).encode("utf-8"),
-                path.read_bytes(),
-                f"\r\n--{boundary}--\r\n".encode("utf-8"),
-            ]
+        body, multipart_type = self._build_multipart(
+            [("source_device_id", source_device_id)],
+            "file",
+            f"device-image{path.suffix.lower()}",
+            content_type,
+            path.read_bytes(),
         )
         return self._send(
             "POST",
             self._endpoints["upload_device_image"],
             body,
-            content_type=f"multipart/form-data; boundary={boundary}",
+            content_type=multipart_type,
         )
+
+    def upload_view_image(
+        self,
+        device_id: str,
+        view_id: str,
+        data: bytes,
+        *,
+        filename: str = "capture.png",
+        anchors_revision: str = "",
+    ) -> dict[str, Any]:
+        """上传设备某个视图的校准截图到 SpecLabOS。
+
+        Args:
+            device_id: 仪器设备 ID。
+            view_id: 视图 ID。
+            data: PNG 截图字节。
+            filename: 上传文件名。
+            anchors_revision: 截图对应的锚点配置版本号。
+
+        Returns:
+            平台响应。
+        """
+        path = self._endpoints["upload_view_image"].format(
+            device_id=quote(device_id, safe="")
+        )
+        body, multipart_type = self._build_multipart(
+            [("view_id", view_id), ("anchors_revision", anchors_revision)],
+            "file",
+            filename,
+            "image/png",
+            data,
+        )
+        return self._send("POST", path, body, content_type=multipart_type)
+
+    @staticmethod
+    def _build_multipart(
+        fields: list[tuple[str, str]],
+        file_field: str,
+        filename: str,
+        content_type: str,
+        content: bytes,
+    ) -> tuple[bytes, str]:
+        """拼装 multipart/form-data 请求体。
+
+        Args:
+            fields: 普通表单字段，每项为 (字段名, 值)。
+            file_field: 文件字段名。
+            filename: 上传文件名。
+            content_type: 文件 MIME 类型。
+            content: 文件字节内容。
+
+        Returns:
+            (请求体字节, 含 boundary 的 Content-Type)。
+        """
+        boundary = f"----SmartAccessBoundary{uuid4().hex}"
+        parts = [
+            (
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="{name}"'
+                f"\r\n\r\n{value}\r\n"
+            ).encode("utf-8")
+            for name, value in fields
+        ]
+        parts.append(
+            (
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="{file_field}"; '
+                f'filename="{filename}"\r\n'
+                f"Content-Type: {content_type}\r\n\r\n"
+            ).encode("utf-8")
+        )
+        parts.append(content)
+        parts.append(f"\r\n--{boundary}--\r\n".encode("utf-8"))
+        return b"".join(parts), f"multipart/form-data; boundary={boundary}"
 
     def _request(self, method: str, path: str, payload: dict[str, Any] | None = None) -> Any:
         """发送 JSON 请求并解析响应。

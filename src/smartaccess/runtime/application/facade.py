@@ -8,7 +8,10 @@ import threading
 import time
 from typing import Any
 
-from smartaccess.runtime.application.device_publish import build_device_sync_payload
+from smartaccess.runtime.application.device_publish import (
+    build_device_sync_payload,
+    compute_anchors_revision,
+)
 from smartaccess.runtime.application.ports import (
     ArtifactStore,
     AutomationProvider,
@@ -262,13 +265,16 @@ class RuntimeFacade:
         device_id: str,
         window_title: str,
         image_path: str = "",
-    ) -> None:
-        """把已保存设备同步到 SpecLabOS，并上传该设备自己的图片。
+    ) -> list[str]:
+        """把已保存设备同步到 SpecLabOS，并上传该设备自己的图片与各视图的校准截图。
 
         Args:
             device_id: 仪器设备 ID。
             window_title: 绑定的窗口标题。
             image_path: 可选的本地展示图片路径。
+
+        Returns:
+            校准截图上传失败的视图 ID 列表；全部成功或没有截图时为空列表。
         """
         node_id = (self._settings.device_id or "").strip()
         if not node_id:
@@ -288,6 +294,42 @@ class RuntimeFacade:
         stored_image = self._anchors.save_device_image_path(device_id, image_path)
         if stored_image:
             self._platform.upload_device_image(device_id, stored_image)
+        return self._upload_view_captures(profile)
+
+    def _upload_view_captures(self, profile: AnchorsContract) -> list[str]:
+        """逐个视图上传校准截图。
+
+        单个视图失败只记录日志并继续，不影响已经同步成功的锚点配置；
+        失败的视图由调用方提示操作者重新发布。
+
+        Args:
+            profile: 设备锚点配置。
+
+        Returns:
+            上传失败的视图 ID 列表。
+        """
+        revision = compute_anchors_revision(profile.model_dump(mode="json"))
+        failed: list[str] = []
+        for view in profile.views:
+            data = self._anchors.load_capture(profile.profile_id, view_id=view.view_id)
+            if not data:
+                continue
+            try:
+                self._platform.upload_view_image(
+                    profile.profile_id,
+                    view.view_id,
+                    data,
+                    anchors_revision=revision,
+                )
+            except Exception as exc:  # noqa: BLE001 - 单个视图截图失败不应中断发布
+                self._logger.warning(
+                    "视图截图上传失败: device_id=%s view_id=%s error=%s",
+                    profile.profile_id,
+                    view.view_id,
+                    exc,
+                )
+                failed.append(view.view_id)
+        return failed
 
     def save_instrument(self, profile: AnchorsContract) -> AnchorsContract:
         """保存设备锚点配置。"""
