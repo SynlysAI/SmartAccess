@@ -17,6 +17,8 @@ DATA_TYPE_OPTIONS: dict[str, str] = {
     "other": "其它",
 }
 LEGACY_DATA_TYPE_ALIASES = {"raw_file": "other"}
+# 监听器默认匹配模式：只匹配常见日志文件，避免 * 全匹配导致误传目录内其他文件
+DEFAULT_WATCHER_PATTERNS: list[str] = ["*.log", "*.txt", "*.csv"]
 
 
 @dataclass(frozen=True)
@@ -53,7 +55,7 @@ class WatcherConfig:
     name: str
     type: str
     path: Path
-    patterns: list[str] = field(default_factory=lambda: ["*"])
+    patterns: list[str] = field(default_factory=lambda: list(DEFAULT_WATCHER_PATTERNS))
     recursive: bool = True
     data_type: str = "other"
     settle_seconds: int = 5
@@ -278,7 +280,7 @@ def _parse_watcher(raw_watcher: dict[str, Any], base_dir: Path) -> WatcherConfig
         监听器配置对象。
     """
 
-    raw_patterns = raw_watcher.get("patterns") or ["*"]
+    raw_patterns = raw_watcher.get("patterns") or list(DEFAULT_WATCHER_PATTERNS)
     if not isinstance(raw_patterns, list):
         raise ValueError("watchers.patterns 必须是列表")
     debounce = raw_watcher.get("update_debounce_seconds")

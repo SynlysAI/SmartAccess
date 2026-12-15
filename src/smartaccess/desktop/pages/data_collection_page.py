@@ -27,6 +27,7 @@ from PyQt6.QtWidgets import (
 from smartaccess.data_collection.config import (
     CollectionConfig,
     DATA_TYPE_OPTIONS,
+    DEFAULT_WATCHER_PATTERNS,
     WatcherConfig,
 )
 from smartaccess.data_collection.controller import CollectionRuntimeStatus
@@ -549,7 +550,7 @@ class WatcherDialog(QDialog):
         path_layout = QHBoxLayout()
         path_layout.addWidget(self._path, 1)
         path_layout.addWidget(browse_button)
-        self._patterns = QLineEdit("*")
+        self._patterns = QLineEdit(", ".join(DEFAULT_WATCHER_PATTERNS))
         self._data_type = NoWheelComboBox()
         for value, label in DATA_TYPE_OPTIONS.items():
             self._data_type.addItem(label, value)
