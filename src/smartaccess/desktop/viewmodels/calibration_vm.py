@@ -14,6 +14,15 @@ from .base import ViewModel
 class CalibrationViewModel(ViewModel):
     """校准页和运行时门面之间的适配层。"""
 
+    def automation_is_stub(self) -> bool:
+        """判断实际生效的自动化提供者是否为桩实现。
+
+        Returns:
+            为桩实现时返回 True，此时窗口列表为模拟数据且无法截图。
+        """
+
+        return self._facade.automation_is_stub()
+
     def discover_windows(self) -> list[WindowInfo]:
         """扫描可接入窗口。"""
 

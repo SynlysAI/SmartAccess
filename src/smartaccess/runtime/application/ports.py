@@ -103,6 +103,9 @@ class ProcessExecutorClient(Protocol):
 class AutomationProvider(Protocol):
     """目标软件 UI 自动化提供者协议。"""
 
+    # 是否为桩实现（不截图、不执行真实窗口操作），界面据此给出提示。
+    is_stub: bool
+
     def window_present(self, title_contains: str | None) -> bool:
         """判断目标窗口是否存在。"""
 

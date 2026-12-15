@@ -10,8 +10,8 @@ from PyQt6.QtWidgets import QMenu, QSystemTrayIcon
 class TrayController(QObject):
     """管理系统托盘图标、右键菜单和气泡通知。
 
-    主窗口关闭时最小化到托盘，云端远程任务与数据采集监听
-    可以在后台继续运行。
+    主窗口通过顶栏「缩到托盘」按钮隐藏到托盘后，云端远程任务与数据采集
+    监听可以在后台继续运行；关闭按钮（X）则是直接退出程序。
     """
 
     restore_requested = pyqtSignal()

@@ -355,6 +355,16 @@ class AppSettings(BaseModel):
         env_path.write_text(newline.join(lines) + newline, encoding="utf-8")
         return env_path
 
+    @classmethod
+    def env_file_exists(cls) -> bool:
+        """判断默认位置的 .env 配置文件是否已创建。
+
+        Returns:
+            当前工作目录或项目根目录下存在 .env 时返回 True。
+        """
+
+        return cls._env_file_path().exists()
+
     @staticmethod
     def _env_file_path() -> Path:
         """返回默认 .env 文件路径：优先当前工作目录，其次项目根目录。
