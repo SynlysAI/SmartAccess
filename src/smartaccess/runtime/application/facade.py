@@ -150,12 +150,23 @@ class RuntimeFacade:
 
         return RuntimeStatus(
             workspace_dir=Path(self._settings.workspace_dir),
-            automation_provider=self._settings.automation_provider,
+            automation_provider=(
+                "stub" if self.automation_is_stub() else self._settings.automation_provider
+            ),
             ocr_mode=self._settings.ocr_mode,
             platform_provider=self._settings.platform_provider,
             ai_text_provider=self._settings.ai_text_provider,
             ai_vision_provider=self._settings.ai_vision_provider,
         )
+
+    def automation_is_stub(self) -> bool:
+        """判断实际生效的自动化提供者是否为桩实现。
+
+        Returns:
+            为桩实现时返回 True，包括配置为 real 但初始化失败回退的情况。
+        """
+
+        return bool(getattr(self._automation, "is_stub", False))
 
     def workspace_dir(self) -> Path:
         """返回 工作区目录。"""

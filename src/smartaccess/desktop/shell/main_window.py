@@ -6,7 +6,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from PyQt6.QtCore import QEvent, QSize, Qt, QUrl
+from PyQt6.QtCore import QEvent, QSize, Qt, QTimer, QUrl
 from PyQt6.QtGui import QDesktopServices, QFont, QIcon, QPainter, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
@@ -32,6 +32,7 @@ from smartaccess.desktop.pages.monitoring_page import MonitoringPage
 from smartaccess.desktop.pages.settings_page import SystemSettingsPage
 from smartaccess.desktop.pages.template_page import TemplatePage
 from smartaccess.desktop.pages.workflow_page import WorkflowPage
+from smartaccess.desktop.shell.run_banner import RunBanner
 from smartaccess.desktop.shell.tray import TrayController
 from smartaccess.desktop.shell.updater import (
     UpdateError,
@@ -105,30 +106,27 @@ class MainWindow(QMainWindow):
         self._data_collection_page = None
         self._run_started_at: dict[str, datetime] = {}
         self._quitting = False
+        self._quit_confirming = False
         self._tray_hint_shown = False
 
         self._build_ui()
         self._restore_window_state()
         self._nav.setCurrentRow(0)
         self._build_tray()
+        self._run_banner = RunBanner(screen_anchor=self)
+        self._run_banner.clicked.connect(self._open_run_monitor)
         self._subscribe_runtime_events()
         self._logger.info("主窗口初始化完成")
 
     def closeEvent(self, event) -> None:  # noqa: N802
-        """关闭窗口时最小化到托盘；真正退出时保存 UI 状态。"""
+        """点关闭按钮时退出程序；有活跃任务时先确认，真正退出前保存 UI 状态。"""
 
-        if self._tray is not None and not self._quitting:
-            # 有关闭到托盘能力：点 X 只是隐藏窗口，后台继续运行
+        if not self._quitting:
+            # 延后到下一轮事件循环再确认，避免在关闭事件处理过程中嵌套模态对话框。
             event.ignore()
-            self._save_window_state()
-            self.hide()
-            if not self._tray_hint_shown:
-                self._tray.show_message(
-                    APP_NAME,
-                    "SmartAccess 已最小化到系统托盘，"
-                    "云端任务与数据采集监听将继续在后台运行。",
-                )
-                self._tray_hint_shown = True
+            if not self._quit_confirming:
+                self._quit_confirming = True
+                QTimer.singleShot(0, self._request_quit)
             return
         for index in range(self._stack.count()):
             page = self._stack.widget(index)
@@ -136,19 +134,22 @@ class MainWindow(QMainWindow):
             if callable(shutdown):
                 shutdown()
         self._save_window_state()
+        self._run_banner.close()
         super().closeEvent(event)
         # 全局关闭了"最后一个窗口即退出"，此处需显式退出应用
         QApplication.quit()
 
     def _build_tray(self) -> None:
-        """创建系统托盘并连接还原和退出动作。"""
+        """创建系统托盘并连接还原和退出动作；托盘不可用时隐藏「缩到托盘」按钮。"""
 
+        self._tray_button.setVisible(False)
         self._tray = TrayController(self.windowIcon(), self)
         if not self._tray.available:
             self._tray = None
             return
+        self._tray_button.setVisible(True)
         self._tray.restore_requested.connect(self.show_and_activate)
-        self._tray.quit_requested.connect(self._quit_from_tray)
+        self._tray.quit_requested.connect(self._request_quit)
 
     def _subscribe_runtime_events(self) -> None:
         """订阅运行时事件用于运行结束提醒。"""
@@ -168,9 +169,25 @@ class MainWindow(QMainWindow):
         self.raise_()
         self.activateWindow()
 
-    def _quit_from_tray(self) -> None:
-        """托盘退出入口：有活跃运行或采集监听时先确认再退出。"""
+    def _minimize_to_tray(self) -> None:
+        """隐藏窗口到系统托盘，云端任务与数据采集监听继续在后台运行。"""
 
+        if self._tray is None:
+            return
+        self._save_window_state()
+        self.hide()
+        if not self._tray_hint_shown:
+            self._tray.show_message(
+                APP_NAME,
+                "SmartAccess 已最小化到系统托盘，"
+                "云端任务与数据采集监听将继续在后台运行。点击托盘图标可还原。",
+            )
+            self._tray_hint_shown = True
+
+    def _request_quit(self) -> None:
+        """统一退出入口（关闭按钮与托盘菜单共用）：有活跃运行或采集监听时先确认。"""
+
+        self._quit_confirming = False
         if self._confirm_quit_with_active_work():
             return
         self._quitting = True
@@ -225,6 +242,7 @@ class MainWindow(QMainWindow):
         session_id = event.session_id
         if not session_id:
             return
+        self._update_run_banner(event, session_id)
         if event.name == RuntimeEventName.RUN_STARTED:
             self._run_started_at[session_id] = event.timestamp
             return
@@ -242,6 +260,82 @@ class MainWindow(QMainWindow):
             self._notify_run_failed(event, session, elapsed)
         else:
             self._notify_run_finished(event, session, elapsed)
+
+    def _update_run_banner(self, event: RuntimeEvent, session_id: str) -> None:
+        """按运行时事件维护执行期间的置顶悬浮条。
+
+        本地和云端发起的运行都提示：自动化正在控制鼠标键盘时，
+        操作电脑的人需要知道这是 SmartAccess 在操作。
+
+        Args:
+            event: 运行时事件。
+            session_id: 运行会话 ID。
+        """
+
+        banner = self._run_banner
+        if event.name == RuntimeEventName.RUN_STARTED:
+            banner.set_running(session_id, self._workflow_label(session_id), "")
+        elif event.name == RuntimeEventName.RUN_STEP_STARTED:
+            banner.set_running(
+                session_id,
+                self._workflow_label(session_id),
+                self._step_text(session_id, event),
+            )
+        elif event.name == RuntimeEventName.RUN_BLOCKED:
+            payload = event.payload
+            banner.set_blocked(
+                session_id, str(payload.get("reason") or payload.get("detail") or "")
+            )
+        elif event.name == RuntimeEventName.RUN_RECOVERED:
+            banner.clear_blocked(session_id)
+        elif event.name in _TERMINAL_EVENT_NAMES:
+            banner.remove(session_id)
+
+    def _workflow_label(self, session_id: str) -> str:
+        """获取运行会话的工作流展示名称。
+
+        Args:
+            session_id: 运行会话 ID。
+
+        Returns:
+            优先使用工作流名称，其次工作流 ID；会话不可见时回退为会话 ID 片段。
+        """
+
+        if self._facade is not None:
+            session = self._facade.get_session(session_id)
+            if session is not None:
+                return session.workflow_name or session.workflow_id
+        return session_id[:8]
+
+    def _step_text(self, session_id: str, event: RuntimeEvent) -> str:
+        """生成当前步骤的描述，含序号和总数。
+
+        Args:
+            session_id: 运行会话 ID。
+            event: 步骤开始事件。
+
+        Returns:
+            形如「第 3/7 步 click submit_button」的文本。
+        """
+
+        step_id = str(event.payload.get("step_id") or "")
+        action = str(event.payload.get("action") or "")
+        prefix = ""
+        if self._facade is not None:
+            session = self._facade.get_session(session_id)
+            if session is not None and session.steps:
+                for index, step in enumerate(session.steps, start=1):
+                    if step.step_id == step_id:
+                        prefix = f"第 {index}/{len(session.steps)} 步 "
+                        break
+        detail = " ".join(part for part in (action, step_id) if part)
+        return f"{prefix}{detail}" if detail else prefix.rstrip()
+
+    def _open_run_monitor(self) -> None:
+        """点击执行悬浮条时还原主窗口并切到运行监控页。"""
+
+        self.show_and_activate()
+        self._open_monitoring()
 
     def _notify_run_finished(
         self,
@@ -446,6 +540,15 @@ class MainWindow(QMainWindow):
         info_font.setBold(True)
         self._right_toggle.setFont(info_font)
 
+        self._tray_button = QPushButton("缩到托盘")
+        self._tray_button.setObjectName("Ghost")
+        self._tray_button.setToolTip(
+            "隐藏到系统托盘，云端任务与数据采集继续在后台运行；点击托盘图标可还原。\n"
+            "关闭程序请点窗口右上角的关闭按钮。"
+        )
+        self._tray_button.clicked.connect(self._minimize_to_tray)
+        self._tray_button.setVisible(False)
+
         layout.addStretch(1)
         user_text = self._user_text()
         if user_text:
@@ -453,6 +556,7 @@ class MainWindow(QMainWindow):
             user_label.setObjectName("PageHint")
             user_label.setToolTip(user_text)
             layout.addWidget(user_label)
+        layout.addWidget(self._tray_button)
         layout.addWidget(self._right_toggle)
         return bar
 
@@ -729,6 +833,14 @@ class MainWindow(QMainWindow):
 
         for row, (title, _hint) in enumerate(_NAV_ITEMS):
             if title == "运行监控":
+                self._nav.setCurrentRow(row)
+                return
+
+    def open_settings(self) -> None:
+        """切换到系统设置页，供首次启动引导等外部入口调用。"""
+
+        for row, (title, _hint) in enumerate(_NAV_ITEMS):
+            if title == "系统设置":
                 self._nav.setCurrentRow(row)
                 return
 

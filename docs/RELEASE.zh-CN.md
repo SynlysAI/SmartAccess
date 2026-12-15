@@ -110,7 +110,7 @@ python -c "import zipfile; n=set(zipfile.ZipFile(r'dist\SmartAccess-v1.4.2.zip')
 把 zip 解压到一个临时目录，运行里面的 `SmartAccess/run_desktop.exe`：
 
 - 十几秒后进程仍在、窗口标题为「SmartAccess 登录 - SmartAccess」、界面有响应，说明打包没有缺依赖；
-- 测完结束进程。程序关闭窗口会最小化到托盘，要结束进程而不是点关闭。
+- 测完结束进程。关闭窗口（X）即退出程序；「缩到托盘」只是隐藏窗口，要结束进程而不是点它。
 
 本次改动的页面（登录后的功能）最好在打包产物上再点一遍，源码环境跑通不代表打包产物一定正常。
 
@@ -180,7 +180,8 @@ python -c "from smartaccess.desktop.shell.updater import fetch_latest_release, i
 | --- | --- |
 | `docs/CHANGELOG.zh-CN.md` | 把顶部「未发布」段落改成「`## 日期 vX.Y.Z`」，并补齐这版全部变化 |
 | `README.md` | 新功能或大改时更新功能说明 |
-| `docs/用户群更新说明-vX.Y.Z.md` | 需要通知用户群时按 v1.2.2 那份的格式写 |
+| 飞书操作说明（[SmartAccess 完整功能使用说明](https://gcnpf55d0gns.feishu.cn/wiki/QzunwAUNLi6gc7kSA2JcciLvnke)） | 开头的「完整软件包」附件换成新 zip；「最新更新」高亮块与下面的更新条目整体替换成本版的（只保留当前版本）；下载地址改到新版本；再核对本版改动涉及的章节（2026-12-09 更新到 v1.4.2，涉及 2.1、6.12、第 9 章、第 12 章、13.11、15.5） |
+| `docs/用户群更新说明-vX.Y.Z.md` | 需要通知用户群时按 v1.2.2 那份的格式写（下载地址、操作说明链接、本次更新、升级方式、首次安装） |
 
 ## 9. 常见问题
 
@@ -206,4 +207,5 @@ python -c "from smartaccess.desktop.shell.updater import fetch_latest_release, i
 - [ ] `gh release create vX.Y.Z ... --notes-file ... --verify-tag`
 - [ ] `releases/latest` 指向新版本，附件 sha256 与本地一致，更新器代码实测能取到
 - [ ] `CHANGELOG.zh-CN.md` 的「未发布」已改成版本段落
+- [ ] 飞书操作说明的软件包附件、「最新更新」与下载地址已换成本版
 - [ ] 切回 develop

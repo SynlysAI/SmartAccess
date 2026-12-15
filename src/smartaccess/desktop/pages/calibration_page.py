@@ -115,6 +115,7 @@ class CalibrationPage(QWidget):
         self._instruments.customContextMenuRequested.connect(self._instrument_menu)
         self._views.currentIndexChanged.connect(self._on_view_selected)
 
+        self._refresh_stub_hint()
         self._discover()
         self._refresh_instruments()
 
@@ -122,6 +123,11 @@ class CalibrationPage(QWidget):
         """页面显示时刷新设备列表。"""
 
         self._refresh_instruments()
+
+    def _refresh_stub_hint(self) -> None:
+        """按实际生效的自动化提供者显示或隐藏模拟模式提示。"""
+
+        self._stub_hint.setVisible(self._vm.automation_is_stub())
 
     def _build_header(self) -> QHBoxLayout:
         """构建页面顶部区域。"""
@@ -177,6 +183,14 @@ class CalibrationPage(QWidget):
         window_title = QLabel("窗口")
         window_title.setObjectName("PageHint")
         layout.addWidget(window_title)
+        self._stub_hint = QLabel(
+            "当前为模拟模式（stub）：下方窗口列表为模拟数据，无法截图，也不会执行真实操作。"
+            "请在「系统设置」页将自动化提供者改为 real，保存后重启软件。"
+        )
+        self._stub_hint.setObjectName("PageHint")
+        self._stub_hint.setWordWrap(True)
+        self._stub_hint.setVisible(False)
+        layout.addWidget(self._stub_hint)
         self._window_filter = QLineEdit()
         self._window_filter.setPlaceholderText("输入关键字过滤窗口")
         self._window_filter.setClearButtonEnabled(True)
@@ -267,6 +281,7 @@ class CalibrationPage(QWidget):
         except Exception as exc:  # noqa: BLE001
             QMessageBox.critical(self, "扫描失败", str(exc))
             return
+        is_stub = self._vm.automation_is_stub()
         for window in windows:
             self._windows_data.append(
                 {
@@ -276,7 +291,8 @@ class CalibrationPage(QWidget):
                     "height": window.height,
                 }
             )
-            item = QListWidgetItem(f"{window.title}  ({window.width}x{window.height})")
+            prefix = "[模拟窗口] " if is_stub else ""
+            item = QListWidgetItem(f"{prefix}{window.title}  ({window.width}x{window.height})")
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(Qt.CheckState.Unchecked)
             self._windows.addItem(item)

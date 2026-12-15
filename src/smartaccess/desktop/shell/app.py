@@ -4,13 +4,18 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+from PyQt6.QtCore import QTimer
 from PyQt6.QtGui import QIcon
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtWidgets import QApplication, QMessageBox
 
 from smartaccess import APP_NAME, __version__
 from smartaccess.shared.config.settings import AppSettings
 from smartaccess.shared.logging import get_logger
+
+if TYPE_CHECKING:
+    from smartaccess.desktop.shell.main_window import MainWindow
 
 
 def _resolve_icon_path() -> Path | None:
@@ -408,6 +413,31 @@ def show_login_dialog(settings: AppSettings) -> bool:
     return True
 
 
+def _prompt_first_run_setup(window: MainWindow) -> None:
+    """首次启动且尚未创建 .env 时，引导用户完成配置。
+
+    Args:
+        window: 已显示的主窗口，用户选择「去设置页」时切换到系统设置页。
+    """
+
+    box = QMessageBox(window)
+    box.setIcon(QMessageBox.Icon.Information)
+    box.setWindowTitle("首次使用：请先完成配置")
+    box.setText(
+        "检测到尚未创建配置文件 .env，当前各服务均运行在模拟模式，"
+        "无法截图、识别和连接平台。\n\n"
+        "任选一种方式完成配置：\n"
+        "1. 打开「系统设置」页，填写设备 ID 与各服务连接信息，保存后重启软件生效；\n"
+        "2. 将程序目录下的 .envexample 复制为 .env，修改 SMARTACCESS_DEVICE_ID "
+        "并填入密钥后重启软件。"
+    )
+    go_button = box.addButton("去设置页", QMessageBox.ButtonRole.AcceptRole)
+    box.addButton("稍后再说", QMessageBox.ButtonRole.RejectRole)
+    box.exec()
+    if box.clickedButton() is go_button:
+        window.open_settings()
+
+
 def run_app(
     settings: AppSettings,
     facade: object | None = None,
@@ -426,7 +456,7 @@ def run_app(
 
     logger = get_logger()
     app = QApplication.instance() or QApplication(sys.argv)
-    # 主窗口关闭后最小化到系统托盘继续后台运行，退出走托盘菜单
+    # 隐藏到托盘后应用不退出；关闭按钮走 MainWindow.closeEvent 显式 quit
     app.setQuitOnLastWindowClosed(False)
     _set_windows_app_id()
     _configure_app_metadata(app)
@@ -442,6 +472,9 @@ def run_app(
         window.setWindowIcon(icon)
     window.show()
     logger.info("桌面主窗口已显示")
+    if not AppSettings.env_file_exists():
+        # 延后到事件循环启动后再弹，保证主窗口先完成渲染。
+        QTimer.singleShot(0, lambda: _prompt_first_run_setup(window))
     if single_instance is not None:
         single_instance.set_target(window)
     return app.exec()

@@ -12,6 +12,8 @@ from smartaccess.shared.contracts.anchors import AnchorView, AnchorsContract
 class StubAutomationProvider:
     """用于本地运行和服务验证的自动化提供者。"""
 
+    is_stub = True
+
     def __init__(self, *, window_title: str = "ElectroChem Console") -> None:
         """初始化 Stub 自动化提供者。
 

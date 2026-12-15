@@ -87,6 +87,8 @@ class _Input(ctypes.Structure):
 class Win32AutomationProvider:
     """面向 Windows 桌面软件的真实自动化提供者。"""
 
+    is_stub = False
+
     def __init__(self) -> None:
         """初始化 Win32 自动化提供者。"""
 
