@@ -13,14 +13,18 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import Request
 
 from smartaccess import __version__
+from smartaccess.shared.http_client import build_https_opener
 
 GITHUB_REPO = "SynlysAI/SmartAccess"
 RELEASE_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+RELEASES_PAGE_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
 _ASSET_PREFIX = "SmartAccess-v"
 _ASSET_SUFFIX = ".zip"
+# 统一走 certifi 信任链：系统证书存储缺根证书的机器也能访问 GitHub。
+_OPENER = build_https_opener()
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,7 +133,7 @@ def download_release(asset: ReleaseAsset, timeout: float = 120.0) -> Path:
     )
     digest = hashlib.sha256()
     try:
-        with urlopen(request, timeout=timeout) as response, partial.open("wb") as output:
+        with _OPENER.open(request, timeout=timeout) as response, partial.open("wb") as output:
             while True:
                 chunk = response.read(1024 * 1024)
                 if not chunk:
@@ -294,7 +298,7 @@ def _get_json(url: str, *, timeout: float) -> dict:
             "Accept": "application/vnd.github+json",
         },
     )
-    with urlopen(request, timeout=timeout) as response:  # noqa: S310
+    with _OPENER.open(request, timeout=timeout) as response:  # noqa: S310
         payload = json.loads(response.read().decode("utf-8"))
     if not isinstance(payload, dict):
         raise UpdateError("更新服务返回了无法识别的数据。")

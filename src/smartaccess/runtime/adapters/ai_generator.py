@@ -15,12 +15,8 @@ from urllib.request import Request, urlopen
 import yaml
 from pydantic import ValidationError
 
-try:  # pragma: no cover - optional dependency in packaged builds
-    import certifi
-except Exception:  # noqa: BLE001
-    certifi = None  # type: ignore[assignment]
-
 from smartaccess.shared.config.settings import DEFAULT_AI_USER_AGENT
+from smartaccess.shared.http_client import https_context
 from smartaccess.shared.contracts.anchors import AnchorsContract
 from smartaccess.shared.contracts.workflow import (
     DEFAULT_ACTION_WAIT_SECONDS,
@@ -978,15 +974,7 @@ class SmartAccessAiGenerator:
     def _https_context() -> ssl.SSLContext | None:
         """Build a stable HTTPS context that ignores broken system CA bundles."""
 
-        if certifi is None:
-            return ssl.create_default_context()
-        cafile = certifi.where()
-        if not cafile:
-            return ssl.create_default_context()
-        try:
-            return ssl.create_default_context(cafile=cafile)
-        except ssl.SSLError:
-            return ssl.create_default_context()
+        return https_context()
 
     @staticmethod
     def _format_transport_error(reason: Any) -> str:

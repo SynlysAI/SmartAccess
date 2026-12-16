@@ -35,6 +35,7 @@ from smartaccess.desktop.pages.workflow_page import WorkflowPage
 from smartaccess.desktop.shell.run_banner import RunBanner
 from smartaccess.desktop.shell.tray import TrayController
 from smartaccess.desktop.shell.updater import (
+    RELEASES_PAGE_URL,
     UpdateError,
     can_apply_update,
     download_release,
@@ -668,7 +669,30 @@ class MainWindow(QMainWindow):
         """
 
         self._reset_update_button()
-        QMessageBox.warning(self, "检查更新", message)
+        QMessageBox.warning(self, "检查更新", self._friendly_update_error(message))
+
+    @staticmethod
+    def _friendly_update_error(message: str) -> str:
+        """把检查/下载更新的底层错误翻译成用户可操作的提示。
+
+        Args:
+            message: 后台任务返回的错误文本。
+
+        Returns:
+            面向用户的提示；无法识别的错误原样返回。
+        """
+
+        manual = f"也可到 Releases 页面手动下载：\n{RELEASES_PAGE_URL}"
+        if "CERTIFICATE_VERIFY_FAILED" in message:
+            return (
+                "无法与 GitHub 建立安全连接（证书验证失败）。\n\n"
+                "请检查本机的网络、代理或安全软件设置后重试。" + manual
+            )
+        if "timed out" in message or "Timeout" in message:
+            return "连接 GitHub 超时，请检查网络后重试。" + manual
+        if "getaddrinfo" in message or "Name or service" in message:
+            return "无法解析 github.com，请检查网络连接。" + manual
+        return message
 
     def _reset_update_button(self) -> None:
         """恢复检查更新按钮状态。"""
