@@ -17,8 +17,28 @@ DATA_TYPE_OPTIONS: dict[str, str] = {
     "other": "其它",
 }
 LEGACY_DATA_TYPE_ALIASES = {"raw_file": "other"}
-# 监听器默认匹配模式：只匹配常见日志文件，避免 * 全匹配导致误传目录内其他文件
-DEFAULT_WATCHER_PATTERNS: list[str] = ["*.log", "*.txt", "*.csv"]
+# 各数据类型的默认匹配模式。日志类、报告类限定为常见文件类型，避免 * 全匹配
+# 把监听目录里的其他文件一并上传；未列出的类型（样品类、数据结果类、其它）格式因设备
+# 而异，默认匹配所有文件。
+DATA_TYPE_DEFAULT_PATTERNS: dict[str, list[str]] = {
+    "device_log": ["*.log", "*.txt", "*.csv"],
+    "report": ["*.txt", "*.csv", "*.doc", "*.docx", "*.pdf"],
+}
+MATCH_ALL_PATTERN = "*"
+
+
+def default_patterns_for(data_type: str) -> list[str]:
+    """返回指定数据类型对应的默认匹配模式。
+
+    Args:
+        data_type: DATA_TYPE_OPTIONS 中的数据类型值。
+
+    Returns:
+        该类型的默认匹配模式列表的新副本；未单独定义的类型返回 ["*"]。
+    """
+
+    patterns = DATA_TYPE_DEFAULT_PATTERNS.get(data_type)
+    return list(patterns) if patterns else [MATCH_ALL_PATTERN]
 
 
 @dataclass(frozen=True)
@@ -55,7 +75,7 @@ class WatcherConfig:
     name: str
     type: str
     path: Path
-    patterns: list[str] = field(default_factory=lambda: list(DEFAULT_WATCHER_PATTERNS))
+    patterns: list[str] = field(default_factory=lambda: [MATCH_ALL_PATTERN])
     recursive: bool = True
     data_type: str = "other"
     settle_seconds: int = 5
@@ -280,7 +300,8 @@ def _parse_watcher(raw_watcher: dict[str, Any], base_dir: Path) -> WatcherConfig
         监听器配置对象。
     """
 
-    raw_patterns = raw_watcher.get("patterns") or list(DEFAULT_WATCHER_PATTERNS)
+    data_type = _normalize_data_type(raw_watcher.get("data_type"))
+    raw_patterns = raw_watcher.get("patterns") or default_patterns_for(data_type)
     if not isinstance(raw_patterns, list):
         raise ValueError("watchers.patterns 必须是列表")
     debounce = raw_watcher.get("update_debounce_seconds")
@@ -290,7 +311,7 @@ def _parse_watcher(raw_watcher: dict[str, Any], base_dir: Path) -> WatcherConfig
         path=_resolve_path(_require_text(raw_watcher.get("path"), "watchers.path"), base_dir),
         patterns=[str(pattern).strip() for pattern in raw_patterns if str(pattern).strip()],
         recursive=bool(raw_watcher.get("recursive", True)),
-        data_type=_normalize_data_type(raw_watcher.get("data_type")),
+        data_type=data_type,
         settle_seconds=int(raw_watcher.get("settle_seconds", 5)),
         watch_updates=bool(raw_watcher.get("watch_updates", False)),
         update_debounce_seconds=int(debounce) if debounce is not None else None,

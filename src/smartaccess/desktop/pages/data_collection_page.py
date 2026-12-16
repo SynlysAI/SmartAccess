@@ -27,8 +27,8 @@ from PyQt6.QtWidgets import (
 from smartaccess.data_collection.config import (
     CollectionConfig,
     DATA_TYPE_OPTIONS,
-    DEFAULT_WATCHER_PATTERNS,
     WatcherConfig,
+    default_patterns_for,
 )
 from smartaccess.data_collection.controller import CollectionRuntimeStatus
 from smartaccess.data_collection.models import TerminalFailureItem
@@ -550,10 +550,14 @@ class WatcherDialog(QDialog):
         path_layout = QHBoxLayout()
         path_layout.addWidget(self._path, 1)
         path_layout.addWidget(browse_button)
-        self._patterns = QLineEdit(", ".join(DEFAULT_WATCHER_PATTERNS))
         self._data_type = NoWheelComboBox()
         for value, label in DATA_TYPE_OPTIONS.items():
             self._data_type.addItem(label, value)
+        self._patterns = QLineEdit(", ".join(default_patterns_for(self._current_data_type())))
+        # 用户手动编辑过匹配模式后，切换数据类型不再覆盖其输入。
+        self._patterns_user_edited = False
+        self._patterns.textEdited.connect(self._on_patterns_edited)
+        self._data_type.currentIndexChanged.connect(self._on_data_type_changed)
         self._recursive = QCheckBox("递归监听子目录")
         self._recursive.setChecked(True)
         self._settle_seconds = DataCollectionPage._create_spin_box(0, 3600, 5, "秒")
@@ -563,14 +567,17 @@ class WatcherDialog(QDialog):
         form.addRow("站点", self._site)
         form.addRow("类型", self._type)
         form.addRow("监听目录", path_layout)
-        form.addRow("匹配模式", self._patterns)
         form.addRow("数据类型", self._data_type)
+        form.addRow("匹配模式", self._patterns)
         form.addRow("扫描方式", self._recursive)
         form.addRow("稳定等待", self._settle_seconds)
         form.addRow("更新采集", self._watch_updates)
         form.addRow("更新防抖", self._debounce_seconds)
         layout.addLayout(form)
-        hint = QLabel("多个匹配模式用英文逗号分隔，例如：*.csv, *.json")
+        hint = QLabel(
+            "匹配模式随数据类型自动填入默认值：日志类为常见日志文件，报告类为常见报告文本，"
+            "其余类型为 *。多个模式用英文逗号分隔，手动修改后不再随数据类型联动。"
+        )
         hint.setObjectName("PageHint")
         layout.addWidget(hint)
         button_row = QHBoxLayout()
@@ -619,6 +626,8 @@ class WatcherDialog(QDialog):
             watcher: 待编辑的监听器配置。
         """
 
+        # 回填的是已保存的配置，视为用户自定义，切换数据类型时不覆盖。
+        self._patterns_user_edited = True
         self._name.setText(watcher.name)
         site_index = self._site.findData(watcher.site)
         self._site.setCurrentIndex(site_index if site_index >= 0 else 0)
@@ -633,6 +642,27 @@ class WatcherDialog(QDialog):
         self._settle_seconds.setValue(watcher.settle_seconds)
         self._watch_updates.setChecked(watcher.watch_updates)
         self._debounce_seconds.setValue(watcher.update_debounce_seconds or 0)
+
+    def _current_data_type(self) -> str:
+        """读取对话框当前选中的数据类型值。
+
+        Returns:
+            DATA_TYPE_OPTIONS 中的数据类型值。
+        """
+
+        return str(self._data_type.currentData() or "other")
+
+    def _on_patterns_edited(self, _text: str) -> None:
+        """用户手动编辑匹配模式后，标记为不再随数据类型联动。"""
+
+        self._patterns_user_edited = True
+
+    def _on_data_type_changed(self, _index: int) -> None:
+        """切换数据类型时，若用户未手动编辑过匹配模式，则填入该类型的默认模式。"""
+
+        if self._patterns_user_edited:
+            return
+        self._patterns.setText(", ".join(default_patterns_for(self._current_data_type())))
 
     def _choose_directory(self) -> None:
         """选择监听目录并回填路径输入框。"""
