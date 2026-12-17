@@ -241,8 +241,14 @@ function AnchorRow({
       </div>
       <div className="mt-1 pl-[22px] font-mono text-[11px] text-fg-muted">{roiText(target)}</div>
       <div className="mt-1.5 grid grid-cols-2 gap-1.5 pl-[22px]">
-        {precheck}
-        {region}
+        <label className="block text-[11px] text-fg-subtle">
+          校验
+          <span className="mt-0.5 block">{precheck}</span>
+        </label>
+        <label className="block text-[11px] text-fg-subtle">
+          校验区域
+          <span className="mt-0.5 block">{region}</span>
+        </label>
       </div>
     </div>
   )
