@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
+import { PlayCircle } from 'lucide-react'
 import { PageHeader } from '../../components/layout/PageHeader'
 import { api } from '../../lib/api'
 import { ACTIVE_STATUSES } from '../../lib/format'
@@ -13,6 +14,7 @@ import { SessionHeader } from './SessionHeader'
 import { SessionList } from './SessionList'
 import { StepTimeline } from './StepTimeline'
 
+/** 运行监控：左栏新建运行与会话列表，中栏当前会话，右栏实时日志。 */
 export function MonitoringPage() {
   const navigate = useNavigate()
   const params = useParams<{ session: string }>()
@@ -68,12 +70,12 @@ export function MonitoringPage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader title="运行监控" subtitle="选择工作流开始运行，查看步骤时间线、OCR 观测与实时日志" />
-      <div className="grid min-h-0 flex-1 grid-cols-[300px_minmax(0,1fr)_420px] grid-rows-[minmax(0,1fr)] gap-4">
-        <div className="flex min-h-0 flex-col gap-4">
+      <div className="grid min-h-0 flex-1 grid-cols-[280px_minmax(0,1fr)_400px] grid-rows-[minmax(0,1fr)]">
+        <aside className="flex min-h-0 flex-col border-r border-border bg-bg">
           <NewRunCard workflows={workflows} onStart={select} />
           <SessionList sessions={sessions} activeId={currentId} onSelect={select} />
-        </div>
-        <div className="flex min-h-0 flex-col gap-3 overflow-y-auto pr-1">
+        </aside>
+        <section className="flex min-h-0 flex-col bg-surface">
           {session ? (
             <>
               <SessionHeader
@@ -84,18 +86,21 @@ export function MonitoringPage() {
                 stopping={stopping}
                 key={live ? 'live' : 'done'}
               />
-              <ConfirmCard session={session} pending={confirmations} details={details} />
-              <StepTimeline session={session} details={details} />
+              <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+                <ConfirmCard session={session} pending={confirmations} details={details} />
+                <StepTimeline session={session} details={details} />
+              </div>
             </>
           ) : (
-            <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-border-strong py-16 text-center text-sm text-fg-muted">
-              选择左侧工作流开始一次运行
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 text-fg-subtle">
+              <PlayCircle className="h-8 w-8" strokeWidth={1.5} />
+              <div className="text-sm">在左侧选择工作流，开始一次运行</div>
             </div>
           )}
-        </div>
-        <div className="h-full min-h-0">
+        </section>
+        <aside className="min-h-0 border-l border-border">
           <RunLog entries={activeLogs} onClear={() => currentId && clearLogs(currentId)} />
-        </div>
+        </aside>
       </div>
     </div>
   )

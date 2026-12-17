@@ -6,10 +6,9 @@ import { useRunsStore } from '../../stores/runs'
 import { FirstRunBanner } from './FirstRunBanner'
 import { RunStatusBar } from './RunStatusBar'
 import { Sidebar } from './Sidebar'
-import { SystemStatusPopover } from './SystemStatusPopover'
 import { Toasts } from './Toasts'
 
-/** 应用外壳：侧栏 + 内容区 + 首次引导横幅 + 运行状态条 + 系统状态浮层 + 通知。 */
+/** 应用外壳：侧栏 + 内容区（页面自行控制布局）+ 首次引导横幅 + 运行状态条 + 通知。 */
 export function AppShell() {
   const navigate = useNavigate()
   const location = useLocation()
@@ -50,18 +49,13 @@ export function AppShell() {
   const section = useMemo(() => routeSection(location.pathname), [location.pathname])
 
   return (
-    <div className="flex h-full min-h-0 bg-bg text-fg">
+    <div className="flex h-full min-h-0 bg-surface text-fg">
       <Sidebar currentPath={location.pathname} onNavigate={(path) => navigate(path)} />
-      <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
-        <div className="absolute right-4 top-3 z-30">
-          <SystemStatusPopover />
-        </div>
+      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <FirstRunBanner onGoToSettings={() => navigate('/settings/basic')} />
-        <div className="flex min-h-0 flex-1 flex-col p-5">
-          <RunStatusBar onClick={() => navigate('/monitoring')} />
-          <div className="flex min-h-0 flex-1 flex-col">
-            <Outlet key={section} />
-          </div>
+        <RunStatusBar onClick={() => navigate('/monitoring')} />
+        <div className="flex min-h-0 flex-1 flex-col">
+          <Outlet key={section} />
         </div>
       </main>
       <Toasts />

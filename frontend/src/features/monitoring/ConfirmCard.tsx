@@ -19,7 +19,7 @@ export function ConfirmCard({
   const notify = useUiStore((state) => state.notify)
   if (session.status !== 'blocked') return null
   const blockedStep = session.steps.find((step) => step.status === 'blocked')
-  const request = pending.find((item) => item.session_id === session.session_id) ?? (pending.length ? pending[0] : null)
+  const request = pending.find((item) => item.session_id === session.session_id) ?? null
   const detail = blockedStep ? details[blockedStep.step_id] : undefined
   const reason = request?.reason ?? String(detail?.blocked?.reason ?? detail?.blocked?.detail ?? '工作流已阻塞')
   const incident = String(detail?.blocked?.incident_type ?? request?.incident_type ?? '')
@@ -38,7 +38,9 @@ export function ConfirmCard({
   }
 
   return (
-    <div className={`flex items-start gap-3 rounded-lg border p-3 ${needsReply ? 'border-danger/30 bg-danger-soft' : 'border-warning/30 bg-warning-soft'}`}>
+    <div
+      className={`mb-4 flex items-start gap-3 rounded-lg border p-4 ${needsReply ? 'border-danger/30 bg-danger-soft' : 'border-warning/30 bg-warning-soft'}`}
+    >
       {needsReply ? <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-danger" /> : <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warning" />}
       <div className="min-w-0 flex-1">
         <div className="text-sm font-semibold text-fg">{needsReply ? '需要人工确认' : (INCIDENT_LABEL[incident] ?? '运行阻塞')}</div>

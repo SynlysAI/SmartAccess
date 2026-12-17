@@ -24,10 +24,8 @@ export function RunStatusBar({ onClick }: { onClick: () => void }) {
       type="button"
       onClick={onClick}
       className={cn(
-        'mb-4 flex w-full items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm transition-colors',
-        blocked
-          ? 'border-danger/30 bg-danger-soft text-danger hover:bg-danger-soft/80'
-          : 'border-accent/20 bg-accent-soft text-accent hover:bg-accent-soft/80',
+        'flex h-9 shrink-0 items-center gap-2 border-b px-6 text-left text-sm transition-colors',
+        blocked ? 'border-danger/30 bg-danger-soft text-danger hover:bg-danger-soft/80' : 'border-accent/20 bg-accent-soft text-accent hover:bg-accent-soft/80',
       )}
     >
       {blocked ? <AlertTriangle className="h-4 w-4" /> : <Loader2 className="h-4 w-4 animate-spin" />}

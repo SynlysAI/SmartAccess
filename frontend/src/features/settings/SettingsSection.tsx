@@ -1,16 +1,9 @@
 import type { ReactNode } from 'react'
 import { Input, NumberInput, Select } from '../../components/ui/fields'
 
-export interface SettingFieldMeta {
-  key: string
-  section: string
-  label: string
-  kind: string
-}
+import type { SettingFieldMeta, Values } from './settingsTypes'
 
-export type Values = Record<string, string>
-
-const SECTION_ORDER = ['basic', 'defaults', 'ocr', 'ai', 'platform', 'network', 'about']
+const SECTION_ORDER = ['basic', 'defaults', 'ocr', 'ai', 'platform', 'network', 'status', 'about']
 
 export const SECTION_TITLE: Record<string, string> = {
   basic: '基础设置',
@@ -19,6 +12,7 @@ export const SECTION_TITLE: Record<string, string> = {
   ai: 'AI 服务',
   platform: 'SpecLabOS 平台',
   network: '网络与消息服务',
+  status: '系统状态',
   about: '关于与更新',
 }
 
@@ -59,14 +53,16 @@ export function SettingsSection({
   const subtitles = id === 'ai' ? ['文字模型（工作流生成）', '多模态模型（AI 辅助接入）'] : ['']
   return (
     <section>
+      {id === 'defaults' ? (
+        <div className="mb-3 text-xs text-fg-muted">动作等待与 OCR 参数用于新建工作流步骤；执行前图像相似度在新建或重新保存锚点配置时应用。</div>
+      ) : null}
       {groups.map((group, index) => (
         <div key={index} className="mb-4 overflow-hidden rounded-lg border border-border bg-surface">
-          <div className="border-b border-border px-4 py-3">
-            <div className="text-base font-semibold">{subtitles[index] || SECTION_TITLE[id]}</div>
-            {id === 'defaults' ? (
-              <div className="mt-0.5 text-xs text-fg-muted">动作等待与 OCR 参数用于新建工作流步骤；执行前图像相似度在新建或重新保存锚点配置时应用。</div>
-            ) : null}
-          </div>
+          {subtitles[index] ? (
+            <div className="border-b border-border px-4 py-3">
+              <div className="text-sm font-semibold text-fg">{subtitles[index]}</div>
+            </div>
+          ) : null}
           <div className="divide-y divide-border">
             {children && index === 0 ? children : null}
             {group.map((field) => (

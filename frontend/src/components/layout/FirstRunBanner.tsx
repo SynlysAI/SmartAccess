@@ -13,7 +13,7 @@ export function FirstRunBanner({ onGoToSettings }: { onGoToSettings: () => void 
   }, [envExists])
   if (envExists !== false || dismissed) return null
   return (
-    <div className="mx-5 mt-4 flex items-start gap-2 rounded-lg border border-warning/30 bg-warning-soft px-3 py-2 text-sm text-fg">
+    <div className="flex shrink-0 items-start gap-2 border-b border-warning/30 bg-warning-soft px-6 py-2 text-sm text-fg">
       <Info className="mt-0.5 h-4 w-4 shrink-0 text-warning" />
       <div className="flex-1">尚未创建配置文件 .env，当前各服务运行在模拟模式，无法截图、识别和连接平台。</div>
       <button type="button" className="text-xs font-medium text-warning hover:underline" onClick={onGoToSettings}>

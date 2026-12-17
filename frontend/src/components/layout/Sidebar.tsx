@@ -33,17 +33,17 @@ const GROUPS: NavGroup[] = [
     ],
   },
   { title: '数据', items: [{ path: '/collection', label: '数据采集', icon: Database }] },
-  { title: '其他', items: [{ path: '/settings', label: '系统设置', icon: Settings }] },
 ]
 
+/** 左侧导航：品牌区、分组导航、底部一个设置按钮（托盘可用时附带缩到托盘）。 */
 export function Sidebar({ currentPath, onNavigate }: { currentPath: string; onNavigate: (path: string) => void }) {
   const collapsed = useUiStore((state) => state.sidebarCollapsed)
   const toggleSidebar = useUiStore((state) => state.toggleSidebar)
   const bootstrap = useAppStore((state) => state.bootstrap)
   const notify = useUiStore((state) => state.notify)
   const isActive = (path: string) => currentPath === path || currentPath.startsWith(`${path}/`)
+  const settingsActive = currentPath.startsWith('/settings')
   const version = bootstrap?.version_display ?? ''
-  const connected = Boolean(bootstrap?.user?.username)
 
   const hideToTray = async () => {
     try {
@@ -53,8 +53,16 @@ export function Sidebar({ currentPath, onNavigate }: { currentPath: string; onNa
     }
   }
 
+  const iconButton =
+    'flex h-8 w-8 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-subtle hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40'
+
   return (
-    <aside className={cn('flex h-full shrink-0 flex-col border-r border-border bg-bg transition-[width] duration-200', collapsed ? 'w-[60px]' : 'w-[232px]')}>
+    <aside
+      className={cn(
+        'flex h-full shrink-0 flex-col border-r border-border bg-bg',
+        collapsed ? 'w-[60px]' : 'w-[232px]',
+      )}
+    >
       <div className={cn('flex h-12 items-center gap-2 px-3', collapsed && 'flex-col justify-center gap-1 px-0 py-2')}>
         <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-fg text-xs font-bold text-white">SA</div>
         {!collapsed ? (
@@ -66,20 +74,18 @@ export function Sidebar({ currentPath, onNavigate }: { currentPath: string; onNa
         <button
           type="button"
           aria-label={collapsed ? '展开侧栏' : '收起侧栏'}
+          title={collapsed ? '展开侧栏' : '收起侧栏'}
           onClick={toggleSidebar}
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-fg-subtle hover:bg-subtle hover:text-fg"
+          className={cn(iconButton, 'h-7 w-7')}
         >
           <PanelLeft className="h-4 w-4" />
         </button>
       </div>
-      <nav className="flex-1 overflow-y-auto px-2 py-2">
+
+      <nav className="flex-1 overflow-y-auto px-2 py-3">
         {GROUPS.map((group) => (
-          <div key={group.title} className="mb-3">
-            {collapsed ? (
-              <div className="mx-auto mb-1 h-px w-6 bg-border" />
-            ) : (
-              <div className="mb-1 px-2.5 text-xs text-fg-subtle">{group.title}</div>
-            )}
+          <div key={group.title} className="mb-4">
+            {collapsed ? <div className="mx-auto mb-1 h-px w-6 bg-border" /> : <div className="mb-1 px-2.5 text-xs text-fg-subtle">{group.title}</div>}
             {group.items.map((item) => {
               const active = isActive(item.path)
               const Icon = item.icon
@@ -110,32 +116,27 @@ export function Sidebar({ currentPath, onNavigate }: { currentPath: string; onNa
           </div>
         ))}
       </nav>
-      {!collapsed ? (
-        <div className="m-2 rounded-lg border border-border bg-surface p-2.5">
-          <div className="text-xs text-fg-subtle">执行端</div>
-          <div className="truncate text-sm font-medium" title={bootstrap?.device_id}>
-            {bootstrap?.device_id || '未配置设备 ID'}
-          </div>
-          <div className="mt-1.5 flex items-center justify-between">
-            <span className="flex items-center gap-1.5 text-xs text-fg-muted">
-              <span className={cn('h-1.5 w-1.5 rounded-full', connected ? 'bg-success' : 'bg-fg-subtle')} />
-              {connected ? '已登录平台' : '未登录平台'}
-            </span>
-            {bootstrap?.tray_available ? (
-              <Tooltip content="缩到托盘">
-                <button
-                  type="button"
-                  aria-label="缩到托盘"
-                  onClick={() => void hideToTray()}
-                  className="flex h-6 w-6 items-center justify-center rounded-md text-fg-muted hover:bg-subtle hover:text-fg"
-                >
-                  <Minus className="h-4 w-4" />
-                </button>
-              </Tooltip>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
+
+      <div className={cn('flex items-center gap-1 border-t border-border p-2', collapsed && 'flex-col')}>
+        <Tooltip content="系统设置">
+          <button
+            type="button"
+            aria-label="系统设置"
+            title="系统设置"
+            onClick={() => onNavigate('/settings/basic')}
+            className={cn(iconButton, settingsActive && 'bg-subtle text-fg')}
+          >
+            <Settings className="h-4 w-4" strokeWidth={1.75} />
+          </button>
+        </Tooltip>
+        {bootstrap?.tray_available ? (
+          <Tooltip content="缩到托盘">
+            <button type="button" aria-label="缩到托盘" title="缩到托盘" onClick={() => void hideToTray()} className={iconButton}>
+              <Minus className="h-4 w-4" />
+            </button>
+          </Tooltip>
+        ) : null}
+      </div>
     </aside>
   )
 }

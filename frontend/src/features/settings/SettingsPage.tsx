@@ -8,20 +8,9 @@ import { cn } from '../../lib/cn'
 import { useAppStore } from '../../stores/app'
 import { useUiStore } from '../../stores/ui'
 import { AboutSection } from './AboutSection'
-import { SECTION_TITLE, SettingsSection, orderedSections, type SettingFieldMeta, type Values } from './SettingsSection'
-
-interface SettingsResponse {
-  values: Values
-  options: Record<string, string[]>
-  fields: Record<string, SettingFieldMeta>
-  editable_keys: string[]
-  restart_required_keys: string[]
-  hot_apply_keys: string[]
-  env_file: string
-  env_file_exists: boolean
-  workspace_dir: string
-  user_settings_path: string
-}
+import { StatusSection } from './StatusSection'
+import { SECTION_TITLE, SettingsSection, orderedSections } from './SettingsSection'
+import type { SettingFieldMeta, SettingsResponse, Values } from './settingsTypes'
 
 /** 系统设置：二级侧栏 + 分区卡片 + 搜索过滤 + 底部保存栏。 */
 export function SettingsPage() {
@@ -103,10 +92,11 @@ export function SettingsPage() {
   }
 
   const sections = orderedSections().filter((id) => id !== 'about' || !keyword)
+  const editable = section !== 'about' && section !== 'status'
   const envFileDir = (data?.env_file ?? '').replace(/[\\/][^\\/]*$/, '')
 
   return (
-    <div className="-m-5 flex min-h-0 flex-1">
+    <div className="flex min-h-0 flex-1">
       <aside className="flex w-[240px] shrink-0 flex-col border-r border-border bg-bg p-3">
         <button
           type="button"
@@ -152,6 +142,11 @@ export function SettingsPage() {
             </div>
           ) : section === 'about' ? (
             <AboutSection envFileDir={envFileDir} />
+          ) : section === 'status' ? (
+            <>
+              <div className="mb-4 text-xl font-semibold">{SECTION_TITLE.status}</div>
+              <StatusSection data={data} />
+            </>
           ) : (
             <>
               <div className="mb-4 text-xl font-semibold">{SECTION_TITLE[section] ?? '系统设置'}</div>
@@ -174,7 +169,7 @@ export function SettingsPage() {
             </>
           )}
         </div>
-        {section !== 'about' && !keyword ? (
+        {editable && !keyword ? (
           <div className="flex items-center justify-between gap-3 border-t border-border bg-surface px-5 py-3">
             <div className="text-xs text-fg-muted">
               {data?.user_settings_path ?? ''}
