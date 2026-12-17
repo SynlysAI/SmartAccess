@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { ArrowLeft, ImagePlus, Sparkles, UploadCloud } from 'lucide-react'
+import { ArrowLeft, ImagePlus, UploadCloud } from 'lucide-react'
 import { Button } from '../../components/ui/Button'
 import { ConfirmDialog } from '../../components/ui/Dialog'
 import { Menu } from '../../components/ui/Menu'
@@ -23,7 +23,7 @@ import {
 } from '../../lib/devices'
 import type { InstrumentDetail } from '../../types/api'
 import { useUiStore } from '../../stores/ui'
-import { AnchorInspector } from './AnchorInspector'
+import { AnchorTable } from './AnchorTable'
 import { AiAssistDialog } from './AiAssistDialog'
 import { OcrPreviewDialog } from './OcrPreviewDialog'
 import { PromptDialog } from './PromptDialog'
@@ -32,8 +32,11 @@ import { WindowScanner } from './WindowScanner'
 
 const DEFAULT_ROI = { x: 60, y: 80, width: 180, height: 70 }
 const IMAGE_FILTER = '图片文件 (*.png *.jpg *.jpeg *.webp *.gif);;所有文件 (*.*)'
+const DEFAULT_TABLE_HEIGHT = 264
+const MIN_TABLE_HEIGHT = 120
+const MIN_CANVAS_HEIGHT = 240
 
-/** 设备接入编辑页：左栏设备信息/窗口扫描，中栏视图与 ROI 画布，右栏锚点。 */
+/** 设备接入编辑页：左栏设备信息/窗口扫描，右侧上方为视图与 ROI 画布，下方为锚点表格。 */
 export function DeviceEditorPage() {
   const navigate = useNavigate()
   const params = useParams<{ id: string }>()
@@ -56,6 +59,8 @@ export function DeviceEditorPage() {
   const [confirmDeleteDevice, setConfirmDeleteDevice] = useState(false)
   const [stub, setStub] = useState(false)
   const [ready, setReady] = useState(isNew)
+  const areaRef = useRef<HTMLElement>(null)
+  const [tableHeight, setTableHeight] = useState(DEFAULT_TABLE_HEIGHT)
 
   const current = views.find((view) => view.viewId === currentViewId) ?? views[0] as ViewDraft
   const validation = deviceId ? validateDeviceId(deviceId) : { ok: false, message: '' }
@@ -355,6 +360,22 @@ export function DeviceEditorPage() {
 
   const viewTabs = useMemo(() => views.map((view) => ({ value: view.viewId, label: view.viewId })), [views])
 
+  // 拖动画布与锚点表之间的分隔条：向上拖增高表格，画布至少保留 MIN_CANVAS_HEIGHT
+  const startResizeTable = (event: ReactPointerEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    const startY = event.clientY
+    const startHeight = tableHeight
+    const areaHeight = areaRef.current?.getBoundingClientRect().height ?? 0
+    const maxHeight = Math.max(MIN_TABLE_HEIGHT, areaHeight - MIN_CANVAS_HEIGHT)
+    const onMove = (move: PointerEvent) => setTableHeight(Math.min(maxHeight, Math.max(MIN_TABLE_HEIGHT, startHeight + (startY - move.clientY))))
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+  }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader
@@ -377,9 +398,9 @@ export function DeviceEditorPage() {
           </>
         }
       />
-      <div className="grid min-h-0 flex-1 grid-cols-[300px_minmax(0,1fr)_420px] grid-rows-[minmax(0,1fr)]">
+      <div className="flex min-h-0 flex-1">
         {/* 左栏 */}
-        <aside className="flex min-h-0 flex-col border-r border-border bg-bg">
+        <aside className="flex w-[300px] shrink-0 flex-col border-r border-border bg-bg">
           <div className="border-b border-border p-4">
             <div className="mb-2 text-xs font-medium text-fg-subtle">设备信息</div>
             <label className="block text-xs text-fg-muted">
@@ -421,60 +442,57 @@ export function DeviceEditorPage() {
           <WindowScanner viewId={current.viewId} stub={stub} onCaptured={onCaptured} onTitlePicked={onTitlePicked} onStubDetected={setStub} />
         </aside>
 
-        {/* 中栏 */}
-        <section className="flex min-h-0 flex-col bg-surface">
-          <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border px-4">
-            <div className="flex min-w-0 items-center gap-2">
-              <Tabs value={current.viewId} onChange={setCurrentViewId} items={viewTabs} />
-              <Button variant="ghost" size="sm" onClick={() => setPrompt({ kind: 'view' })}>
-                + 新增视图
-              </Button>
-              <Menu
-                items={[{ label: '删除视图', danger: true, hidden: current.viewId === 'main', onSelect: () => setConfirmDeleteView(true) }]}
-              />
+        {/* 右侧：上方视图画布，下方锚点表格，中间分隔条可拖动 */}
+        <section ref={areaRef} className="flex min-h-0 min-w-0 flex-1 flex-col bg-surface">
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border px-4">
+              <div className="flex min-w-0 items-center gap-2">
+                <Tabs value={currentViewId} onChange={setCurrentViewId} items={viewTabs} />
+                <Button variant="ghost" size="sm" onClick={() => setPrompt({ kind: 'view' })}>
+                  + 新增视图
+                </Button>
+                <Menu items={[{ label: '删除视图', danger: true, hidden: current.viewId === 'main', onSelect: () => setConfirmDeleteView(true) }]} />
+              </div>
+              <label className="flex shrink-0 items-center gap-2 text-xs text-fg-muted">
+                视图窗口标题
+                <input
+                  value={current.title}
+                  onChange={(event) => updateView(current.viewId, { title: event.target.value })}
+                  placeholder="该视图对应的目标窗口标题"
+                  className="h-7 w-56 rounded-md border border-transparent bg-transparent px-2 text-xs text-fg truncate hover:border-border-strong focus:border-accent focus:outline-none"
+                />
+              </label>
             </div>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <Button variant="ghost" size="sm" onClick={() => setPrompt({ kind: 'anchor' })}>
-                + 添加锚点
-              </Button>
-              <Button variant="ghost" size="sm" disabled={aiBusy} onClick={() => { setAiError(null); setAiOpen(true) }}>
-                <Sparkles className="h-3.5 w-3.5" />
-                AI 辅助接入
-              </Button>
-              <Button variant="ghost" size="sm" onClick={() => void runOcrPreview()}>
-                校验预览
-              </Button>
-            </div>
+            {!ready ? (
+              <div className="flex flex-1 items-center justify-center text-sm text-fg-subtle">加载中…</div>
+            ) : (
+              <RoiCanvas image={current.capture} imageSize={imageSize} rois={current.rois} selectedId={selectedAnchorId} onSelect={setSelectedAnchorId} onChange={changeRois} onContextRoi={onContextRoi} />
+            )}
           </div>
-          <label className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-1.5 text-xs text-fg-muted">
-            视图窗口标题
-            <input
-              value={current.title}
-              onChange={(event) => updateView(current.viewId, { title: event.target.value })}
-              placeholder="该视图对应的目标窗口标题"
-              className="h-7 flex-1 rounded-md border border-transparent bg-transparent px-2 text-xs text-fg hover:border-border-strong focus:border-accent focus:outline-none"
-            />
-          </label>
-          {!ready ? <div className="p-6 text-sm text-fg-subtle">加载中…</div> : <RoiCanvas image={current.capture} imageSize={imageSize} rois={current.rois} selectedId={selectedAnchorId} onSelect={setSelectedAnchorId} onChange={changeRois} onContextRoi={onContextRoi} />}
-        </section>
-
-        {/* 右栏 */}
-        <aside className="flex min-h-0 flex-col border-l border-border">
-          <AnchorInspector
-            anchors={current.anchors}
-            rois={current.rois}
-            selectedId={selectedAnchorId}
-            onSelect={setSelectedAnchorId}
-            onRename={renameAnchor}
-            onPrecheckChange={setPrecheck}
-            onValidationRegionChange={setValidationRegion}
-            onDelete={deleteAnchor}
-            onAdd={() => setPrompt({ kind: 'anchor' })}
-            onAiAssist={() => { setAiError(null); setAiOpen(true) }}
-            onOcrPreview={() => void runOcrPreview()}
-            aiReasoning={aiReasoning}
+          <div
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="调整锚点表高度"
+            onPointerDown={startResizeTable}
+            className="h-1 w-full shrink-0 cursor-row-resize bg-border transition-colors hover:bg-accent/50"
           />
-        </aside>
+          <div className="flex shrink-0 flex-col" style={{ height: tableHeight }}>
+            <AnchorTable
+              anchors={current.anchors}
+              rois={current.rois}
+              selectedId={selectedAnchorId}
+              onSelect={setSelectedAnchorId}
+              onRename={renameAnchor}
+              onPrecheckChange={setPrecheck}
+              onValidationRegionChange={setValidationRegion}
+              onDelete={deleteAnchor}
+              onAdd={() => setPrompt({ kind: 'anchor' })}
+              onAiAssist={() => { setAiError(null); setAiOpen(true) }}
+              onOcrPreview={() => void runOcrPreview()}
+              aiReasoning={aiReasoning}
+            />
+          </div>
+        </section>
       </div>
 
       <PromptDialog

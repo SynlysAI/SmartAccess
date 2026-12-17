@@ -6,15 +6,21 @@ import { roiText, type Roi } from '../../lib/devices'
 
 const MIN_ZOOM = 0.25
 const MAX_ZOOM = 4
+const ZOOM_STEP = 1.15
 const HANDLE = 10
 const HANDLES: Handle[] = ['nw', 'ne', 'sw', 'se']
+
+interface Viewport {
+  zoom: number
+  offset: Point
+}
 
 type Drag =
   | { kind: 'move'; id: string; start: Point; original: Rect }
   | { kind: 'resize'; id: string; handle: Handle; start: Point; original: Rect }
-  | { kind: 'pan'; start: Point; originalOffset: Point }
+  | { kind: 'pan'; startLocal: Point; originalOffset: Point }
 
-/** ROI 截图画布：适应/缩放/平移，拖动与四角缩放 ROI，右键删除，底部坐标读数。 */
+/** ROI 截图画布：适应/以鼠标为中心缩放/平移，拖动与四角缩放 ROI，右键删除，底部坐标读数。 */
 export function RoiCanvas({
   image,
   imageSize,
@@ -34,20 +40,29 @@ export function RoiCanvas({
 }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [container, setContainer] = useState<Size>({ width: 0, height: 0 })
-  const [zoom, setZoom] = useState(1)
-  const [offset, setOffset] = useState<Point>({ x: 0, y: 0 })
+  // zoom 与 offset 必须一起更新，否则缩放锚点（鼠标下的点）会对不上
+  const [viewport, setViewport] = useState<Viewport>({ zoom: 1, offset: { x: 0, y: 0 } })
   const [cursor, setCursor] = useState<Point | null>(null)
   const [draft, setDraft] = useState<Roi | null>(null)
   const drag = useRef<Drag | null>(null)
 
+  const { zoom, offset } = viewport
   const fit = fitScale(imageSize, container)
   const scale = fit * zoom
 
-  // 图片尺寸或容器变化时重新居中
+  const centeredOffset = (at: number): Point => ({ x: (container.width - imageSize.width * at) / 2, y: (container.height - imageSize.height * at) / 2 })
+
+  // 新截图：重置缩放并居中
   useEffect(() => {
-    setOffset({ x: (container.width - imageSize.width * scale) / 2, y: (container.height - imageSize.height * scale) / 2 })
+    setViewport({ zoom: 1, offset: centeredOffset(fitScale(imageSize, container)) })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [imageSize.width, imageSize.height, container.width, container.height, zoom])
+  }, [imageSize.width, imageSize.height])
+
+  // 容器尺寸变化：保持缩放重新居中；滚轮缩放不走这里，保持鼠标下的点不动
+  useEffect(() => {
+    setViewport((prev) => ({ ...prev, offset: centeredOffset(fitScale(imageSize, container) * prev.zoom) }))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [container.width, container.height])
 
   useEffect(() => {
     const element = containerRef.current
@@ -60,24 +75,20 @@ export function RoiCanvas({
     return () => observer.disconnect()
   }, [])
 
-  const toImage = useCallback(
-    (event: { clientX: number; clientY: number }): Point => {
-      const bounds = containerRef.current?.getBoundingClientRect()
-      const local = { x: event.clientX - (bounds?.left ?? 0), y: event.clientY - (bounds?.top ?? 0) }
-      return screenToImage(local, scale, offset)
-    },
-    [scale, offset],
-  )
+  const toLocal = (event: { clientX: number; clientY: number }): Point => {
+    const bounds = containerRef.current?.getBoundingClientRect()
+    return { x: event.clientX - (bounds?.left ?? 0), y: event.clientY - (bounds?.top ?? 0) }
+  }
+
+  const toImage = useCallback((event: { clientX: number; clientY: number }): Point => screenToImage(toLocal(event), scale, offset), [scale, offset])
 
   const applyZoom = (next: number, anchor?: Point) => {
     const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next))
     if (clamped === zoom) return
-    const bounds = containerRef.current?.getBoundingClientRect()
-    const anchorScreen = anchor ? { x: anchor.x - (bounds?.left ?? 0), y: anchor.y - (bounds?.top ?? 0) } : { x: container.width / 2, y: container.height / 2 }
+    const anchorScreen = anchor ?? { x: container.width / 2, y: container.height / 2 }
     const imagePoint = screenToImage(anchorScreen, scale, offset)
     const nextScale = fit * clamped
-    setZoom(clamped)
-    setOffset({ x: anchorScreen.x - imagePoint.x * nextScale, y: anchorScreen.y - imagePoint.y * nextScale })
+    setViewport({ zoom: clamped, offset: { x: anchorScreen.x - imagePoint.x * nextScale, y: anchorScreen.y - imagePoint.y * nextScale } })
   }
 
   // React 的 onWheel 是被动监听，preventDefault 无效；Ctrl+滚轮必须用非被动原生监听拦截浏览器缩放
@@ -87,7 +98,7 @@ export function RoiCanvas({
     const onWheel = (event: WheelEvent) => {
       if (!event.ctrlKey) return
       event.preventDefault()
-      applyZoom(zoom * (event.deltaY < 0 ? 1.15 : 1 / 1.15), { x: event.clientX, y: event.clientY })
+      applyZoom(zoom * (event.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP), toLocal(event))
     }
     element.addEventListener('wheel', onWheel, { passive: false })
     return () => element.removeEventListener('wheel', onWheel)
@@ -113,7 +124,7 @@ export function RoiCanvas({
       return
     }
     if (zoom > 1) {
-      drag.current = { kind: 'pan', start: point, originalOffset: offset }
+      drag.current = { kind: 'pan', startLocal: toLocal(event), originalOffset: offset }
     } else {
       onSelect(null)
     }
@@ -128,12 +139,8 @@ export function RoiCanvas({
     const current = drag.current
     if (!current) return
     if (current.kind === 'pan') {
-      const bounds = containerRef.current?.getBoundingClientRect()
-      const local = { x: event.clientX - (bounds?.left ?? 0), y: event.clientY - (bounds?.top ?? 0) }
-      setOffset({
-        x: current.originalOffset.x + (local.x - (current.start.x * scale + current.originalOffset.x)),
-        y: current.originalOffset.y + (local.y - (current.start.y * scale + current.originalOffset.y)),
-      })
+      const local = toLocal(event)
+      setViewport((prev) => ({ ...prev, offset: { x: current.originalOffset.x + (local.x - current.startLocal.x), y: current.originalOffset.y + (local.y - current.startLocal.y) } }))
       return
     }
     const dx = point.x - current.start.x
@@ -155,7 +162,7 @@ export function RoiCanvas({
   const display = (roi: Roi) => (draft?.id === roi.id ? draft : roi)
   const selectedRoi = rois.find((roi) => roi.id === selectedId) ?? null
 
-  const fitToContainer = () => setZoom(1)
+  const fitToContainer = () => setViewport({ zoom: 1, offset: centeredOffset(fit) })
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -242,7 +249,7 @@ export function RoiCanvas({
             <Maximize2 className="h-3 w-3" />
             适应
           </button>
-          <span className="w-11 text-center font-mono tabular-nums">{Math.round(scale * 100)}%</span>
+          <span className="w-11 text-center font-mono tabular-nums">{image ? `${Math.round(scale * 100)}%` : '—'}</span>
           <button type="button" aria-label="放大" onClick={() => applyZoom(zoom * 1.25)} className="flex h-6 w-6 items-center justify-center rounded-md hover:bg-subtle">
             <Plus className="h-3.5 w-3.5" />
           </button>
