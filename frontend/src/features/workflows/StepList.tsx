@@ -1,33 +1,43 @@
-import { Plus, Clock } from 'lucide-react'
-import { Checkbox, NumberInput } from '../../components/ui/fields'
+import { Clock, Plus, Settings2 } from 'lucide-react'
+import { Checkbox, NumberInput, Select } from '../../components/ui/fields'
 import { Menu } from '../../components/ui/Menu'
-import { ACTION_LABEL } from '../../lib/format'
-import { summaryOf, type StepRow } from '../../lib/workflowSteps'
+import { STEP_ACTIONS } from '../../lib/workflowSteps'
+import { summaryOf, type StepAction, type StepRow } from '../../lib/workflowSteps'
 import { cn } from '../../lib/cn'
 
-/** 列模板：序号 / 动作 / 锚点与参数摘要 / 动作后等待 / 执行前确认 / 行菜单。 */
-const COLUMNS = 'grid grid-cols-[24px_64px_minmax(0,1fr)_124px_64px_28px] items-center gap-3'
+export interface AnchorOption {
+  viewId: string
+  anchorIds: string[]
+}
 
-/** 左栏步骤列表：带表头的网格行，等待秒数与执行前确认可就地编辑。 */
+/** 列模板：序号 / 动作 / 视图 / 锚点 / 参数摘要 / 配置 / 动作后等待 / 执行前确认 / 行菜单。 */
+const COLUMNS = 'grid grid-cols-[28px_104px_104px_minmax(120px,1fr)_minmax(140px,1.4fr)_28px_92px_64px_28px] items-center gap-2'
+
+/** 步骤表格：动作、视图、锚点在行内下拉选择，参数摘要双击或点配置按钮打开参数弹窗。 */
 export function StepList({
   rows,
   selectedIndex,
+  anchorsByView,
   onSelect,
   onUpdate,
   onMove,
   onDelete,
   onAddAction,
   onAddWait,
+  onConfigure,
 }: {
   rows: StepRow[]
   selectedIndex: number
+  anchorsByView: AnchorOption[]
   onSelect: (index: number) => void
   onUpdate: (index: number, patch: Partial<StepRow>) => void
   onMove: (from: number, to: number) => void
   onDelete: (index: number) => void
   onAddAction: () => void
   onAddWait: () => void
+  onConfigure: (index: number) => void
 }) {
+  const views = anchorsByView.length ? anchorsByView : [{ viewId: 'main', anchorIds: [] as string[] }]
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
@@ -46,7 +56,10 @@ export function StepList({
       <div className={`${COLUMNS} shrink-0 border-b border-border bg-subtle/60 px-4 py-1.5 text-[11px] text-fg-subtle`}>
         <span className="text-right">#</span>
         <span>动作</span>
-        <span>锚点 / 参数</span>
+        <span>视图</span>
+        <span>锚点</span>
+        <span title="双击打开参数配置">参数</span>
+        <span />
         <span title="动作执行完成后再等待的秒数">动作后等待</span>
         <span title="勾选后该步骤执行前会弹窗等待人工确认">执行前确认</span>
         <span />
@@ -56,36 +69,86 @@ export function StepList({
         {rows.map((row, index) => {
           const active = index === selectedIndex
           const wait = row.action === 'wait'
+          const anchorIds = views.find((view) => view.viewId === row.viewId)?.anchorIds ?? []
           return (
             <div
               key={index}
               role="button"
               tabIndex={0}
               onClick={() => onSelect(index)}
-              className={cn(`${COLUMNS} border-b border-border px-4 py-2 transition-colors hover:bg-subtle/60`, active && 'bg-subtle')}
+              className={cn(`${COLUMNS} border-b border-border px-4 py-1.5 transition-colors hover:bg-subtle/60`, active && 'bg-subtle')}
             >
               <span className="text-right text-xs text-fg-subtle tabular-nums">{index + 1}</span>
-              <span className="truncate text-sm font-medium">{ACTION_LABEL[row.action] ?? row.action}</span>
-              <span className="min-w-0 truncate text-xs text-fg-muted">
-                {wait ? null : (
-                  <span className="font-mono">
-                    {row.viewId !== 'main' ? `${row.viewId} / ` : ''}
-                    {row.anchorId ?? <span className="text-danger">未选锚点</span>}
-                    {' · '}
-                  </span>
-                )}
+              <span onClick={(event) => event.stopPropagation()}>
+                <Select value={row.action} onChange={(event) => onUpdate(index, { action: event.target.value as StepAction })} className="h-7 px-1.5 text-xs">
+                  {STEP_ACTIONS.map((action) => (
+                    <option key={action.value} value={action.value}>
+                      {action.label}
+                    </option>
+                  ))}
+                </Select>
+              </span>
+              {wait ? (
+                <span className="text-xs text-fg-subtle">—</span>
+              ) : (
+                <span onClick={(event) => event.stopPropagation()}>
+                  <Select value={row.viewId} onChange={(event) => onUpdate(index, { viewId: event.target.value, anchorId: null })} className="h-7 px-1.5 text-xs">
+                    {views.map((view) => (
+                      <option key={view.viewId} value={view.viewId}>
+                        {view.viewId}
+                      </option>
+                    ))}
+                  </Select>
+                </span>
+              )}
+              {wait ? (
+                <span className="text-xs text-fg-subtle">—</span>
+              ) : (
+                <span onClick={(event) => event.stopPropagation()}>
+                  <Select
+                    value={row.anchorId ?? ''}
+                    onChange={(event) => onUpdate(index, { anchorId: event.target.value || null })}
+                    className={cn('h-7 px-1.5 text-xs', !row.anchorId && 'border-danger')}
+                  >
+                    <option value="">选择锚点</option>
+                    {anchorIds.map((id) => (
+                      <option key={id} value={id}>
+                        {id}
+                      </option>
+                    ))}
+                  </Select>
+                </span>
+              )}
+              <span
+                className="min-w-0 cursor-pointer truncate text-xs text-fg-muted"
+                title="双击配置参数"
+                onDoubleClick={(event) => {
+                  event.stopPropagation()
+                  onConfigure(index)
+                }}
+              >
                 {summaryOf(row)}
               </span>
+              <button
+                type="button"
+                aria-label="配置参数"
+                title="配置参数"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  onConfigure(index)
+                }}
+                className="flex h-6 w-6 items-center justify-center rounded-md text-fg-subtle hover:bg-subtle hover:text-fg"
+              >
+                <Settings2 className="h-3.5 w-3.5" />
+              </button>
               <label className="flex items-center gap-1 text-xs text-fg-subtle" onClick={(event) => event.stopPropagation()}>
                 <NumberInput
-                  value={wait ? '' : row.waitSeconds}
+                  value={row.waitSeconds}
                   step={0.5}
                   min={0}
                   max={3600}
-                  disabled={wait}
-                  placeholder="-"
                   onChange={(event) => onUpdate(index, { waitSeconds: Number(event.target.value) })}
-                  className="h-6 w-16 text-xs"
+                  className="h-6 w-14 text-xs"
                 />
                 s
               </label>
