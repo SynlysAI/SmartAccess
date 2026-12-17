@@ -12,3 +12,6 @@ workspace_v2
 .vscode
 /runtime/
 dist
+
+frontend/node_modules/
+frontend/dist/

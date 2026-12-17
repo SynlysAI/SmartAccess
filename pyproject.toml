@@ -21,6 +21,7 @@ dependencies = [
 [project.optional-dependencies]
 desktop = [
   "PyQt6>=6.6,<7",
+  "PyQt6-WebEngine>=6.6,<7",
 ]
 serve = [
   "uvicorn[standard]>=0.29,<1",
