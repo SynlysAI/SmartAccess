@@ -5,6 +5,7 @@ import { DeviceListPage } from './features/devices/DeviceListPage'
 import { MonitoringPage } from './features/monitoring/MonitoringPage'
 import { PlaceholderPage } from './features/PlaceholderPage'
 import { SettingsPage } from './features/settings/SettingsPage'
+import { TemplatesPage } from './features/templates/TemplatesPage'
 import { WorkflowEditorPage } from './features/workflows/WorkflowEditorPage'
 import { WorkflowListPage } from './features/workflows/WorkflowListPage'
 
@@ -19,7 +20,7 @@ export function App() {
         <Route path="workflows/:id" element={<WorkflowEditorPage />} />
         <Route path="monitoring" element={<MonitoringPage />} />
         <Route path="monitoring/:session" element={<MonitoringPage />} />
-        <Route path="templates" element={<PlaceholderPage title="模板/平台" />} />
+        <Route path="templates" element={<TemplatesPage />} />
         <Route path="overview" element={<PlaceholderPage title="运行概览" />} />
         <Route path="collection" element={<PlaceholderPage title="数据采集" />} />
         <Route path="settings/:section?" element={<SettingsPage />} />

@@ -39,7 +39,7 @@ export function sourceTone(record: TemplateRecordLike): 'neutral' | 'accent' | '
 }
 
 /** 来源文案。 */
-export function sourceLabel(record: TemplateRecordLike): string {
+export function sourceLabel(record: { source: string }): string {
   return TEMPLATE_SOURCE_LABEL[record.source] ?? record.source
 }
 
