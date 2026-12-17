@@ -1,0 +1,138 @@
+"""SmartAccess 本地 API 应用装配。"""
+
+from __future__ import annotations
+
+import secrets
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.responses import Response
+
+from smartaccess import __version__
+from smartaccess.runtime.api import errors
+from smartaccess.runtime.api.app_info import router as app_info_router
+from smartaccess.runtime.api.paths import resolve_static_dir
+from smartaccess.runtime.api.ws import EventHub, register_ws_routes
+from smartaccess.shared.events.bus import Subscriber
+
+DEFAULT_TRUSTED_HOSTS = ("127.0.0.1", "localhost", "[::1]")
+_TOKEN_META = '<meta name="smartaccess-token" content="{token}">'
+_MISSING_BUILD_HTML = (
+    "<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'></head>"
+    "<body style='font-family: system-ui; padding: 40px; color: #18181b'>"
+    "<h1>SmartAccess</h1>"
+    "<p>前端尚未构建：请在 frontend/ 目录执行 <code>npm run build</code>。</p>"
+    "</body></html>"
+)
+
+
+def create_app(
+    *,
+    token: str,
+    dev: bool = False,
+    static_dir: Path | None = None,
+    trusted_hosts: tuple[str, ...] = DEFAULT_TRUSTED_HOSTS,
+    subscribe: Callable[[Subscriber], Callable[[], None]] | None = None,
+) -> FastAPI:
+    """创建本地 API 应用。
+
+    Args:
+        token: 本地访问令牌。
+        dev: 开发模式；为 True 时跳过令牌校验。
+        static_dir: 前端静态目录；为空时自动解析。
+        trusted_hosts: 允许的 Host 头主机名。
+        subscribe: 事件总线订阅函数。
+
+    Returns:
+        FastAPI 应用。
+    """
+
+    static_dir = static_dir if static_dir is not None else resolve_static_dir()
+    hub = EventHub()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        stop = hub.start(subscribe)
+        yield
+        stop()
+
+    app = FastAPI(
+        title="SmartAccess",
+        version=__version__,
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+    )
+    app.state.token = token
+    app.state.dev = dev
+    app.state.static_dir = static_dir
+    app.state.hub = hub
+    app.state.settings = None
+    app.state.facade = None
+    app.state.broker = None
+    app.state.shell = None
+
+    @app.middleware("http")
+    async def guard(request: Request, call_next: Callable) -> Response:
+        host = request.headers.get("host", "")
+        if not _host_allowed(host, trusted_hosts):
+            return JSONResponse(status_code=400, content={"detail": "请求来源不被允许"})
+        if request.url.path.startswith("/api/") and not dev:
+            if _bearer(request) != token:
+                return JSONResponse(
+                    status_code=401, content={"detail": "未授权的本地请求"}
+                )
+        return await call_next(request)
+
+    errors.register(app)
+    app.include_router(app_info_router)
+    register_ws_routes(app)
+
+    @app.get("/", include_in_schema=False)
+    async def index() -> HTMLResponse:
+        index_file = static_dir / "index.html"
+        if not index_file.is_file():
+            return HTMLResponse(
+                _MISSING_BUILD_HTML, status_code=503, media_type="text/html"
+            )
+        html = index_file.read_text(encoding="utf-8").replace(
+            "</head>", _TOKEN_META.format(token=token) + "</head>", 1
+        )
+        return HTMLResponse(html)
+
+    if static_dir.is_dir():
+        app.mount("/", StaticFiles(directory=str(static_dir), html=False), name="static")
+    return app
+
+
+def new_token() -> str:
+    """生成一次性本地访问令牌。"""
+
+    return secrets.token_urlsafe(24)
+
+
+def _bearer(request: Request) -> str:
+    """读取 Authorization: Bearer 或 query 中的 token。"""
+
+    header = request.headers.get("authorization", "")
+    if header.lower().startswith("bearer "):
+        return header[7:].strip()
+    return request.query_params.get("token", "")
+
+
+def _host_allowed(host: str, trusted: tuple[str, ...]) -> bool:
+    """判断 Host 头是否为受信任的回环地址。"""
+
+    name = host.strip().lower()
+    if not name:
+        return False
+    if name.startswith("["):
+        name = name[: name.find("]") + 1]
+    else:
+        name = name.split(":", 1)[0]
+    return name in trusted
