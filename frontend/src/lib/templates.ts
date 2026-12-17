@@ -15,7 +15,7 @@ export interface DeleteScopeOption {
 }
 
 /** 删除选项：云端创建的模板只能移除本地副本；本站发布的可同时删除云端。 */
-export function deleteScopeOptions(record: TemplateRecordLike): DeleteScopeOption[] {
+export function deleteScopeOptions(record: { source: string; platform_source?: string | null }): DeleteScopeOption[] {
   const cloudCreated = record.source === 'cloud' && record.platform_source !== 'smartaccess'
   if (cloudCreated) return [{ value: 'local', label: '移除本地副本' }]
   if (record.source === 'local') return [{ value: 'local', label: '删除本地草稿' }]
