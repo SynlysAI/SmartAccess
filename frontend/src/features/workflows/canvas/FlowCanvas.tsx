@@ -193,11 +193,11 @@ function FlowCanvasInner({ rows, defaults, selectedId, onSelect, onChange, onVal
           onEdgesChange={onEdgesChange}
           onConnect={(connection) => {
             if (!connection.source || !connection.target || connection.source === connection.target) return
-            setEdges(replaceConnection(edges, { source: connection.source, target: connection.target }))
+            publishGraph(nodes, replaceConnection(edges, { source: connection.source, target: connection.target }))
           }}
           onReconnect={(_oldEdge, connection) => {
             if (!connection.source || !connection.target || connection.source === connection.target) return
-            setEdges(replaceConnection(edges, { source: connection.source, target: connection.target }))
+            publishGraph(nodes, replaceConnection(edges, { source: connection.source, target: connection.target }))
           }}
           onNodesDelete={(deleted) => {
             let next: { nodes: FlowNode[]; edges: Edge[] } = { nodes, edges }
