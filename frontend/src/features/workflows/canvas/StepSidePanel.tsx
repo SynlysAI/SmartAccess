@@ -1,12 +1,11 @@
 import { X } from 'lucide-react'
 import type { StepAction, StepRow } from '../../../lib/workflowSteps'
 import type { AnchorView } from '../../../types/api'
-import { AnchorPreview } from '../AnchorPreview'
 import type { AnchorOption } from '../StepList'
 import { NODE_META } from './nodeMeta'
 import { NodeForm } from './NodeForm'
 
-/** 画布右侧固定栏：上半填所选节点的参数，下半显示该节点的视图截图与锚点位置。 */
+/** 画布右侧固定栏：填写所选节点的参数；视图截图从视图下拉框旁的图片按钮打开弹窗查看。 */
 export function StepSidePanel({
   row,
   anchorsByView,
@@ -44,16 +43,11 @@ export function StepSidePanel({
         ) : null}
       </div>
       {row ? (
-        <>
-          <div className="shrink-0 overflow-y-auto" style={{ maxHeight: '55%' }}>
-            <NodeForm row={row} anchorsByView={anchorsByView} deviceViews={deviceViews} workflowId={workflowId} onChange={onChange} />
-          </div>
-          <div className="flex min-h-0 flex-1 flex-col border-t border-border">
-            <AnchorPreview view={deviceViews.find((view) => view.view_id === row.viewId) ?? null} anchorId={row.anchorId} stepLabel={meta?.label ?? null} />
-          </div>
-        </>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <NodeForm row={row} anchorsByView={anchorsByView} deviceViews={deviceViews} workflowId={workflowId} onChange={onChange} />
+        </div>
       ) : (
-        <div className="flex flex-1 items-center justify-center px-6 text-center text-xs leading-relaxed text-fg-subtle">点击画布上的节点，在这里配置参数并查看锚点位置</div>
+        <div className="flex flex-1 items-center justify-center px-6 text-center text-xs leading-relaxed text-fg-subtle">点击画布上的节点，在这里配置参数；视图截图从视图旁的图片按钮查看</div>
       )}
     </aside>
   )

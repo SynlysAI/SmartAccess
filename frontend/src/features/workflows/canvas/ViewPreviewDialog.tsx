@@ -49,10 +49,10 @@ export function ViewPreviewDialog({
                   return (
                     <div
                       key={anchor.id}
-                      className={`pointer-events-none absolute rounded-[3px] border-2 ${active ? 'border-accent bg-accent/25' : 'border-white/80 bg-white/10'}`}
+                      className={`pointer-events-none absolute rounded-[3px] border-2 ${active ? 'border-accent bg-accent/25' : 'border-warning bg-warning/20'}`}
                       style={{ left: `${(region.x / size.width) * 100}%`, top: `${(region.y / size.height) * 100}%`, width: `${(region.width / size.width) * 100}%`, height: `${(region.height / size.height) * 100}%` }}
                     >
-                      <span className={`absolute -top-5 left-0 max-w-40 truncate rounded-sm px-1.5 py-0.5 text-[11px] leading-4 whitespace-nowrap text-white ${active ? 'bg-accent' : 'bg-fg/70'}`}>{anchor.id}</span>
+                      <span className={`absolute -top-5 left-0 max-w-40 truncate rounded-sm px-1.5 py-0.5 text-[11px] leading-4 whitespace-nowrap text-white ${active ? 'bg-accent' : 'bg-warning'}`}>{anchor.id}</span>
                     </div>
                   )
                 })

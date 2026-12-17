@@ -12,7 +12,8 @@ describe('画布与步骤互转', () => {
   it('铺成链再还原，顺序与字段不变', () => {
     const source = rows()
     const { nodes, edges } = rowsToFlow(source)
-    expect(edges).toHaveLength(2)
+    expect(nodes.map((node) => node.type)).toEqual(['start', 'click', 'wait', 'click', 'end'])
+    expect(edges).toHaveLength(4)
     const back = flowToRows(nodes, edges)
     expect(back.map((row) => row.action)).toEqual(['click', 'wait', 'click'])
     expect(back.map((row) => row.id)).toEqual(['step_1', 'step_2', 'step_3'])
@@ -24,21 +25,22 @@ describe('画布与步骤互转', () => {
     const back = flowToRows(next.nodes, next.edges)
     expect(back.map((row) => row.action)).toEqual(['click', 'wait', 'click', 'ocr'])
     expect(back[3]?.matchMode).toBe('not_empty')
-    expect(next.edges.some((edge) => edge.target === 'step_4')).toBe(true)
+    expect(next.edges.some((edge) => edge.source === 'step_4' && edge.target === 'end')).toBe(true)
   })
 
   it('删除中间节点后前后自动接上', () => {
     const flow = rowsToFlow(rows())
     const next = removeNode(flow.nodes, flow.edges, 'step_2')
     expect(flowToRows(next.nodes, next.edges).map((row) => row.id)).toEqual(['step_1', 'step_2'])
-    expect(next.edges).toHaveLength(1)
+    expect(next.edges).toHaveLength(3)
+    expect(removeNode(next.nodes, next.edges, 'start').nodes.some((node) => node.id === 'start')).toBe(true)
   })
 
   it('自动布局按顺序从左到右对齐', () => {
     const flow = rowsToFlow(rows())
     const moved = flow.nodes.map((node) => ({ ...node, position: { x: 5, y: 9 } }))
     const laid = autoLayout(moved, flow.edges)
-    expect(laid.map((node) => node.position.x)).toEqual([0, 300, 600])
+    expect(laid.map((node) => node.position.x)).toEqual([0, 320, 640, 960, 1280])
     expect(laid.every((node) => node.position.y === 80)).toBe(true)
   })
 })

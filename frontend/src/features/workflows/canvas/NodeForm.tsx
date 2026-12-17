@@ -31,7 +31,8 @@ export function NodeForm({
       {!wait ? (
         <>
           <Field label="视图">
-            <div className="flex items-center gap-1">
+            <div className="flex w-full items-center gap-1.5">
+              <div className="min-w-0 flex-1">
               <Select value={row.viewId} onChange={(event) => onChange({ viewId: event.target.value, anchorId: null })} className="h-7 text-xs">
                 {views.map((view) => (
                   <option key={view.viewId} value={view.viewId}>
@@ -39,6 +40,7 @@ export function NodeForm({
                   </option>
                 ))}
               </Select>
+              </div>
               <button
                 type="button"
                 aria-label="预览视图截图"

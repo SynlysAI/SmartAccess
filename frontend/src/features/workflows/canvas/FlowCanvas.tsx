@@ -4,7 +4,7 @@ import '@xyflow/react/dist/style.css'
 import { X } from 'lucide-react'
 import type { StepAction, StepDefaults, StepRow } from '../../../lib/workflowSteps'
 import { NODE_GROUPS, NODE_META, describeNode } from './nodeMeta'
-import { appendNode, autoLayout, flowToRows, removeNode, rowsToFlow, type FlowNode } from './flowModel'
+import { END_ID, START_ID, appendNode, autoLayout, flowToRows, removeNode, rowsToFlow, type FlowNode } from './flowModel'
 
 const EDGE = { animated: true, markerEnd: { type: MarkerType.ArrowClosed, color: '#a9b4c4', width: 16, height: 16 } }
 
@@ -85,6 +85,8 @@ function FlowCanvasInner({ rows, defaults, selectedId, onSelect, onChange }: {
         )
       }
     })
+    types.start = () => <Terminal label="开始" side="right" />
+    types.end = () => <Terminal label="结束" side="left" />
     return types
     // 节点渲染读取的是本次渲染的 flow，不能放进依赖，否则节点类型每次都变
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -141,7 +143,7 @@ function FlowCanvasInner({ rows, defaults, selectedId, onSelect, onChange }: {
           edges={flow.edges}
           nodeTypes={nodeTypes}
           defaultEdgeOptions={EDGE}
-          onNodeClick={(_event, node) => onSelect(node.id)}
+          onNodeClick={(_event, node) => onSelect(node.id === START_ID || node.id === END_ID ? null : node.id)}
           onPaneClick={() => onSelect(null)}
           onNodesChange={((changes) => {
             const next = changes.applyTo(flow.nodes)
@@ -173,6 +175,17 @@ function FlowCanvasInner({ rows, defaults, selectedId, onSelect, onChange }: {
           自动排列
         </button>
       </div>
+    </div>
+  )
+}
+
+const TERMINAL_COLOR = '#0f766e'
+
+function Terminal({ label, side }: { label: string; side: 'left' | 'right' }) {
+  return (
+    <div className="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm" style={{ background: TERMINAL_COLOR }}>
+      {label}
+      <HandleDot side={side} color={TERMINAL_COLOR} type={side === 'right' ? 'source' : 'target'} />
     </div>
   )
 }
