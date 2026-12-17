@@ -17,6 +17,8 @@ class QtShellBridge(QObject):
     """把网页发起的原生请求转交 Qt 主线程执行。"""
 
     pick_requested = pyqtSignal(object)
+    # 窗口操作请求来自 API 线程，经该信号切回 Qt 主线程执行
+    window_action = pyqtSignal(str, object)
 
     host = "qt"
 
@@ -27,6 +29,7 @@ class QtShellBridge(QObject):
         self._window = None
         self._logger = get_logger()
         self.pick_requested.connect(self._run_pick)
+        self.window_action.connect(self._run_window_action)
 
     def set_window(self, window) -> None:
         """注入主窗口。
@@ -47,14 +50,14 @@ class QtShellBridge(QObject):
 
         if self._window is None or not self.tray_available():
             return False
-        self._window.request_hide_to_tray()
+        self.window_action.emit("hide", None)
         return True
 
     def activate_window(self) -> None:
         """把主窗口还原并前置。"""
 
         if self._window is not None:
-            self._window.request_activate()
+            self.window_action.emit("activate", None)
 
     def pick_path(self, *, kind: str, title: str, file_filter: str) -> str | None:
         """弹出系统文件/目录对话框（阻塞调用线程直到用户选择）。
@@ -92,12 +95,24 @@ class QtShellBridge(QObject):
             return False
 
     def quit(self, force: bool) -> None:
-        """请求退出应用。"""
+        """请求退出应用；force 为 True 时跳过活跃任务确认。"""
 
         if self._window is not None:
-            self._window.request_quit()
+            self.window_action.emit("quit", bool(force))
         else:
             QApplication.quit()
+
+    def _run_window_action(self, action: str, payload: object) -> None:
+        """主线程槽：执行窗口操作。"""
+
+        if self._window is None:
+            return
+        if action == "hide":
+            self._window.request_hide_to_tray()
+        elif action == "activate":
+            self._window.request_activate()
+        elif action == "quit":
+            self._window.request_quit(force=bool(payload))
 
     def _run_pick(self, request: dict) -> None:
         """主线程槽：弹出对话框并回填结果。"""

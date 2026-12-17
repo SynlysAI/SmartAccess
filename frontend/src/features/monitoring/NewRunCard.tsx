@@ -5,6 +5,7 @@ import { Button } from '../../components/ui/Button'
 import { Card, CardHeader } from '../../components/ui/Card'
 import { Select } from '../../components/ui/fields'
 import { api } from '../../lib/api'
+import { useRunsStore } from '../../stores/runs'
 import { useUiStore } from '../../stores/ui'
 import type { InputField, RunSummary, WorkflowSummary } from '../../types/api'
 import { RuntimeInputDialog } from './RuntimeInputDialog'
@@ -12,6 +13,7 @@ import { RuntimeInputDialog } from './RuntimeInputDialog'
 /** 左栏「新建运行」卡：选工作流、看绑定设备摘要、开始。 */
 export function NewRunCard({ workflows, onStart }: { workflows: WorkflowSummary[]; onStart: (sessionId: string) => void }) {
   const notify = useUiStore((state) => state.notify)
+  const refreshSessions = useRunsStore((state) => state.refreshSessions)
   const [workflowId, setWorkflowId] = useState('')
   const [summary, setSummary] = useState<RunSummary | null>(null)
   const [fields, setFields] = useState<InputField[] | null>(null)
@@ -34,6 +36,8 @@ export function NewRunCard({ workflows, onStart }: { workflows: WorkflowSummary[
         workflow_id: workflowId,
         runtime_inputs: runtimeInputs,
       })
+      // 先把新会话拉进列表，监控页才能立刻显示状态头、时间线与确认卡
+      await refreshSessions()
       onStart(session.session_id)
     } catch (error) {
       notify(error instanceof Error ? error.message : String(error), 'danger')

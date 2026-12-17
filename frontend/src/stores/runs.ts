@@ -40,6 +40,7 @@ interface RunsState {
   endedAt: Record<string, string>
   stepDetails: Record<string, Record<string, StepDetail>>
   applySnapshot: (sessions: RunSession[], confirmations: PendingConfirmation[], status: RuntimeStatus | null) => void
+  applyConfirmation: (request: PendingConfirmation, kind: 'pending' | 'resolved') => void
   applyEvent: (event: RuntimeEvent) => void
   setActiveSession: (sessionId: string | null) => void
   clearLogs: (sessionId: string) => void
@@ -59,6 +60,20 @@ export const useRunsStore = create<RunsState>((set, get) => ({
   endedAt: {},
   stepDetails: {},
   applySnapshot: (sessions, confirmations) => set({ sessions, confirmations }),
+  applyConfirmation: (request, kind) =>
+    set((state) => {
+      const exists = state.confirmations.some(
+        (item) => item.session_id === request.session_id && item.step_id === request.step_id,
+      )
+      if (kind === 'pending') {
+        return { confirmations: exists ? state.confirmations : [...state.confirmations, request] }
+      }
+      return {
+        confirmations: state.confirmations.filter(
+          (item) => !(item.session_id === request.session_id && item.step_id === request.step_id),
+        ),
+      }
+    }),
   applyEvent: (event) => {
     const sessionId = event.session_id
     if (!sessionId) {
@@ -70,6 +85,7 @@ export const useRunsStore = create<RunsState>((set, get) => ({
       return
     }
     const stepId = event.payload.step_id as string | undefined
+    const known = get().sessions.some((session) => session.session_id === sessionId)
     set((state) => {
       const entry = formatLog(event)
       const logs = {
@@ -118,6 +134,8 @@ export const useRunsStore = create<RunsState>((set, get) => ({
         confirmations,
       }
     })
+    // 新会话（本地新建或云端下发）在终态前不会出现在列表里：首次看到其事件时拉一次列表
+    if (!known && event.name === 'run.created') void get().refreshSessions()
     if (TERMINAL_STATUSES.has(SESSION_STATUS_BY_EVENT[event.name] ?? '')) void get().refreshSessions()
   },
   setActiveSession: (sessionId) => set({ activeSessionId: sessionId }),

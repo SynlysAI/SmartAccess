@@ -16,6 +16,7 @@ export function AppShell() {
   const loadBootstrap = useAppStore((state) => state.loadBootstrap)
   const applySnapshot = useRunsStore((state) => state.applySnapshot)
   const applyEvent = useRunsStore((state) => state.applyEvent)
+  const applyConfirmation = useRunsStore((state) => state.applyConfirmation)
   const setStatus = useAppStore((state) => state.setStatus)
   const refreshStatus = useAppStore((state) => state.refreshStatus)
 
@@ -28,9 +29,13 @@ export function AppShell() {
       } else if (message.type === 'event') {
         applyEvent(message.event)
         if (message.event.name === 'template.published' || message.event.name === 'platform.sync.failed') void refreshStatus()
+      } else if (message.type === 'confirmation.pending') {
+        applyConfirmation(message.request, 'pending')
+      } else if (message.type === 'confirmation.resolved') {
+        applyConfirmation(message.request, 'resolved')
       }
     })
-  }, [loadBootstrap, applySnapshot, applyEvent, setStatus, refreshStatus])
+  }, [loadBootstrap, applySnapshot, applyEvent, applyConfirmation, setStatus, refreshStatus])
 
   // 原生壳（悬浮条、置顶告警）通过该事件让前端切换路由
   useEffect(() => {

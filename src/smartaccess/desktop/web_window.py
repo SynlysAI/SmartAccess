@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
-from PyQt6.QtCore import QEvent, QTimer, QUrl, Qt
+from PyQt6.QtCore import QEvent, QTimer, QUrl, Qt, pyqtSignal
 from PyQt6.QtWebEngineCore import QWebEnginePage
 from PyQt6.QtWebEngineWidgets import QWebEngineView
 from PyQt6.QtWidgets import QApplication, QMainWindow, QMessageBox
@@ -31,6 +32,9 @@ _ACTIVE_STATUSES = {"created", "ready", "running", "blocked", "stopping"}
 
 class WebWindow(QMainWindow):
     """承载 Web 前端的主窗口。"""
+
+    # 确认请求来自运行线程，必须经信号切回 Qt 主线程才能弹窗
+    _confirmation_requested = pyqtSignal(object)
 
     def __init__(
         self,
@@ -65,6 +69,7 @@ class WebWindow(QMainWindow):
         self._quitting = False
         self._quit_confirming = False
         self._tray_hint_shown = False
+        self._is_collecting: Callable[[], bool] | None = None
 
         self.setWindowTitle(f"{APP_NAME} {VERSION_DISPLAY}")
         self.setMinimumSize(800, 500)
@@ -77,6 +82,7 @@ class WebWindow(QMainWindow):
         self._run_banner.clicked.connect(self._open_run_monitor)
         self._relay = EventRelay(facade.subscribe, self)
         self._relay.event_received.connect(self._on_runtime_event)
+        self._confirmation_requested.connect(self._ask_confirmation)
         self._unsubscribe_confirm = broker.subscribe(self._on_confirmation_change)
         self._view.load(QUrl(url))
         self._logger.info("Web 主窗口初始化完成: %s", url)
@@ -121,14 +127,27 @@ class WebWindow(QMainWindow):
         self.raise_()
         self.activateWindow()
 
-    def request_quit(self) -> None:
-        """统一退出入口：有活跃任务时先确认。"""
+    def request_quit(self, force: bool = False) -> None:
+        """统一退出入口：有活跃任务时先确认；force 为 True 时跳过确认（自动更新安装后使用）。
+
+        Args:
+            force: 是否跳过活跃任务确认。
+        """
 
         if self._quitting:
             return
         if not self._quit_confirming:
             self._quit_confirming = True
-            QTimer.singleShot(0, self._confirm_quit)
+            QTimer.singleShot(0, lambda: self._confirm_quit(force))
+
+    def set_collecting_probe(self, probe: Callable[[], bool] | None) -> None:
+        """注入「数据采集是否运行中」的探测函数，供退出确认使用。
+
+        Args:
+            probe: 返回采集器是否运行的回调；为 None 时视为未运行。
+        """
+
+        self._is_collecting = probe
 
     def navigate_monitoring(self, session_id: str | None = None) -> None:
         """让前端切到运行监控页。"""
@@ -171,11 +190,15 @@ class WebWindow(QMainWindow):
         QApplication.quit()
 
     def _on_confirmation_change(self, pending: PendingConfirmation, kind: str, confirmed) -> None:
-        """确认请求出现时弹置顶原生对话框（回应经 broker）。"""
+        """确认请求出现时弹置顶原生对话框（回应经 broker）。
+
+        本方法在运行线程被调用；PyQt 对非 QObject 绑定方法的 singleShot 回调不会跨线程派发，
+        因此必须用信号把请求切回 Qt 主线程。
+        """
 
         if kind != "pending":
             return
-        QTimer.singleShot(0, lambda: self._ask_confirmation(pending))
+        self._confirmation_requested.emit(pending)
 
     def _ask_confirmation(self, pending: PendingConfirmation) -> None:
         if pending not in self._broker.pending():
@@ -199,9 +222,9 @@ class WebWindow(QMainWindow):
             pending.session_id, pending.step_id, box.clickedButton() is yes
         )
 
-    def _confirm_quit(self) -> None:
+    def _confirm_quit(self, force: bool = False) -> None:
         self._quit_confirming = False
-        reasons = self._active_reasons()
+        reasons = [] if force else self._active_reasons()
         if reasons and not NativeQuitDialog.confirm(self, reasons):
             return
         self._quitting = True
@@ -218,8 +241,7 @@ class WebWindow(QMainWindow):
         ]
         if active:
             reasons.append(f"{len(active)} 个正在运行或等待确认的会话")
-        collector_running = getattr(self._facade, "collection_running", None)
-        if callable(collector_running) and collector_running():
+        if self._is_collecting is not None and self._is_collecting():
             reasons.append("数据采集监听正在运行")
         return reasons
 

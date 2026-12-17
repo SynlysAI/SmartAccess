@@ -533,6 +533,12 @@ def _run_web_app(app: QApplication, settings: AppSettings, facade, single_instan
     url = f"http://127.0.0.1:{port}/"
     window = WebWindow(settings, facade, broker, shell, url)
     shell.set_window(window)
+
+    def _collecting() -> bool:
+        collector = getattr(application.state, "collector", None)
+        return bool(collector is not None and collector.is_running)
+
+    window.set_collecting_probe(_collecting)
     if icon is not None:
         window.setWindowIcon(icon)
     window.show()
