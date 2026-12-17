@@ -36,7 +36,7 @@ describe('steps', () => {
     }
     const rows = rowsFromContract(contract as never)
     expect(rows[2]?.expectedText).toBe('a | b')
-    const built = contractFromRows(contract.metadata as never, rows)
+    const built = contractFromRows(contract.metadata as never, rows) as { steps: Array<Record<string, unknown>> }
     expect(built.steps[2]).toMatchObject({ expected_candidates: ['a', 'b'], match_mode: 'contains', timeout_seconds: 5 })
     expect(built.steps[1]).toMatchObject({ input_mode: 'incrementing', increment_rule: { pattern: '{counter}' } })
     expect(built.steps[3]).toMatchObject({ action: 'wait', wait_seconds: 2 })
