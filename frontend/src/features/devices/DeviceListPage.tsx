@@ -10,7 +10,7 @@ import { api, imageUrl } from '../../lib/api'
 import type { InstrumentSummary } from '../../types/api'
 import { useUiStore } from '../../stores/ui'
 
-/** 设备接入列表：设备卡片网格。 */
+/** 设备接入列表：单列行。一台上位机通常只接一个设备，单列能完整显示设备 ID。 */
 export function DeviceListPage() {
   const navigate = useNavigate()
   const notify = useUiStore((state) => state.notify)
@@ -63,7 +63,7 @@ export function DeviceListPage() {
             </Button>
           </div>
         ) : (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4">
+          <div className="flex max-w-3xl flex-col gap-2">
             {items.map((item) => (
               <div
                 key={item.device_id}
@@ -71,17 +71,17 @@ export function DeviceListPage() {
                 tabIndex={0}
                 onClick={() => navigate(`/devices/${encodeURIComponent(item.device_id)}`)}
                 onKeyDown={(event) => event.key === 'Enter' && navigate(`/devices/${encodeURIComponent(item.device_id)}`)}
-                className="group flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-bg p-3 transition-colors hover:border-border-strong hover:bg-subtle"
+                className="group flex cursor-pointer items-center gap-4 rounded-lg border border-border bg-bg px-3 py-2.5 transition-colors hover:border-border-strong hover:bg-subtle"
               >
                 <DeviceThumb src={imageUrl(item.image_url)} />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-semibold" title={item.device_id}>
                     {item.device_id}
                   </div>
-                  <div className="truncate text-xs text-fg-muted" title={item.title_contains}>
-                    {item.title_contains || '未设置窗口标题'}
-                  </div>
-                  <div className="mt-2 flex flex-wrap gap-1">
+                  <div className="mt-1 flex items-center gap-2">
+                    <span className="min-w-0 truncate text-xs text-fg-muted" title={item.title_contains}>
+                      {item.title_contains || '未设置窗口标题'}
+                    </span>
                     <Badge>{item.anchor_count} 锚点</Badge>
                     <Badge>{item.ocr_anchor_count} OCR</Badge>
                     <Badge>{item.view_count} 视图</Badge>
