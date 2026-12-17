@@ -201,6 +201,24 @@ copy .envexample .env
 - 向后兼容：若未配上述 TEXT/VISION 变量，但配了旧的 `SMARTACCESS_AI_PROVIDER` / `SMARTACCESS_AI_BASE_URL` / `SMARTACCESS_AI_MODEL` / `SMARTACCESS_AI_API_KEY` / `SMARTACCESS_AI_TIMEOUT_SECONDS` 单组写法，TEXT 与 VISION 都回退到此组；进一步若旧单组也未配，再回退到早期 `DEEPSEEK_API_KEY` / `DEEPSEEK_BASE_URL` / `DEEPSEEK_MODEL` / `DEEPSEEK_TIMEOUT_SECONDS`。
 - `provider=template` 时对应用途的 AI 功能禁用（不发起外部请求）。
 
+### 前端开发模式（Web 界面）
+
+新版 Web 界面源码在 `frontend/`（React 19 + TypeScript + Tailwind CSS 4），开发时不需要启动 Qt：
+
+```powershell
+# 终端 1：只启动本地 API（127.0.0.1:7001，跳过令牌校验）
+.\.venv\Scripts\python.exe -m smartaccess serve --port 7001   # 等价：smartaccess-web-dev
+
+# 终端 2：Vite 开发服务器（1420 端口，/api 与 /api/ws 代理到 7001）
+cd frontend
+npm install
+npm run dev
+```
+
+浏览器打开 http://127.0.0.1:1420 即是完整界面，修改即时热更新。构建产物由 `npm run build` 生成到 `frontend/dist/`。
+
+桌面端通过环境变量切换新旧界面：`SMARTACCESS_UI=web` 使用 Web 界面（需先执行 `npm run build`），默认 `qt` 仍为原 PyQt 界面。界面与后端之间只通过本地 HTTP/WebSocket API（`src/smartaccess/runtime/api/`）通信。
+
 ### AI 配置与接入
 
 - 工作流草稿生成和设备接入页的 AI 辅助接入都已统一到 OpenAI-compatible 生成链路。

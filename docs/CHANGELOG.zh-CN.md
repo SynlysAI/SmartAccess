@@ -1,5 +1,11 @@
 # SmartAccess 功能更新日志
 
+## 未发布
+
+- 新增 Web 界面（React + TypeScript + Tailwind，源码在 `frontend/`）：运行监控、系统设置（含检查更新）两页率先可用，其余页面随后续阶段接入；设置 `SMARTACCESS_UI=web` 启用（需先 `npm run build`），默认仍为 PyQt 界面。
+- 新增本地 HTTP/WebSocket API 层（`runtime/api/`）与人工确认中枢 `ConfirmationBroker`，前端只依赖该层；`python -m smartaccess serve` 启动浏览器开发模式。
+- 截图接口返回结构化结果 `CaptureOutcome`（PNG、元数据、失败原因），不再依赖模块级全局状态。
+
 ## 2026-12-16 v1.6.2
 
 - 修复部分电脑「检查更新」报 `CERTIFICATE_VERIFY_FAILED` 的问题：更新器改用随程序打包的 certifi 根证书包验证 GitHub 证书，不再依赖系统证书存储（未自动更新根证书或受组策略限制的机器会缺 GitHub 的根证书）。AI 请求的证书逻辑同步抽成共用模块。

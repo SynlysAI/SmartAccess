@@ -17,7 +17,7 @@ export function RunLog({ entries, onClear }: { entries: LogEntry[]; onClear: () 
   }, [entries])
   const visible = filter === 'ALL' ? entries : entries.filter((entry) => entry.level === filter || entry.boundary)
   return (
-    <Card className="flex min-h-0 flex-col">
+    <Card className="flex h-full min-h-0 flex-col">
       <CardHeader
         title="运行日志"
         actions={

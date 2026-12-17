@@ -35,6 +35,7 @@ dev = [
 [project.scripts]
 smartaccess-desktop = "smartaccess.bootstrap:run_desktop"
 smartaccess-edge = "smartaccess.bootstrap:serve_edge_api"
+smartaccess-web-dev = "smartaccess.__main__:serve"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/smartaccess"]

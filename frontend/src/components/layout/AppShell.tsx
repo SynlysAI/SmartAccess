@@ -52,9 +52,11 @@ export function AppShell() {
           <SystemStatusPopover />
         </div>
         <FirstRunBanner onGoToSettings={() => navigate('/settings/basic')} />
-        <div className="min-h-0 flex-1 overflow-y-auto p-5">
+        <div className="flex min-h-0 flex-1 flex-col p-5">
           <RunStatusBar onClick={() => navigate('/monitoring')} />
-          <Outlet key={section} />
+          <div className="flex min-h-0 flex-1 flex-col">
+            <Outlet key={section} />
+          </div>
         </div>
       </main>
       <Toasts />

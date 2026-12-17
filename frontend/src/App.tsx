@@ -18,7 +18,7 @@ export function App() {
         <Route path="templates" element={<PlaceholderPage title="模板/平台" />} />
         <Route path="overview" element={<PlaceholderPage title="运行概览" />} />
         <Route path="collection" element={<PlaceholderPage title="数据采集" />} />
-        <Route path="settings/*" element={<SettingsPage />} />
+        <Route path="settings/:section?" element={<SettingsPage />} />
         <Route path="*" element={<Navigate to="/devices" replace />} />
       </Route>
     </Routes>

@@ -66,9 +66,9 @@ export function MonitoringPage() {
   const details = currentId ? (stepDetails[currentId] ?? {}) : {}
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader title="运行监控" subtitle="选择工作流开始运行，查看步骤时间线、OCR 观测与实时日志" />
-      <div className="grid min-h-0 flex-1 grid-cols-[300px_minmax(0,1fr)_420px] gap-4">
+      <div className="grid min-h-0 flex-1 grid-cols-[300px_minmax(0,1fr)_420px] grid-rows-[minmax(0,1fr)] gap-4">
         <div className="flex min-h-0 flex-col gap-4">
           <NewRunCard workflows={workflows} onStart={select} />
           <SessionList sessions={sessions} activeId={currentId} onSelect={select} />
@@ -88,12 +88,12 @@ export function MonitoringPage() {
               <StepTimeline session={session} details={details} />
             </>
           ) : (
-            <div className="rounded-lg border border-dashed border-border-strong py-16 text-center text-sm text-fg-muted">
+            <div className="flex flex-1 items-center justify-center rounded-lg border border-dashed border-border-strong py-16 text-center text-sm text-fg-muted">
               选择左侧工作流开始一次运行
             </div>
           )}
         </div>
-        <div className="min-h-0">
+        <div className="h-full min-h-0">
           <RunLog entries={activeLogs} onClear={() => currentId && clearLogs(currentId)} />
         </div>
       </div>

@@ -34,9 +34,16 @@ def run_desktop(settings: AppSettings | None = None) -> int:
 
     from PyQt6.QtWidgets import QApplication
 
+    from smartaccess.desktop.shell.app import resolve_ui_mode
     from smartaccess.desktop.shell.single_instance import SingleInstanceGuard
     from smartaccess.shared.logging import get_logger
 
+    ui_mode = resolve_ui_mode()
+    if ui_mode == "web" and QApplication.instance() is None:
+        # QtWebEngine 要求在创建 QApplication 前共享 OpenGL 上下文
+        from PyQt6.QtCore import Qt
+
+        QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     QApplication.instance() or QApplication(sys.argv)
     guard = SingleInstanceGuard()
     if guard.poke_existing():
@@ -54,6 +61,6 @@ def run_desktop(settings: AppSettings | None = None) -> int:
     start_remote_task_listener(settings, facade=facade)
     start_heartbeat_reporter(settings, facade=facade)
 
-    from smartaccess.desktop.shell.app import resolve_ui_mode, run_app
+    from smartaccess.desktop.shell.app import run_app
 
-    return run_app(settings, facade, single_instance=guard, ui=resolve_ui_mode())
+    return run_app(settings, facade, single_instance=guard, ui=ui_mode)
