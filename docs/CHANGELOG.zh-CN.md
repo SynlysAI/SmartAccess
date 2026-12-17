@@ -2,7 +2,7 @@
 
 ## 未发布
 
-- 新增 Web 界面（React + TypeScript + Tailwind，源码在 `frontend/`）：运行监控、系统设置（含检查更新）两页率先可用，其余页面随后续阶段接入；设置 `SMARTACCESS_UI=web` 启用（需先 `npm run build`），默认仍为 PyQt 界面。
+- 新增 Web 界面（React + TypeScript + Tailwind，源码在 `frontend/`）：设备接入（窗口扫描、ROI 截图画布、锚点校验、AI 辅助接入、校验预览、发布）、工作流设计（步骤列表 + 内联检查器、递增规则实时预览、AI 生成、标准化检查）、模板/平台（发布/覆盖/新版本、云同步、运行）、运行监控、系统设置（含检查更新与系统状态）已可用，运行概览与数据采集随后续阶段接入；设置 `SMARTACCESS_UI=web` 启用（需先 `npm run build`），默认仍为 PyQt 界面。
 - 新增本地 HTTP/WebSocket API 层（`runtime/api/`）与人工确认中枢 `ConfirmationBroker`，前端只依赖该层；`python -m smartaccess serve` 启动浏览器开发模式。
 - 截图接口返回结构化结果 `CaptureOutcome`（PNG、元数据、失败原因），不再依赖模块级全局状态。
 

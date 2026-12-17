@@ -219,6 +219,8 @@ npm run dev
 
 桌面端通过环境变量切换新旧界面：`SMARTACCESS_UI=web` 使用 Web 界面（需先执行 `npm run build`），默认 `qt` 仍为原 PyQt 界面。界面与后端之间只通过本地 HTTP/WebSocket API（`src/smartaccess/runtime/api/`）通信。
 
+Web 界面当前覆盖：设备接入、工作流、模板/平台、运行监控、系统设置；运行概览与数据采集为占位页，随后续阶段接入。
+
 ### AI 配置与接入
 
 - 工作流草稿生成和设备接入页的 AI 辅助接入都已统一到 OpenAI-compatible 生成链路。
