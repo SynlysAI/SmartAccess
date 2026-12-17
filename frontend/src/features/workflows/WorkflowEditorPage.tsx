@@ -45,6 +45,7 @@ export function WorkflowEditorPage() {
   const [aiReasoning, setAiReasoning] = useState<string | null>(null)
   const [reasoningOpen, setReasoningOpen] = useState(true)
   const [check, setCheck] = useState<{ ok: boolean; issues: string[] } | null>(null)
+  const [graphIssues, setGraphIssues] = useState<string[]>([])
   const [pendingDelete, setPendingDelete] = useState(false)
 
   // 设备列表、默认值、AI 标签
@@ -113,6 +114,10 @@ export function WorkflowEditorPage() {
   const selected = rows.find((row) => row.id === selectedId) ?? null
 
   const runCheck = async () => {
+    if (graphIssues.length) {
+      notify(`画布连接有问题：${graphIssues.join('；')}`, 'warning')
+      return
+    }
     try {
       const contract = contractFromRows({ ...templateMeta, workflow_id: workflowId, anchor_profile: anchorProfile, author, lifecycle_state: lifecycle }, rows)
       const result = await api.post<{ ok: boolean; issues: string[] }>('/api/workflows/standardize', contract)
@@ -130,6 +135,10 @@ export function WorkflowEditorPage() {
     }
     if (!anchorProfile) {
       notify('请选择绑定设备', 'warning')
+      return
+    }
+    if (graphIssues.length) {
+      notify(`画布连接有问题：${graphIssues.join('；')}`, 'warning')
       return
     }
     try {
@@ -277,7 +286,7 @@ export function WorkflowEditorPage() {
       ) : null}
 
       <div className="flex min-h-0 flex-1">
-        <FlowCanvas rows={rows} defaults={defaults} selectedId={selectedId} onSelect={setSelectedId} onChange={setRows} />
+        <FlowCanvas rows={rows} defaults={defaults} selectedId={selectedId} onSelect={setSelectedId} onChange={setRows} onValidationChange={setGraphIssues} />
         <StepSidePanel
           row={selected}
           anchorsByView={anchorsByView}
@@ -290,7 +299,13 @@ export function WorkflowEditorPage() {
           onClose={() => setSelectedId(null)}
         />
       </div>
-      {missingAnchors > 0 ? <div className="shrink-0 border-t border-warning/30 bg-warning-soft px-4 py-1.5 text-xs text-warning">有 {missingAnchors} 个步骤未选择锚点，保存前请补齐。</div> : null}
+      {graphIssues.length ? (
+        <div className="shrink-0 border-t border-danger/30 bg-danger-soft px-4 py-1.5 text-xs text-danger">
+          画布连接待修复：{graphIssues.join('；')}
+        </div>
+      ) : missingAnchors > 0 ? (
+        <div className="shrink-0 border-t border-warning/30 bg-warning-soft px-4 py-1.5 text-xs text-warning">有 {missingAnchors} 个步骤未选择锚点，保存前请补齐。</div>
+      ) : null}
 
       <AiPromptDialog
         open={aiOpen}

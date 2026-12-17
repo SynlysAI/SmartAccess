@@ -1,5 +1,5 @@
-import type { Edge, Node } from '@xyflow/react'
-import { changeAction, renumber, type StepAction, type StepDefaults, type StepRow } from '../../../lib/workflowSteps'
+import type { Edge, Node, XYPosition } from '@xyflow/react'
+import { changeAction, newStep, renumber, type StepAction, type StepDefaults, type StepRow } from '../../../lib/workflowSteps'
 
 /** 画布布局：相邻节点间距（按 220px 卡片宽度留出连线空隙）与所在纵坐标。 */
 export const LAYOUT_GAP = 320
@@ -10,7 +10,7 @@ export const END_ID = 'end'
 export type FlowNodeData = StepRow & { seq: number } & Record<string, unknown>
 export type FlowNode = Node<FlowNodeData, StepAction | 'start' | 'end'>
 
-const terminal = (id: string, x: number): FlowNode => ({ id, type: id as 'start' | 'end', position: { x, y: LAYOUT_Y }, data: {} as FlowNodeData, deletable: false })
+const terminal = (id: typeof START_ID | typeof END_ID, x: number): FlowNode => ({ id, type: id, position: { x, y: LAYOUT_Y }, data: {} as FlowNodeData, deletable: false, draggable: false })
 
 const isAction = (node: FlowNode): boolean => node.type !== START_ID && node.type !== END_ID
 
@@ -31,8 +31,58 @@ export function rowsToFlow(rows: StepRow[]): { nodes: FlowNode[]; edges: Edge[] 
   return { nodes, edges }
 }
 
+export interface GraphConnection {
+  source: string
+  target: string
+}
+
+/** 建立连线前只断开源端已有出线和目标端已有入线，不自动补接其余节点。 */
+export function replaceConnection(edges: Edge[], connection: GraphConnection): Edge[] {
+  const kept = edges.filter((edge) => edge.source !== connection.source && edge.target !== connection.target)
+  if (kept.some((edge) => edge.source === connection.source && edge.target === connection.target)) return kept
+  return [...kept, { id: `e-${connection.source}-${connection.target}`, ...connection }]
+}
+
+/** 保存前校验开始/结束、端口唯一连接及所有动作是否处于同一条完整链路。 */
+export function validateGraph(nodes: FlowNode[], edges: Edge[]): string[] {
+  const actions = nodes.filter(isAction)
+  const allIds = new Set(nodes.map((node) => node.id))
+  const outgoing = new Map<string, string[]>()
+  const incoming = new Map<string, string[]>()
+  for (const edge of edges) {
+    if (!allIds.has(edge.source) || !allIds.has(edge.target)) continue
+    outgoing.set(edge.source, [...(outgoing.get(edge.source) ?? []), edge.target])
+    incoming.set(edge.target, [...(incoming.get(edge.target) ?? []), edge.source])
+  }
+
+  const issues: string[] = []
+  if (incoming.has(START_ID)) issues.push('开始节点不能有入线')
+  if (outgoing.has(END_ID)) issues.push('结束节点不能有出线')
+  if ((outgoing.get(START_ID)?.length ?? 0) !== 1) issues.push('开始节点必须连接一条出线')
+  if ((incoming.get(END_ID)?.length ?? 0) !== 1) issues.push('结束节点必须连接一条入线')
+  for (const node of actions) {
+    if ((incoming.get(node.id)?.length ?? 0) !== 1) issues.push(`节点「${node.data.seq}」必须有且只有一条入线`)
+    if ((outgoing.get(node.id)?.length ?? 0) !== 1) issues.push(`节点「${node.data.seq}」必须有且只有一条出线`)
+  }
+
+  const visited = new Set<string>()
+  let current = START_ID
+  while (!visited.has(current)) {
+    visited.add(current)
+    const next = outgoing.get(current)
+    if (!next || next.length !== 1) break
+    current = next[0] ?? ''
+    if (current === END_ID) {
+      visited.add(current)
+      break
+    }
+  }
+  if (current !== END_ID || visited.size !== nodes.length) issues.push('存在未连接、断开的节点或环，请连接所有节点后再保存')
+  return [...new Set(issues)]
+}
+
 /** 画布按连线顺序还原成步骤行，开始与结束节点不计入步骤。 */
-export function flowToRows(nodes: FlowNode[], edges: Edge[]): StepRow[] {
+export function orderedActionNodes(nodes: FlowNode[], edges: Edge[]): FlowNode[] {
   const actions = nodes.filter(isAction)
   const byId = new Map(actions.map((node) => [node.id, node]))
   const incoming = new Map<string, string>()
@@ -53,21 +103,28 @@ export function flowToRows(nodes: FlowNode[], edges: Edge[]): StepRow[] {
     current = nextId ? byId.get(nextId) : undefined
   }
   actions.filter((node) => !seen.has(node.id)).forEach((node) => ordered.push(node))
-  return renumber(ordered.map(({ data }) => ({ ...data })))
+  return ordered
 }
 
-/** 在结束节点之前追加一个动作节点，结束节点右移让位。 */
-export function appendNode(nodes: FlowNode[], edges: Edge[], action: StepAction, defaults: StepDefaults): { nodes: FlowNode[]; edges: Edge[] } {
-  const rows = flowToRows(nodes, edges)
-  const row = changeAction({ ...rows[0], id: '', action: 'click' } as StepRow, action, defaults)
-  const id = `step_${rows.length + 1}`
+/** 连线顺序转成后端的线性步骤，不携带画布坐标或序号。 */
+export function flowToRows(nodes: FlowNode[], edges: Edge[]): StepRow[] {
+  return renumber(orderedActionNodes(nodes, edges).map(({ data: { seq: _seq, ...row } }) => row))
+}
+
+/** 在结束节点前追加动作，拖入时使用画布落点，点击时沿用默认排列。 */
+export function appendNode(nodes: FlowNode[], edges: Edge[], action: StepAction, defaults: StepDefaults, position?: XYPosition): { nodes: FlowNode[]; edges: Edge[] } {
+  const count = nodes.filter(isAction).length
+  const row = changeAction(newStep('action', count, defaults), action, defaults)
+  let number = count + 1
+  while (nodes.some((node) => node.id === `step_${number}`)) number += 1
+  const id = `step_${number}`
   const end = nodes.find((node) => node.id === END_ID)
   const incoming = edges.find((edge) => edge.target === END_ID)
   const node: FlowNode = {
     id,
     type: action,
-    position: { x: (end?.position.x ?? LAYOUT_GAP) , y: LAYOUT_Y },
-    data: { ...row, id, seq: rows.length + 1 },
+    position: position ?? end?.position ?? { x: LAYOUT_GAP, y: LAYOUT_Y },
+    data: { ...row, id, seq: count + 1 },
   }
   const rest = edges.filter((edge) => edge.target !== END_ID)
   const previous = incoming?.source ?? START_ID
@@ -77,19 +134,18 @@ export function appendNode(nodes: FlowNode[], edges: Edge[], action: StepAction,
   }
 }
 
-/** 删除一个动作节点并接回前后；开始与结束节点不可删除。 */
+/** 删除一个动作节点及其入出线；其他节点与连线原样保留，完整性由保存校验提示。 */
 export function removeNode(nodes: FlowNode[], edges: Edge[], nodeId: string): { nodes: FlowNode[]; edges: Edge[] } {
   if (nodeId === START_ID || nodeId === END_ID) return { nodes, edges }
-  const incoming = edges.find((edge) => edge.target === nodeId)
-  const outgoing = edges.find((edge) => edge.source === nodeId)
-  const rest = edges.filter((edge) => edge.source !== nodeId && edge.target !== nodeId)
-  const bridge = incoming && outgoing ? [{ id: `e-${incoming.source}-${outgoing.target}`, source: incoming.source, target: outgoing.target }] : []
-  return { nodes: nodes.filter((node) => node.id !== nodeId), edges: [...rest, ...bridge] }
+  return {
+    nodes: nodes.filter((node) => node.id !== nodeId),
+    edges: edges.filter((edge) => edge.source !== nodeId && edge.target !== nodeId),
+  }
 }
 
 /** 按连线顺序从左到右重新排布，开始在最左、结束在最右。 */
 export function autoLayout(nodes: FlowNode[], edges: Edge[]): FlowNode[] {
-  const order = [START_ID, ...flowToRows(nodes, edges).map((row) => row.id), END_ID]
+  const order = [START_ID, ...orderedActionNodes(nodes, edges).map((node) => node.id), END_ID]
   const xOf = new Map(order.map((id, index) => [id, index * LAYOUT_GAP]))
   return nodes.map((node) => (xOf.has(node.id) ? { ...node, position: { x: xOf.get(node.id) ?? 0, y: LAYOUT_Y } } : node))
 }
