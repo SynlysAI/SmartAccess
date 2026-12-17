@@ -4,7 +4,7 @@ import { TEMPLATE_SOURCE_LABEL, TEMPLATE_STATUS_LABEL } from './format'
 
 export interface TemplateRecordLike {
   source: string
-  platform_source: string | null
+  platform_source?: string | null
   status: string
   runnable: boolean
 }
