@@ -1,0 +1,68 @@
+import { useEffect, useMemo } from 'react'
+import { Outlet, useLocation, useNavigate } from 'react-router'
+import { connectWs } from '../../lib/ws'
+import { useAppStore } from '../../stores/app'
+import { useRunsStore } from '../../stores/runs'
+import { FirstRunBanner } from './FirstRunBanner'
+import { RunStatusBar } from './RunStatusBar'
+import { Sidebar } from './Sidebar'
+import { SystemStatusPopover } from './SystemStatusPopover'
+import { Toasts } from './Toasts'
+
+/** 应用外壳：侧栏 + 内容区 + 首次引导横幅 + 运行状态条 + 系统状态浮层 + 通知。 */
+export function AppShell() {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const loadBootstrap = useAppStore((state) => state.loadBootstrap)
+  const applySnapshot = useRunsStore((state) => state.applySnapshot)
+  const applyEvent = useRunsStore((state) => state.applyEvent)
+  const setStatus = useAppStore((state) => state.setStatus)
+  const refreshStatus = useAppStore((state) => state.refreshStatus)
+
+  useEffect(() => {
+    void loadBootstrap()
+    return connectWs((message) => {
+      if (message.type === 'snapshot') {
+        applySnapshot(message.sessions, message.confirmations, message.runtime_status)
+        if (message.runtime_status) setStatus(message.runtime_status)
+      } else if (message.type === 'event') {
+        applyEvent(message.event)
+        if (message.event.name === 'template.published' || message.event.name === 'platform.sync.failed') void refreshStatus()
+      }
+    })
+  }, [loadBootstrap, applySnapshot, applyEvent, setStatus, refreshStatus])
+
+  // 原生壳（悬浮条、置顶告警）通过该事件让前端切换路由
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const path = (event as CustomEvent<{ path?: string }>).detail?.path
+      if (path) navigate(path)
+    }
+    window.addEventListener('smartaccess:navigate', handler)
+    return () => window.removeEventListener('smartaccess:navigate', handler)
+  }, [navigate])
+
+  const section = useMemo(() => routeSection(location.pathname), [location.pathname])
+
+  return (
+    <div className="flex h-full min-h-0 bg-bg text-fg">
+      <Sidebar currentPath={location.pathname} onNavigate={(path) => navigate(path)} />
+      <main className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+        <div className="absolute right-4 top-3 z-30">
+          <SystemStatusPopover />
+        </div>
+        <FirstRunBanner onGoToSettings={() => navigate('/settings/basic')} />
+        <div className="min-h-0 flex-1 overflow-y-auto p-5">
+          <RunStatusBar onClick={() => navigate('/monitoring')} />
+          <Outlet key={section} />
+        </div>
+      </main>
+      <Toasts />
+    </div>
+  )
+}
+
+function routeSection(pathname: string): string {
+  const [, first] = pathname.split('/')
+  return first ?? ''
+}

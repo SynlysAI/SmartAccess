@@ -1,0 +1,24 @@
+import { Navigate, Route, Routes } from 'react-router'
+import { AppShell } from './components/layout/AppShell'
+import { PlaceholderPage } from './features/PlaceholderPage'
+
+export function App() {
+  return (
+    <Routes>
+      <Route element={<AppShell />}>
+        <Route index element={<Navigate to="/devices" replace />} />
+        <Route path="devices" element={<PlaceholderPage title="设备接入" />} />
+        <Route path="devices/:id" element={<PlaceholderPage title="设备接入" />} />
+        <Route path="workflows" element={<PlaceholderPage title="工作流" />} />
+        <Route path="workflows/:id" element={<PlaceholderPage title="工作流" />} />
+        <Route path="monitoring" element={<PlaceholderPage title="运行监控" />} />
+        <Route path="monitoring/:session" element={<PlaceholderPage title="运行监控" />} />
+        <Route path="templates" element={<PlaceholderPage title="模板/平台" />} />
+        <Route path="overview" element={<PlaceholderPage title="运行概览" />} />
+        <Route path="collection" element={<PlaceholderPage title="数据采集" />} />
+        <Route path="settings/*" element={<PlaceholderPage title="系统设置" />} />
+        <Route path="*" element={<Navigate to="/devices" replace />} />
+      </Route>
+    </Routes>
+  )
+}
