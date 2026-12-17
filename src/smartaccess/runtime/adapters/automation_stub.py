@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from smartaccess.runtime.application.ports import ActionOutcome, WindowInfo
+from smartaccess.runtime.application.ports import ActionOutcome, CaptureOutcome, WindowInfo
 from smartaccess.shared.contracts.anchors import AnchorView, AnchorsContract
 
 
@@ -100,6 +100,32 @@ class StubAutomationProvider:
 
         joined = ",".join(str(hwnd) for hwnd in hwnds)
         return f"stub-windows-capture:{joined}".encode("utf-8")
+
+    @staticmethod
+    def capture_window_detailed(hwnd: int) -> CaptureOutcome:
+        """返回模拟截图的结构化结果。
+
+        Args:
+            hwnd: 窗口句柄。
+
+        Returns:
+            标记为 stub 的空结果。
+        """
+
+        return CaptureOutcome(stub=True)
+
+    @staticmethod
+    def capture_windows_detailed(hwnds: list[int]) -> CaptureOutcome:
+        """返回模拟多窗口截图的结构化结果。
+
+        Args:
+            hwnds: 窗口句柄列表。
+
+        Returns:
+            标记为 stub 的空结果。
+        """
+
+        return CaptureOutcome(stub=True)
 
     @staticmethod
     def locate_anchor(anchor_id: str) -> bool:

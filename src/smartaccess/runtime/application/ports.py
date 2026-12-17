@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from smartaccess.shared.contracts.anchors import AnchorDefinition, PixelRegion
@@ -76,6 +76,23 @@ class Screenshot:
     height: int = 0
 
 
+@dataclass(slots=True)
+class CaptureOutcome:
+    """一次窗口截图的结构化结果。
+
+    Attributes:
+        png: PNG 字节；失败或模拟模式为 None。
+        metadata: 截图画布元数据（原点、窗口位置、尺寸）。
+        error: 失败原因；成功时为空字符串。
+        stub: 是否为模拟提供者返回的占位结果。
+    """
+
+    png: bytes | None = None
+    metadata: dict[str, int] = field(default_factory=dict)
+    error: str = ""
+    stub: bool = False
+
+
 class InstructionGenerator(Protocol):
     """把实验计划转换成本地执行指令。"""
 
@@ -134,6 +151,12 @@ class AutomationProvider(Protocol):
 
     def capture_windows(self, hwnds: list[int]) -> bytes | None:
         """按多个窗口的屏幕联合区域截图。"""
+
+    def capture_window_detailed(self, hwnd: int) -> CaptureOutcome:
+        """按窗口句柄截图并返回结构化结果。"""
+
+    def capture_windows_detailed(self, hwnds: list[int]) -> CaptureOutcome:
+        """按多个窗口的屏幕联合区域截图并返回结构化结果。"""
 
 
 class VisionProvider(Protocol):

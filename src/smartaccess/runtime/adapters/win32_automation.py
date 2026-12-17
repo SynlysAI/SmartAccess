@@ -7,7 +7,7 @@ import time
 from ctypes import wintypes
 from typing import Any
 
-from smartaccess.runtime.application.ports import ActionOutcome, WindowInfo
+from smartaccess.runtime.application.ports import ActionOutcome, CaptureOutcome, WindowInfo
 from smartaccess.runtime.application.roi_resolver import resolve_anchor_roi
 from smartaccess.shared.contracts.anchors import AnchorDefinition, AnchorView, AnchorsContract
 
@@ -15,7 +15,9 @@ from .window_scanner import (
     WindowScanner,
     capture_screen_region as _capture_screen_region,
     capture_window as _capture_real_window,
+    capture_window_detailed as _capture_real_window_detailed,
     capture_windows as _capture_real_windows,
+    capture_windows_detailed as _capture_real_windows_detailed,
 )
 
 SW_RESTORE = 9
@@ -164,6 +166,35 @@ class Win32AutomationProvider:
         for hwnd in hwnds:
             Win32AutomationProvider._restore_and_focus_window(hwnd)
         return _capture_real_windows(hwnds)
+
+    @staticmethod
+    def capture_window_detailed(hwnd: int) -> CaptureOutcome:
+        """按句柄截取窗口图像并返回结构化结果。
+
+        Args:
+            hwnd: 窗口句柄。
+
+        Returns:
+            截图结构化结果。
+        """
+
+        Win32AutomationProvider._restore_and_focus_window(hwnd)
+        return _capture_real_window_detailed(hwnd)
+
+    @staticmethod
+    def capture_windows_detailed(hwnds: list[int]) -> CaptureOutcome:
+        """按多个窗口的屏幕联合区域截图并返回结构化结果。
+
+        Args:
+            hwnds: 窗口句柄列表。
+
+        Returns:
+            截图结构化结果。
+        """
+
+        for hwnd in hwnds:
+            Win32AutomationProvider._restore_and_focus_window(hwnd)
+        return _capture_real_windows_detailed(hwnds)
 
     def locate_anchor(self, anchor_id: str) -> bool:
         """判断锚点是否存在于当前配置。"""
