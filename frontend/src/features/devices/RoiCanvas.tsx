@@ -223,7 +223,7 @@ export function RoiCanvas({
       <div className="flex h-9 shrink-0 items-center justify-between border-t border-border bg-surface px-3 text-xs text-fg-muted">
         <span className="font-mono tabular-nums">
           {selectedRoi ? `${selectedRoi.id} ${roiText(display(selectedRoi))}` : ''}
-          {cursor ? `${selectedRoi ? ' · ' : ''}鼠标 (${Math.round(cursor.x)}, ${Math.round(cursor.y)})` : ''}
+          {cursor && image ? `${selectedRoi ? ' · ' : ''}鼠标 (${Math.round(cursor.x)}, ${Math.round(cursor.y)})` : ''}
         </span>
         <div className="flex items-center gap-1">
           <button type="button" aria-label="缩小" onClick={() => applyZoom(zoom / 1.25)} className="flex h-6 w-6 items-center justify-center rounded-md hover:bg-subtle">

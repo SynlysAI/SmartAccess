@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { ArrowLeft, ImagePlus, Sparkles, UploadCloud } from 'lucide-react'
-import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { ConfirmDialog } from '../../components/ui/Dialog'
 import { Menu } from '../../components/ui/Menu'
@@ -22,7 +21,7 @@ import {
   type Roi,
   type ViewDraft,
 } from '../../lib/devices'
-import type { InstrumentDetail, InstrumentSummary } from '../../types/api'
+import type { InstrumentDetail } from '../../types/api'
 import { useUiStore } from '../../stores/ui'
 import { AnchorInspector } from './AnchorInspector'
 import { AiAssistDialog } from './AiAssistDialog'
@@ -51,28 +50,16 @@ export function DeviceEditorPage() {
   const [aiOpen, setAiOpen] = useState(false)
   const [aiBusy, setAiBusy] = useState(false)
   const [aiError, setAiError] = useState<string | null>(null)
-  const [aiLabel, setAiLabel] = useState('未配置')
   const [ocrPreview, setOcrPreview] = useState<{ anchorId: string; mode: string; text: string; confidence: number; detail: string } | null>(null)
   const [prompt, setPrompt] = useState<{ kind: 'anchor' | 'view' } | null>(null)
   const [confirmDeleteView, setConfirmDeleteView] = useState(false)
   const [confirmDeleteDevice, setConfirmDeleteDevice] = useState(false)
   const [stub, setStub] = useState(false)
-  const [saved, setSaved] = useState<InstrumentSummary[]>([])
   const [ready, setReady] = useState(isNew)
 
   const current = views.find((view) => view.viewId === currentViewId) ?? views[0] as ViewDraft
   const validation = deviceId ? validateDeviceId(deviceId) : { ok: false, message: '' }
 
-  const loadSaved = useCallback(() => {
-    api
-      .get<InstrumentSummary[]>('/api/instruments')
-      .then(setSaved)
-      .catch(() => setSaved([]))
-  }, [])
-  useEffect(() => {
-    void loadSaved()
-    api.get<{ label: string }>('/api/instruments/ai-label').then((r) => setAiLabel(r.label)).catch(() => undefined)
-  }, [loadSaved])
 
   // 加载已保存设备
   useEffect(() => {
@@ -432,23 +419,6 @@ export function DeviceEditorPage() {
             </div>
           </div>
           <WindowScanner viewId={current.viewId} stub={stub} onCaptured={onCaptured} onTitlePicked={onTitlePicked} onStubDetected={setStub} />
-          <div className="flex min-h-0 flex-1 flex-col">
-            <div className="px-4 pb-2 pt-4 text-xs font-medium text-fg-subtle">已保存设备</div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-              {saved.length === 0 ? <div className="px-2 py-4 text-center text-xs text-fg-subtle">暂无</div> : null}
-              {saved.map((item) => (
-                <button
-                  key={item.device_id}
-                  type="button"
-                  onClick={() => navigate(`/devices/${encodeURIComponent(item.device_id)}`)}
-                  className="mb-0.5 flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left hover:bg-subtle"
-                >
-                  <span className="min-w-0 flex-1 truncate text-sm">{item.device_id}</span>
-                  <Badge>{item.anchor_count}</Badge>
-                </button>
-              ))}
-            </div>
-          </div>
         </aside>
 
         {/* 中栏 */}
@@ -525,7 +495,7 @@ export function DeviceEditorPage() {
         onCancel={() => setPrompt(null)}
         onSubmit={(value) => { setPrompt(null); addView(value) }}
       />
-      <AiAssistDialog open={aiOpen} aiLabel={aiLabel} busy={aiBusy} error={aiError} onCancel={() => setAiOpen(false)} onGenerate={(text) => void runAi(text)} />
+      <AiAssistDialog open={aiOpen} busy={aiBusy} error={aiError} onCancel={() => setAiOpen(false)} onGenerate={(text) => void runAi(text)} />
       <OcrPreviewDialog preview={ocrPreview} onClose={() => setOcrPreview(null)} />
       <ConfirmDialog
         open={confirmDeleteView}

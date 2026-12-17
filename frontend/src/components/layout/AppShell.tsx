@@ -50,7 +50,7 @@ export function AppShell() {
 
   return (
     <div className="flex h-full min-h-0 bg-surface text-fg">
-      <Sidebar currentPath={location.pathname} onNavigate={(path) => navigate(path)} />
+      {location.pathname.startsWith('/settings') ? null : <Sidebar currentPath={location.pathname} onNavigate={(path) => navigate(path)} />}
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <FirstRunBanner onGoToSettings={() => navigate('/settings/basic')} />
         <RunStatusBar onClick={() => navigate('/monitoring')} />

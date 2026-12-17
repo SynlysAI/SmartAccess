@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { ArrowLeft, CheckCircle2, ListChecks, XCircle } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, ChevronDown, ListChecks, Sparkles, XCircle } from 'lucide-react'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { ConfirmDialog } from '../../components/ui/Dialog'
@@ -11,8 +11,9 @@ import { api } from '../../lib/api'
 import { TEMPLATE_STATUS_LABEL } from '../../lib/format'
 import { changeAction, contractFromRows, moveRow, newStep, renumber, rowsFromContract, type StepAction, type StepDefaults, type StepRow } from '../../lib/workflowSteps'
 import type { InstrumentDetail, InstrumentSummary } from '../../types/api'
+import { useAppStore } from '../../stores/app'
 import { useUiStore } from '../../stores/ui'
-import { AiGenerateBar } from './AiGenerateBar'
+import { AiPromptDialog } from '../../components/ui/AiPromptDialog'
 import { StepInspector, type AnchorOption } from './StepInspector'
 import { StepList } from './StepList'
 
@@ -25,10 +26,11 @@ export function WorkflowEditorPage() {
   const params = useParams<{ id: string }>()
   const isNew = params.id === 'new'
   const notify = useUiStore((state) => state.notify)
+  const username = useAppStore((state) => state.bootstrap?.user?.username)
 
   const [workflowId, setWorkflowId] = useState(isNew ? '' : (params.id ?? ''))
   const [anchorProfile, setAnchorProfile] = useState('')
-  const [author, setAuthor] = useState('smartaccess')
+  const [author, setAuthor] = useState(username?.trim() || 'smartaccess')
   const [lifecycle, setLifecycle] = useState('Draft')
   const [templateMeta, setTemplateMeta] = useState<Record<string, unknown>>({})
   const [rows, setRows] = useState<StepRow[]>([])
@@ -36,9 +38,11 @@ export function WorkflowEditorPage() {
   const [devices, setDevices] = useState<InstrumentSummary[]>([])
   const [anchorsByView, setAnchorsByView] = useState<AnchorOption[]>([])
   const [defaults, setDefaults] = useState<StepDefaults>(FALLBACK_DEFAULTS)
-  const [aiLabel, setAiLabel] = useState('未配置')
+  const [aiOpen, setAiOpen] = useState(false)
   const [aiBusy, setAiBusy] = useState(false)
+  const [aiError, setAiError] = useState<string | null>(null)
   const [aiReasoning, setAiReasoning] = useState<string | null>(null)
+  const [reasoningOpen, setReasoningOpen] = useState(true)
   const [check, setCheck] = useState<{ ok: boolean; issues: string[] } | null>(null)
   const [pendingDelete, setPendingDelete] = useState(false)
 
@@ -56,7 +60,6 @@ export function WorkflowEditorPage() {
         })
       })
       .catch(() => undefined)
-    api.get<{ label: string }>('/api/workflows/ai-label').then((r) => setAiLabel(r.label)).catch(() => undefined)
   }, [])
 
   // 加载工作流
@@ -68,7 +71,7 @@ export function WorkflowEditorPage() {
         const meta = contract.metadata
         setWorkflowId(String(meta.workflow_id ?? ''))
         setAnchorProfile(String(meta.anchor_profile ?? ''))
-        setAuthor(String(meta.author ?? 'smartaccess'))
+        setAuthor(String(meta.author || username?.trim() || 'smartaccess'))
         setLifecycle(String(meta.lifecycle_state ?? 'Draft'))
         const { workflow_id: _w, anchor_profile: _a, author: _au, lifecycle_state: _l, ...rest } = meta
         setTemplateMeta(rest)
@@ -79,6 +82,11 @@ export function WorkflowEditorPage() {
         navigate('/workflows')
       })
   }, [isNew, params.id, notify, navigate])
+
+  // 登录信息晚于首帧到达时，补齐新工作流的默认作者
+  useEffect(() => {
+    if (isNew && !author.trim() && username?.trim()) setAuthor(username.trim())
+  }, [isNew, author, username])
 
   // 选中设备的锚点集合（按视图）
   useEffect(() => {
@@ -159,6 +167,7 @@ export function WorkflowEditorPage() {
       return
     }
     setAiBusy(true)
+    setAiError(null)
     try {
       const options = anchorsByView
       const context = {
@@ -175,9 +184,11 @@ export function WorkflowEditorPage() {
       setRows(rowsFromContract(contract))
       setAiReasoning(result.reasoning)
       setSelectedIndex(-1)
+      setReasoningOpen(true)
+      setAiOpen(false)
       notify('AI 已生成工作流并保存，可在右侧逐步检查参数', 'success')
     } catch (error) {
-      notify(error instanceof Error ? error.message : String(error), 'danger')
+      setAiError(error instanceof Error ? error.message : String(error))
     } finally {
       setAiBusy(false)
     }
@@ -206,6 +217,10 @@ export function WorkflowEditorPage() {
             <Button variant="ghost" onClick={() => navigate('/workflows')}>
               <ArrowLeft className="h-4 w-4" />
               返回
+            </Button>
+            <Button variant="default" onClick={() => { setAiError(null); setAiOpen(true) }}>
+              <Sparkles className="h-4 w-4" />
+              AI 生成
             </Button>
             <Button variant="default" onClick={() => void runCheck()}>
               <ListChecks className="h-4 w-4" />
@@ -249,7 +264,15 @@ export function WorkflowEditorPage() {
         </div>
       </div>
 
-      <AiGenerateBar aiLabel={aiLabel} busy={aiBusy} reasoning={aiReasoning} disabled={false} onGenerate={(text) => void runAi(text)} />
+      {aiReasoning ? (
+        <div className="shrink-0 border-b border-border px-6 py-2">
+          <button type="button" onClick={() => setReasoningOpen(!reasoningOpen)} className="flex items-center gap-1 text-xs text-accent hover:underline">
+            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${reasoningOpen ? '' : '-rotate-90'}`} />
+            AI 说明
+          </button>
+          {reasoningOpen ? <div className="mt-1.5 whitespace-pre-wrap rounded-md bg-accent-soft/50 px-3 py-2 text-xs leading-relaxed text-fg-muted">{aiReasoning}</div> : null}
+        </div>
+      ) : null}
 
       {check ? (
         <div className={`shrink-0 border-b px-6 py-2 text-xs ${check.ok ? 'border-success/30 bg-success-soft text-success' : 'border-danger/30 bg-danger-soft text-danger'}`}>
@@ -313,6 +336,17 @@ export function WorkflowEditorPage() {
         </section>
       </div>
 
+      <AiPromptDialog
+        open={aiOpen}
+        title="AI 生成工作流"
+        description="输入实验步骤或自动化目标，AI 会结合所选设备的锚点生成线性步骤。"
+        promptKey="smartaccess.lastWorkflowAiPrompt"
+        placeholder="例如：打开软件后点击「开始测试」，输入样品编号，等待结果区显示「测试完成」…"
+        busy={aiBusy}
+        error={aiError}
+        onCancel={() => setAiOpen(false)}
+        onGenerate={(text) => void runAi(text)}
+      />
       <ConfirmDialog
         open={pendingDelete}
         onOpenChange={setPendingDelete}

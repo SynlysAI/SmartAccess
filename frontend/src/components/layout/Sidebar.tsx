@@ -63,24 +63,24 @@ export function Sidebar({ currentPath, onNavigate }: { currentPath: string; onNa
         collapsed ? 'w-[60px]' : 'w-[232px]',
       )}
     >
-      <div className={cn('flex h-12 items-center gap-2 px-3', collapsed && 'flex-col justify-center gap-1 px-0 py-2')}>
-        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-fg text-xs font-bold text-white">SA</div>
-        {!collapsed ? (
+      {collapsed ? (
+        <div className="flex h-12 items-center justify-center">
+          <button type="button" aria-label="展开侧栏" title="展开侧栏" onClick={toggleSidebar} className={iconButton}>
+            <PanelLeft className="h-4 w-4" />
+          </button>
+        </div>
+      ) : (
+        <div className="flex h-12 items-center gap-2 px-3">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-fg text-xs font-bold text-white">SA</div>
           <div className="min-w-0 flex-1 leading-tight">
             <div className="truncate text-sm font-semibold">SmartAccess</div>
             <div className="truncate text-xs text-fg-subtle">{version}</div>
           </div>
-        ) : null}
-        <button
-          type="button"
-          aria-label={collapsed ? '展开侧栏' : '收起侧栏'}
-          title={collapsed ? '展开侧栏' : '收起侧栏'}
-          onClick={toggleSidebar}
-          className={cn(iconButton, 'h-7 w-7')}
-        >
-          <PanelLeft className="h-4 w-4" />
-        </button>
-      </div>
+          <button type="button" aria-label="收起侧栏" title="收起侧栏" onClick={toggleSidebar} className={cn(iconButton, 'h-7 w-7')}>
+            <PanelLeft className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       <nav className="flex-1 overflow-y-auto px-2 py-3">
         {GROUPS.map((group) => (

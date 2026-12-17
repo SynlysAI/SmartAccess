@@ -5,7 +5,10 @@ import { ACTION_LABEL } from '../../lib/format'
 import { summaryOf, type StepRow } from '../../lib/workflowSteps'
 import { cn } from '../../lib/cn'
 
-/** 左栏步骤列表：序号、动作、锚点、参数摘要、动作后等待、执行前确认、行菜单。 */
+/** 列模板：序号 / 动作 / 锚点与参数摘要 / 动作后等待 / 执行前确认 / 行菜单。 */
+const COLUMNS = 'grid grid-cols-[24px_64px_minmax(0,1fr)_124px_64px_28px] items-center gap-3'
+
+/** 左栏步骤列表：带表头的网格行，等待秒数与执行前确认可就地编辑。 */
 export function StepList({
   rows,
   selectedIndex,
@@ -40,6 +43,14 @@ export function StepList({
           </button>
         </div>
       </div>
+      <div className={`${COLUMNS} shrink-0 border-b border-border bg-subtle/60 px-4 py-1.5 text-[11px] text-fg-subtle`}>
+        <span className="text-right">#</span>
+        <span>动作</span>
+        <span>锚点 / 参数</span>
+        <span title="动作执行完成后再等待的秒数">动作后等待</span>
+        <span title="勾选后该步骤执行前会弹窗等待人工确认">执行前确认</span>
+        <span />
+      </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {rows.length === 0 ? <div className="px-4 py-10 text-center text-xs text-fg-subtle">还没有步骤，点击「添加动作」或用 AI 生成。</div> : null}
         {rows.map((row, index) => {
@@ -51,47 +62,44 @@ export function StepList({
               role="button"
               tabIndex={0}
               onClick={() => onSelect(index)}
-              className={cn('border-b border-border px-4 py-2.5 transition-colors hover:bg-subtle/60', active && 'bg-subtle')}
+              className={cn(`${COLUMNS} border-b border-border px-4 py-2 transition-colors hover:bg-subtle/60`, active && 'bg-subtle')}
             >
-              <div className="flex items-center gap-3">
-                <span className="w-5 shrink-0 text-right text-xs text-fg-subtle tabular-nums">{index + 1}</span>
-                <span className="w-16 shrink-0 text-sm font-medium">{ACTION_LABEL[row.action] ?? row.action}</span>
-                <span className="min-w-0 flex-1 truncate text-xs text-fg-muted">
-                  {wait ? null : (
-                    <span className="font-mono">
-                      {row.viewId !== 'main' ? `${row.viewId} / ` : ''}
-                      {row.anchorId ?? <span className="text-danger">未选锚点</span>}
-                      {' · '}
-                    </span>
-                  )}
-                  {summaryOf(row)}
-                </span>
-                <label className="flex shrink-0 items-center gap-1 text-xs text-fg-subtle" onClick={(event) => event.stopPropagation()}>
-                  等待
-                  <NumberInput
-                    value={wait ? '' : row.waitSeconds}
-                    step={0.5}
-                    min={0}
-                    max={3600}
-                    disabled={wait}
-                    placeholder="-"
-                    onChange={(event) => onUpdate(index, { waitSeconds: Number(event.target.value) })}
-                    className="h-6 w-16 text-xs"
-                  />
-                  s
-                </label>
-                <label onClick={(event) => event.stopPropagation()} title="执行前确认">
-                  <Checkbox checked={row.requiresConfirmation} onChange={(event) => onUpdate(index, { requiresConfirmation: event.target.checked })} />
-                </label>
-                <div onClick={(event) => event.stopPropagation()}>
-                  <Menu
-                    items={[
-                      { label: '上移', hidden: index === 0, onSelect: () => onMove(index, index - 1) },
-                      { label: '下移', hidden: index === rows.length - 1, onSelect: () => onMove(index, index + 1) },
-                      { label: '删除步骤', danger: true, onSelect: () => onDelete(index) },
-                    ]}
-                  />
-                </div>
+              <span className="text-right text-xs text-fg-subtle tabular-nums">{index + 1}</span>
+              <span className="truncate text-sm font-medium">{ACTION_LABEL[row.action] ?? row.action}</span>
+              <span className="min-w-0 truncate text-xs text-fg-muted">
+                {wait ? null : (
+                  <span className="font-mono">
+                    {row.viewId !== 'main' ? `${row.viewId} / ` : ''}
+                    {row.anchorId ?? <span className="text-danger">未选锚点</span>}
+                    {' · '}
+                  </span>
+                )}
+                {summaryOf(row)}
+              </span>
+              <label className="flex items-center gap-1 text-xs text-fg-subtle" onClick={(event) => event.stopPropagation()}>
+                <NumberInput
+                  value={wait ? '' : row.waitSeconds}
+                  step={0.5}
+                  min={0}
+                  max={3600}
+                  disabled={wait}
+                  placeholder="-"
+                  onChange={(event) => onUpdate(index, { waitSeconds: Number(event.target.value) })}
+                  className="h-6 w-16 text-xs"
+                />
+                s
+              </label>
+              <label onClick={(event) => event.stopPropagation()} title="执行前弹窗等待人工确认">
+                <Checkbox checked={row.requiresConfirmation} onChange={(event) => onUpdate(index, { requiresConfirmation: event.target.checked })} />
+              </label>
+              <div onClick={(event) => event.stopPropagation()}>
+                <Menu
+                  items={[
+                    { label: '上移', hidden: index === 0, onSelect: () => onMove(index, index - 1) },
+                    { label: '下移', hidden: index === rows.length - 1, onSelect: () => onMove(index, index + 1) },
+                    { label: '删除步骤', danger: true, onSelect: () => onDelete(index) },
+                  ]}
+                />
               </div>
             </div>
           )
