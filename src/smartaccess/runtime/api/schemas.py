@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from smartaccess.runtime.application.facade import RuntimeStatus
 from smartaccess.runtime.domain.run_session import RunSession
 from smartaccess.shared.contracts.anchors import AnchorsContract
+from smartaccess.shared.contracts.workflow import WorkflowContract
 from smartaccess.shared.events.bus import RuntimeEvent
 
 
@@ -266,3 +267,166 @@ def instrument_detail(profile: AnchorsContract) -> dict:
         )
     data["image_url"] = f"/api/instruments/{profile.profile_id}/image"
     return data
+
+
+def workflow_summary(workflow: WorkflowContract) -> dict:
+    """生成工作流列表项。
+
+    Args:
+        workflow: 工作流契约。
+
+    Returns:
+        列表使用的摘要字典。
+    """
+
+    meta = workflow.metadata
+    return {
+        "workflow_id": str(meta.workflow_id),
+        "anchor_profile": str(meta.anchor_profile or ""),
+        "lifecycle_state": str(meta.lifecycle_state),
+        "author": str(meta.author or ""),
+        "template_label": template_label(meta.template_id, meta.template_version),
+        "step_count": len(workflow.steps),
+    }
+
+
+def template_label(template_id, template_version) -> str:
+    """格式化模板版本标签。"""
+
+    if template_id and template_version:
+        return f"{template_id}@{template_version}"
+    if template_id:
+        return str(template_id)
+    return "-"
+
+
+def run_summary(facade, workflow: WorkflowContract) -> dict:
+    """生成工作流与绑定设备的运行摘要（与旧监控页一致）。"""
+
+    meta = workflow.metadata
+    profile_id = str(meta.anchor_profile or "")
+    base = {
+        "workflow_id": str(meta.workflow_id),
+        "lifecycle_state": str(meta.lifecycle_state),
+        "template_label": template_label(meta.template_id, meta.template_version),
+        "anchor_profile": profile_id,
+    }
+    profile = facade.get_instrument(profile_id)
+    if profile is None:
+        return {
+            **base,
+            "device_found": False,
+            "status_text": "未找到绑定设备配置",
+            "title_contains": None,
+            "match_mode": "equals",
+            "process_name": None,
+            "anchor_count": 0,
+            "ocr_anchor_count": 0,
+            "actions": [],
+        }
+    ocr_count = sum(
+        1
+        for anchor in profile.anchors
+        if anchor.precheck is not None and anchor.precheck.mode in {"text", "image_text"}
+    )
+    signature = profile.window_signature
+    return {
+        **base,
+        "device_found": True,
+        "status_text": "已绑定设备配置",
+        "title_contains": signature.title_contains,
+        "match_mode": signature.match_mode or "equals",
+        "process_name": signature.process_name,
+        "anchor_count": len(profile.anchors),
+        "ocr_anchor_count": ocr_count,
+        "actions": list(profile.actions),
+    }
+
+
+def trace_to_dict(record) -> dict:
+    """序列化运行轨迹记录。"""
+
+    return record.model_dump(mode="json")
+
+
+def template_to_dict(record) -> dict:
+    """序列化模板记录。"""
+
+    identity = record.identity
+    published_at = record.published_at
+    updated_at = record.platform_updated_at
+    return {
+        "identity": {
+            "template_id": identity.template_id,
+            "template_version": identity.template_version,
+        },
+        "template_id": identity.template_id,
+        "template_version": identity.template_version,
+        "status": str(record.status.value),
+        "anchor_profile": record.anchor_profile,
+        "source": record.source,
+        "published_at": _iso_or_text(published_at),
+        "workflow_id": record.workflow_id,
+        "error": record.error,
+        "pulled": bool(record.pulled),
+        "runnable": bool(record.runnable),
+        "platform_updated_at": _iso_or_text(updated_at),
+        "platform_source": record.platform_source,
+    }
+
+
+def _iso_or_text(value) -> str | None:
+    """ datetime 转 ISO，其它原样转字符串。"""
+
+    if value is None:
+        return None
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    return str(value)
+
+
+def stats_to_dict(stats) -> dict:
+    """序列化模板统计。"""
+
+    return {
+        "local_count": stats.local_count,
+        "cloud_count": stats.cloud_count,
+        "failed_count": stats.failed_count,
+        "cloud_available": bool(stats.cloud_available),
+    }
+
+
+class StartRunRequest(BaseModel):
+    """启动运行请求。"""
+
+    workflow_id: str
+    runtime_inputs: dict[str, str] | None = None
+    trigger_source: str = "local"
+
+
+class StopRunRequest(BaseModel):
+    """停止运行请求。"""
+
+    reason: str = "用户请求停止"
+
+
+class ConfirmRunRequest(BaseModel):
+    """回应人工确认请求。"""
+
+    confirmed: bool
+    step_id: str | None = None
+
+
+class PublishTemplateRequest(BaseModel):
+    """发布模板请求。"""
+
+    workflow_id: str
+    template_id: str | None = None
+    version: str = "1.0.0"
+    mode: str = "overwrite"
+
+
+class TemplateRunRequest(BaseModel):
+    """按模板启动运行请求。"""
+
+    runtime_inputs: dict[str, str] | None = None

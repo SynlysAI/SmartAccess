@@ -20,6 +20,7 @@ from smartaccess.runtime.api.paths import resolve_static_dir
 from smartaccess.runtime.api.shell import router as shell_router
 from smartaccess.runtime.api.updates import router as updates_router
 from smartaccess.runtime.api.windows import router as windows_router
+from smartaccess.runtime.api.workflows import router as workflows_router
 from smartaccess.runtime.api.ws import EventHub, register_ws_routes
 from smartaccess.shared.events.bus import Subscriber
 
@@ -99,6 +100,7 @@ def create_app(
     app.include_router(updates_router)
     app.include_router(windows_router)
     app.include_router(instruments_router)
+    app.include_router(workflows_router)
     register_ws_routes(app)
 
     @app.get("/", include_in_schema=False)
