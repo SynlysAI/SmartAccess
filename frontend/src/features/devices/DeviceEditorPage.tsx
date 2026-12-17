@@ -36,33 +36,17 @@ const IMAGE_FILTER = '图片文件 (*.png *.jpg *.jpeg *.webp *.gif);;所有文�
 const DEFAULT_TABLE_HEIGHT = 264
 const MIN_TABLE_HEIGHT = 120
 const MIN_CANVAS_HEIGHT = 240
-const DEFAULT_LEFT_WIDTH = 300
-const MIN_LEFT_WIDTH = 240
-const MAX_LEFT_WIDTH = 480
-const DEFAULT_TABLE_WIDTH = 420
-const MIN_TABLE_WIDTH = 320
-const MAX_TABLE_WIDTH = 560
+const LEFT_WIDTH = 300
+const TABLE_WIDTH = 340
 const LAYOUT_KEY = 'smartaccess.deviceEditorLayout'
 
-interface EditorLayout {
-  leftWidth: number
-  dock: AnchorDock
-}
-
-function readLayout(): EditorLayout {
+function readDock(): AnchorDock {
   try {
-    const raw = JSON.parse(window.localStorage.getItem(LAYOUT_KEY) ?? '{}') as Partial<EditorLayout>
-    return {
-      leftWidth: clampWidth(raw.leftWidth, DEFAULT_LEFT_WIDTH, MIN_LEFT_WIDTH, MAX_LEFT_WIDTH),
-      dock: raw.dock === 'right' ? 'right' : 'bottom',
-    }
+    const raw = JSON.parse(window.localStorage.getItem(LAYOUT_KEY) ?? '{}') as { dock?: string }
+    return raw.dock === 'right' ? 'right' : 'bottom'
   } catch {
-    return { leftWidth: DEFAULT_LEFT_WIDTH, dock: 'bottom' }
+    return 'bottom'
   }
-}
-
-function clampWidth(value: number | undefined, fallback: number, min: number, max: number): number {
-  return typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback
 }
 
 /** 设备接入编辑页：左栏设备信息/窗口扫描（宽度可拖），右侧为视图画布与锚点表（可在底部或右侧之间切换）。 */
@@ -90,8 +74,7 @@ export function DeviceEditorPage() {
   const [ready, setReady] = useState(isNew)
   const areaRef = useRef<HTMLElement>(null)
   const [tableHeight, setTableHeight] = useState(DEFAULT_TABLE_HEIGHT)
-  const [tableWidth, setTableWidth] = useState(DEFAULT_TABLE_WIDTH)
-  const [layout, setLayout] = useState(readLayout)
+  const [dock, setDock] = useState(readDock)
 
   const current = views.find((view) => view.viewId === currentViewId) ?? views[0] as ViewDraft
   const validation = deviceId ? validateDeviceId(deviceId) : { ok: false, message: '' }
@@ -391,37 +374,25 @@ export function DeviceEditorPage() {
   const viewTabs = useMemo(() => views.map((view) => ({ value: view.viewId, label: view.viewId })), [views])
   const mainTitle = views.find((view) => view.viewId === 'main')?.title ?? ''
 
-  const changeLayout = (patch: Partial<EditorLayout>) => {
-    setLayout((prev) => {
-      const next = { ...prev, ...patch }
-      window.localStorage.setItem(LAYOUT_KEY, JSON.stringify(next))
-      return next
-    })
+  const changeDock = (next: AnchorDock) => {
+    setDock(next)
+    window.localStorage.setItem(LAYOUT_KEY, JSON.stringify({ dock: next }))
   }
 
-  // 拖动分隔条：axis 为拖动方向，sign 为正表示向正方向拖增大尺寸
-  const startResize = (event: ReactPointerEvent<HTMLDivElement>, axis: 'x' | 'y', start: number, sign: number, apply: (value: number) => void, min: number, max: number) => {
+  // 底部锚点表的分隔条：向上拖增高表格，画布至少保留 MIN_CANVAS_HEIGHT。左右栏宽度固定，不提供拖动
+  const startResizeTable = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault()
-    const origin = axis === 'x' ? event.clientX : event.clientY
-    const onMove = (move: PointerEvent) => apply(Math.min(max, Math.max(min, start + sign * ((axis === 'x' ? move.clientX : move.clientY) - origin))))
+    const origin = event.clientY
+    const start = tableHeight
+    const areaHeight = areaRef.current?.getBoundingClientRect().height ?? 0
+    const max = Math.max(MIN_TABLE_HEIGHT, areaHeight - MIN_CANVAS_HEIGHT)
+    const onMove = (move: PointerEvent) => setTableHeight(Math.min(max, Math.max(MIN_TABLE_HEIGHT, start - (move.clientY - origin))))
     const onUp = () => {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
     }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
-  }
-
-  const startResizeLeft = (event: ReactPointerEvent<HTMLDivElement>) => startResize(event, 'x', layout.leftWidth, 1, (value) => changeLayout({ leftWidth: value }), MIN_LEFT_WIDTH, MAX_LEFT_WIDTH)
-
-  // 底部锚点表：向上拖增高，画布至少保留 MIN_CANVAS_HEIGHT；右侧锚点表：向左拖加宽
-  const startResizeTable = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (layout.dock === 'right') {
-      startResize(event, 'x', tableWidth, -1, setTableWidth, MIN_TABLE_WIDTH, MAX_TABLE_WIDTH)
-      return
-    }
-    const areaHeight = areaRef.current?.getBoundingClientRect().height ?? 0
-    startResize(event, 'y', tableHeight, -1, setTableHeight, MIN_TABLE_HEIGHT, Math.max(MIN_TABLE_HEIGHT, areaHeight - MIN_CANVAS_HEIGHT))
   }
 
   return (
@@ -448,7 +419,7 @@ export function DeviceEditorPage() {
       />
       <div className="flex min-h-0 flex-1">
         {/* 左栏 */}
-        <aside className="flex shrink-0 flex-col bg-bg" style={{ width: layout.leftWidth }}>
+        <aside className="flex shrink-0 flex-col border-r border-border bg-bg" style={{ width: LEFT_WIDTH }}>
           <div className="border-b border-border p-4">
             <div className="mb-2 text-xs font-medium text-fg-subtle">设备信息</div>
             <label className="block text-xs text-fg-muted">
@@ -489,16 +460,9 @@ export function DeviceEditorPage() {
           </div>
           <WindowScanner viewId={current.viewId} stub={stub} onCaptured={onCaptured} onTitlePicked={onTitlePicked} onStubDetected={setStub} />
         </aside>
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="调整左栏宽度"
-          onPointerDown={startResizeLeft}
-          className="w-1 shrink-0 cursor-col-resize bg-border transition-colors hover:bg-accent/50"
-        />
 
-        {/* 右侧：视图画布 + 锚点表，锚点表可在底部与右侧之间切换，分隔条可拖动 */}
-        <section ref={areaRef} className={cn('flex min-h-0 min-w-0 flex-1 bg-surface', layout.dock === 'bottom' ? 'flex-col' : 'flex-row')}>
+        {/* 右侧：视图画布 + 锚点表。锚点表可在底部与右侧之间切换；左右栏宽度固定 */}
+        <section ref={areaRef} className={cn('flex min-h-0 min-w-0 flex-1 bg-surface', dock === 'bottom' ? 'flex-col' : 'flex-row')}>
           <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border px-4">
               <div className="flex min-w-0 items-center gap-2">
@@ -534,20 +498,22 @@ export function DeviceEditorPage() {
               <RoiCanvas image={current.capture} imageSize={imageSize} rois={current.rois} selectedId={selectedAnchorId} onSelect={setSelectedAnchorId} onChange={changeRois} onContextRoi={onContextRoi} />
             )}
           </div>
-          <div
-            role="separator"
-            aria-orientation={layout.dock === 'bottom' ? 'horizontal' : 'vertical'}
-            aria-label={layout.dock === 'bottom' ? '调整锚点表高度' : '调整锚点表宽度'}
-            onPointerDown={startResizeTable}
-            className={cn('shrink-0 bg-border transition-colors hover:bg-accent/50', layout.dock === 'bottom' ? 'h-1 w-full cursor-row-resize' : 'w-1 cursor-col-resize')}
-          />
-          <div className="flex shrink-0 flex-col" style={layout.dock === 'bottom' ? { height: tableHeight } : { width: tableWidth }}>
+          {dock === 'bottom' ? (
+            <div
+              role="separator"
+              aria-orientation="horizontal"
+              aria-label="调整锚点表高度"
+              onPointerDown={startResizeTable}
+              className="h-1 w-full shrink-0 cursor-row-resize bg-border transition-colors hover:bg-accent/50"
+            />
+          ) : null}
+          <div className={cn('flex shrink-0 flex-col', dock === 'right' && 'border-l border-border')} style={dock === 'bottom' ? { height: tableHeight } : { width: TABLE_WIDTH }}>
             <AnchorTable
               anchors={current.anchors}
               rois={current.rois}
               selectedId={selectedAnchorId}
-              dock={layout.dock}
-              onDockChange={(dock) => changeLayout({ dock })}
+              dock={dock}
+              onDockChange={changeDock}
               onSelect={setSelectedAnchorId}
               onRename={renameAnchor}
               onPrecheckChange={setPrecheck}
