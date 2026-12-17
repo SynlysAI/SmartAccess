@@ -1,18 +1,22 @@
 import { Navigate, Route, Routes } from 'react-router'
 import { AppShell } from './components/layout/AppShell'
+import { DeviceEditorPage } from './features/devices/DeviceEditorPage'
+import { DeviceListPage } from './features/devices/DeviceListPage'
 import { MonitoringPage } from './features/monitoring/MonitoringPage'
 import { PlaceholderPage } from './features/PlaceholderPage'
 import { SettingsPage } from './features/settings/SettingsPage'
+import { WorkflowEditorPage } from './features/workflows/WorkflowEditorPage'
+import { WorkflowListPage } from './features/workflows/WorkflowListPage'
 
 export function App() {
   return (
     <Routes>
       <Route element={<AppShell />}>
         <Route index element={<Navigate to="/devices" replace />} />
-        <Route path="devices" element={<PlaceholderPage title="设备接入" />} />
-        <Route path="devices/:id" element={<PlaceholderPage title="设备接入" />} />
-        <Route path="workflows" element={<PlaceholderPage title="工作流" />} />
-        <Route path="workflows/:id" element={<PlaceholderPage title="工作流" />} />
+        <Route path="devices" element={<DeviceListPage />} />
+        <Route path="devices/:id" element={<DeviceEditorPage />} />
+        <Route path="workflows" element={<WorkflowListPage />} />
+        <Route path="workflows/:id" element={<WorkflowEditorPage />} />
         <Route path="monitoring" element={<MonitoringPage />} />
         <Route path="monitoring/:session" element={<MonitoringPage />} />
         <Route path="templates" element={<PlaceholderPage title="模板/平台" />} />

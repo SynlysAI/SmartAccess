@@ -73,13 +73,7 @@ export function DeviceListPage() {
                 onKeyDown={(event) => event.key === 'Enter' && navigate(`/devices/${encodeURIComponent(item.device_id)}`)}
                 className="group flex cursor-pointer items-start gap-3 rounded-lg border border-border bg-bg p-3 transition-colors hover:border-border-strong hover:bg-subtle"
               >
-                <div className="flex h-16 w-24 shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface ring-1 ring-border">
-                  {item.image_url ? (
-                    <img src={imageUrl(item.image_url)} alt="" className="h-full w-full object-cover" />
-                  ) : (
-                    <span className="text-sm font-bold text-fg-subtle">SA</span>
-                  )}
-                </div>
+                <DeviceThumb src={imageUrl(item.image_url)} />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-semibold" title={item.device_id}>
                     {item.device_id}
@@ -118,6 +112,16 @@ export function DeviceListPage() {
         danger
         onConfirm={() => void remove()}
       />
+    </div>
+  )
+}
+
+/** 设备缩略图：没有图片（接口 404）时显示占位。 */
+function DeviceThumb({ src }: { src: string }) {
+  const [failed, setFailed] = useState(false)
+  return (
+    <div className="flex h-16 w-24 shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface ring-1 ring-border">
+      {!failed ? <img src={src} alt="" onError={() => setFailed(true)} className="h-full w-full object-cover" /> : <span className="text-sm font-bold text-fg-subtle">SA</span>}
     </div>
   )
 }
