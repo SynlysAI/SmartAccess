@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { ArrowLeft, CheckCircle2, ChevronDown, ListChecks, Sparkles, XCircle } from 'lucide-react'
 import { Button } from '../../components/ui/Button'
@@ -8,21 +8,19 @@ import { Field, Input, Select } from '../../components/ui/fields'
 import { PageHeader } from '../../components/layout/PageHeader'
 import { api } from '../../lib/api'
 import { TEMPLATE_STATUS_LABEL } from '../../lib/format'
-import { changeAction, contractFromRows, moveRow, newStep, renumber, rowsFromContract, type StepAction, type StepDefaults, type StepRow } from '../../lib/workflowSteps'
+import { contractFromRows, rowsFromContract, type StepDefaults, type StepRow } from '../../lib/workflowSteps'
 import type { AnchorView, InstrumentDetail, InstrumentSummary } from '../../types/api'
 import { useAppStore } from '../../stores/app'
 import { useUiStore } from '../../stores/ui'
 import { AiPromptDialog } from '../../components/ui/AiPromptDialog'
-import { AnchorPreview } from './AnchorPreview'
-import { StepParamDialog } from './StepParamDialog'
-import { StepList, type AnchorOption } from './StepList'
+import { FlowCanvas } from './canvas/FlowCanvas'
+import { StepSidePanel } from './canvas/StepSidePanel'
+import type { AnchorOption } from './StepList'
 
 const LIFECYCLE_OPTIONS = ['Draft', 'Standardized', 'Published']
-const DEFAULT_PREVIEW_HEIGHT = 340
-const MIN_PREVIEW_HEIGHT = 160
 const FALLBACK_DEFAULTS: StepDefaults = { actionWait: 1, ocrTimeout: 10, ocrPoll: 0.5 }
 
-/** 工作流编辑页：步骤表行内选择动作、视图与锚点，参数用弹窗配置，右侧显示所选步骤的视图截图与锚点位置。 */
+/** 工作流编辑页：画布编排步骤，点中节点后在右侧栏配置参数并预览锚点位置。 */
 export function WorkflowEditorPage() {
   const navigate = useNavigate()
   const params = useParams<{ id: string }>()
@@ -36,13 +34,10 @@ export function WorkflowEditorPage() {
   const [lifecycle, setLifecycle] = useState('Draft')
   const [templateMeta, setTemplateMeta] = useState<Record<string, unknown>>({})
   const [rows, setRows] = useState<StepRow[]>([])
-  const [selectedIndex, setSelectedIndex] = useState<number>(-1)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
   const [devices, setDevices] = useState<InstrumentSummary[]>([])
   const [anchorsByView, setAnchorsByView] = useState<AnchorOption[]>([])
   const [deviceViews, setDeviceViews] = useState<AnchorView[]>([])
-  const [configIndex, setConfigIndex] = useState<number>(-1)
-  const [previewHeight, setPreviewHeight] = useState(DEFAULT_PREVIEW_HEIGHT)
-  const bodyRef = useRef<HTMLDivElement>(null)
   const [defaults, setDefaults] = useState<StepDefaults>(FALLBACK_DEFAULTS)
   const [aiOpen, setAiOpen] = useState(false)
   const [aiBusy, setAiBusy] = useState(false)
@@ -115,32 +110,7 @@ export function WorkflowEditorPage() {
       })
   }, [anchorProfile])
 
-  const selected = rows[selectedIndex] ?? null
-
-  const updateRow = (index: number, patch: Partial<StepRow>) => {
-    setRows((prev) => prev.map((row, i) => (i === index ? { ...row, ...patch } : row)))
-  }
-
-  const changeStepAction = (index: number, action: StepAction) => {
-    setRows((prev) => prev.map((row, i) => (i === index ? changeAction(row, action, defaults) : row)))
-  }
-
-  const addAction = () => {
-    const index = rows.length
-    setRows((prev) => renumber([...prev, newStep('action', index, defaults)]))
-    setSelectedIndex(index)
-  }
-
-  const addWait = () => {
-    const index = selectedIndex >= 0 ? selectedIndex + 1 : rows.length
-    setRows((prev) => renumber([...prev.slice(0, index), newStep('wait', index, defaults), ...prev.slice(index)]))
-    setSelectedIndex(index)
-  }
-
-  const removeRow = (index: number) => {
-    setRows((prev) => renumber(prev.filter((_, i) => i !== index)))
-    setSelectedIndex((prev) => (prev === index ? -1 : Math.min(prev, rows.length - 2)))
-  }
+  const selected = rows.find((row) => row.id === selectedId) ?? null
 
   const runCheck = async () => {
     try {
@@ -194,7 +164,7 @@ export function WorkflowEditorPage() {
       setWorkflowId(String(contract.metadata.workflow_id ?? workflowId))
       setRows(rowsFromContract(contract))
       setAiReasoning(result.reasoning)
-      setSelectedIndex(-1)
+      setSelectedId(null)
       setReasoningOpen(true)
       setAiOpen(false)
       notify('AI 已生成工作流并保存，可在右侧逐步检查参数', 'success')
@@ -217,22 +187,6 @@ export function WorkflowEditorPage() {
   }
 
   const missingAnchors = useMemo(() => rows.filter((row) => row.action !== 'wait' && !row.anchorId).length, [rows])
-
-  // 拖动步骤表与预览区之间的分隔条：向上拖增高预览，步骤表至少保留 160px
-  const startResizePreview = (event: ReactPointerEvent<HTMLDivElement>) => {
-    event.preventDefault()
-    const origin = event.clientY
-    const start = previewHeight
-    const bodyHeight = bodyRef.current?.getBoundingClientRect().height ?? 0
-    const max = Math.max(MIN_PREVIEW_HEIGHT, bodyHeight - 160)
-    const onMove = (move: PointerEvent) => setPreviewHeight(Math.min(max, Math.max(MIN_PREVIEW_HEIGHT, start - (move.clientY - origin))))
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-    }
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onUp)
-  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -322,52 +276,22 @@ export function WorkflowEditorPage() {
         </div>
       ) : null}
 
-      <div ref={bodyRef} className="flex min-h-0 flex-1 flex-col">
-        <section className="flex min-h-0 flex-1 flex-col border-b border-border bg-surface">
-          <StepList
-            rows={rows}
-            selectedIndex={selectedIndex}
-            anchorsByView={anchorsByView}
-            onSelect={setSelectedIndex}
-            onUpdate={(index, patch) => {
-              if (patch.action) changeStepAction(index, patch.action as StepAction)
-              else updateRow(index, patch)
-            }}
-            onMove={(from, to) => {
-              setRows((prev) => moveRow(prev, from, to))
-              setSelectedIndex(to)
-            }}
-            onDelete={removeRow}
-            onAddAction={addAction}
-            onAddWait={addWait}
-            onConfigure={(index) => {
-              setSelectedIndex(index)
-              setConfigIndex(index)
-            }}
-          />
-          {missingAnchors > 0 ? <div className="shrink-0 border-t border-warning/30 bg-warning-soft px-4 py-1.5 text-xs text-warning">有 {missingAnchors} 个步骤未选择锚点，保存前请补齐。</div> : null}
-        </section>
-        <div
-          role="separator"
-          aria-orientation="horizontal"
-          aria-label="调整预览区高度"
-          onPointerDown={startResizePreview}
-          className="h-1 w-full shrink-0 cursor-row-resize bg-border transition-colors hover:bg-accent/50"
+      <div className="flex min-h-0 flex-1">
+        <FlowCanvas rows={rows} defaults={defaults} selectedId={selectedId} onSelect={setSelectedId} onChange={setRows} />
+        <StepSidePanel
+          row={selected}
+          anchorsByView={anchorsByView}
+          deviceViews={deviceViews}
+          workflowId={workflowId}
+          onChange={(patch) => {
+            if (!selectedId) return
+            setRows((prev) => prev.map((row) => (row.id === selectedId ? { ...row, ...patch } : row)))
+          }}
+          onClose={() => setSelectedId(null)}
         />
-        <section className="flex shrink-0 flex-col bg-surface" style={{ height: previewHeight }}>
-          <AnchorPreview view={selected ? deviceViews.find((view) => view.view_id === selected.viewId) ?? null : null} anchorId={selected?.anchorId ?? null} stepLabel={selected ? `步骤 ${selectedIndex + 1}` : null} />
-        </section>
       </div>
+      {missingAnchors > 0 ? <div className="shrink-0 border-t border-warning/30 bg-warning-soft px-4 py-1.5 text-xs text-warning">有 {missingAnchors} 个步骤未选择锚点，保存前请补齐。</div> : null}
 
-      <StepParamDialog
-        row={rows[configIndex] ?? null}
-        workflowId={workflowId}
-        onCancel={() => setConfigIndex(-1)}
-        onSave={(patch) => {
-          updateRow(configIndex, patch)
-          setConfigIndex(-1)
-        }}
-      />
       <AiPromptDialog
         open={aiOpen}
         title="AI 生成工作流"
