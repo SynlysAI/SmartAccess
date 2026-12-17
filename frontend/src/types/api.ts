@@ -107,3 +107,72 @@ export interface TraceRecord {
   error: { type: string; message: string; detail: string } | null
   [key: string]: unknown
 }
+
+export interface InstrumentSummary {
+  device_id: string
+  title_contains: string
+  anchor_count: number
+  ocr_anchor_count: number
+  view_count: number
+  actions: string[]
+  image_url: string
+}
+
+export interface RegionPixel {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export interface AnchorDefinition {
+  id: string
+  action_region: { pixel: RegionPixel; normalized: RegionPixel }
+  precheck: { mode: string; region: { pixel: RegionPixel; normalized: RegionPixel }; image_threshold: number | null } | null
+}
+
+export interface AnchorView {
+  view_id: string
+  window_signature: {
+    title_contains: string
+    screenshot_size: { width: number; height: number }
+    capture_origin_x: number | null
+    capture_origin_y: number | null
+    capture_mode: string
+    capture_screen_origin_x: number | null
+    capture_screen_origin_y: number | null
+    capture_windows: { title: string; hwnd: number }[]
+  }
+  screenshot_size: { width: number; height: number }
+  anchors: AnchorDefinition[]
+  capture_asset_path: string
+  capture_url: string
+}
+
+export interface InstrumentDetail {
+  profile_id: string
+  window_signature: AnchorView['window_signature']
+  anchors: AnchorDefinition[]
+  views: AnchorView[]
+  capture_url?: string
+  image_url: string
+  image_path: string
+}
+
+export interface WindowInfo {
+  title: string
+  hwnd: number | null
+  width: number
+  height: number
+  matched: boolean
+  stub: boolean
+}
+
+export interface CaptureResult {
+  png_base64: string | null
+  metadata: { origin_x: number; origin_y: number; window_x: number; window_y: number; offset_x: number; offset_y: number; width: number; height: number }
+  mode: 'window' | 'screen_canvas'
+  window_count: number
+  stub: boolean
+  error: string
+}

@@ -250,14 +250,15 @@ def instrument_summary(profile: AnchorsContract) -> dict:
     }
 
 
-def instrument_detail(profile: AnchorsContract) -> dict:
+def instrument_detail(profile: AnchorsContract, image_path: str = "") -> dict:
     """生成设备详情（契约 + 资源 URL）。
 
     Args:
         profile: 锚点配置。
+        image_path: 已保存的设备图片本地路径；发布到平台时需要原样回传。
 
     Returns:
-        契约字典，并附带每个视图的截图 URL。
+        契约字典，并附带每个视图的截图 URL 与设备图片路径。
     """
 
     data = profile.model_dump(mode="json")
@@ -266,6 +267,7 @@ def instrument_detail(profile: AnchorsContract) -> dict:
             f"/api/instruments/{profile.profile_id}/capture?view={view['view_id']}"
         )
     data["image_url"] = f"/api/instruments/{profile.profile_id}/image"
+    data["image_path"] = image_path
     return data
 
 

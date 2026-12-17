@@ -76,7 +76,9 @@ def ocr_preview(payload: OcrPreviewRequest, request: Request) -> dict:
 def get_instrument(device_id: str, request: Request) -> dict:
     """读取设备锚点配置。"""
 
-    return instrument_detail(_require(request, device_id))
+    facade = get_facade(request)
+    profile = _require(request, device_id)
+    return instrument_detail(profile, facade.load_device_image_path(profile.profile_id))
 
 
 @router.put("/{device_id}")
@@ -126,7 +128,8 @@ def save_instrument(device_id: str, payload: InstrumentSaveRequest, request: Req
             facade.delete_instrument_capture(profile.profile_id, view_id=stale)
     if payload.device_image_path:
         facade.save_device_image_path(profile.profile_id, payload.device_image_path)
-    return instrument_detail(facade.get_instrument(profile.profile_id))
+    saved = facade.get_instrument(profile.profile_id)
+    return instrument_detail(saved, facade.load_device_image_path(saved.profile_id))
 
 
 @router.delete("/{device_id}")

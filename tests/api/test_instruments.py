@@ -59,6 +59,7 @@ def test_save_and_get_instrument(auth: TestClient) -> None:
     assert response.status_code == 200, response.text
     detail = response.json()
     assert detail["profile_id"] == _DEVICE
+    assert "image_path" in detail
     assert len(detail["anchors"]) == 2
     main = detail["views"][0]
     assert main["anchors"][0]["action_region"]["normalized"]["x"] == 0.1
