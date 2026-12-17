@@ -4,8 +4,8 @@ import { Select } from '../../components/ui/fields'
 import { PRECHECK_OPTIONS, roiText, validationRoiId, type AnchorDraft, type Roi } from '../../lib/devices'
 import { cn } from '../../lib/cn'
 
-/** 列模板：序号 / 锚点 ID / 目标区域 / 校验 / 校验区域 / 删除。 */
-const COLUMNS = 'grid grid-cols-[32px_minmax(120px,1fr)_160px_108px_200px_32px] items-center gap-3 px-4'
+/** 列模板：序号 / 锚点 ID / 目标区域 / 校验 / 校验区域 / 弹性留白 / 删除（固定在最右）。 */
+const COLUMNS = 'grid grid-cols-[32px_220px_minmax(140px,200px)_108px_minmax(160px,220px)_minmax(0,1fr)_32px] items-center gap-3 px-4'
 
 const TOOL_BUTTON = 'flex h-7 items-center gap-1 rounded-md px-2 text-xs text-fg-muted hover:bg-subtle hover:text-fg'
 
@@ -65,6 +65,7 @@ export function AnchorTable({
         <span>目标区域</span>
         <span title="执行前校验方式">校验</span>
         <span title="校验区域">校验区域</span>
+        <span />
         <span />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">

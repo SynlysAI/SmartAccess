@@ -14,7 +14,7 @@ export interface CaptureOutcome {
   windows: { title: string; hwnd: number }[]
 }
 
-/** 窗口扫描与截图：点击行选中，复选框多选做联合截图（选中项最后前置）。 */
+/** 窗口扫描与截图：点击行选中并带出窗口标题，复选框多选做联合截图（选中项最后前置）。 */
 export function WindowScanner({
   viewId,
   stub,
@@ -89,10 +89,6 @@ export function WindowScanner({
           .filter((window): window is WindowInfo => Boolean(window))
           .map((window) => ({ title: window.title, hwnd: window.hwnd as number })),
       })
-      if (selected !== null) {
-        const current = windows.find((window) => window.hwnd === selected)
-        if (current) onTitlePicked(current.title)
-      }
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -125,7 +121,10 @@ export function WindowScanner({
               key={window.hwnd ?? window.title}
               role="button"
               tabIndex={0}
-              onClick={() => setSelected(window.hwnd)}
+              onClick={() => {
+                setSelected(window.hwnd)
+                onTitlePicked(window.title)
+              }}
               className={cn('flex cursor-pointer items-center gap-2 border-b border-border px-2 py-1.5 text-xs last:border-b-0 hover:bg-subtle', active && 'bg-accent-soft')}
             >
               <Checkbox

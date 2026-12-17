@@ -5,7 +5,7 @@ import { Button } from '../../components/ui/Button'
 import { ConfirmDialog } from '../../components/ui/Dialog'
 import { Menu } from '../../components/ui/Menu'
 import { PageHeader } from '../../components/layout/PageHeader'
-import { Tabs } from '../../components/ui/Tabs'
+import { Select } from '../../components/ui/fields'
 import { api, imageUrl } from '../../lib/api'
 import { clampRect } from '../../lib/geometry'
 import { validateDeviceId } from '../../lib/validation'
@@ -229,9 +229,8 @@ export function DeviceEditorPage() {
     })
   }
 
-  const onTitlePicked = (title: string) => {
-    if (!current.title) updateView(current.viewId, { title })
-  }
+  // 窗口标题跟随窗口扫描里选中的窗口，不可手动编辑
+  const onTitlePicked = (title: string) => updateView(current.viewId, { title })
 
   // ---- AI 辅助 ----
   const runAi = async (promptText: string) => {
@@ -311,7 +310,7 @@ export function DeviceEditorPage() {
     }
     const main = views.find((view) => view.viewId === 'main')
     if (!main?.title.trim()) {
-      notify('请先在 main 视图填写主窗口标题', 'warning')
+      notify('请先在 main 视图选择窗口并截图，带出主窗口标题', 'warning')
       return
     }
     if (views.every((view) => view.anchors.length === 0)) {
@@ -359,6 +358,7 @@ export function DeviceEditorPage() {
   }
 
   const viewTabs = useMemo(() => views.map((view) => ({ value: view.viewId, label: view.viewId })), [views])
+  const mainTitle = views.find((view) => view.viewId === 'main')?.title ?? ''
 
   // 拖动画布与锚点表之间的分隔条：向上拖增高表格，画布至少保留 MIN_CANVAS_HEIGHT
   const startResizeTable = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -433,9 +433,9 @@ export function DeviceEditorPage() {
               </div>
             </div>
             <div className="mt-3 text-xs text-fg-muted">
-              窗口标题
-              <div className="mt-1 h-8 rounded-md bg-subtle px-2.5 leading-8 text-fg truncate" title={current.title}>
-                {current.title || <span className="text-fg-subtle">选择窗口后自动带出</span>}
+              主窗口标题
+              <div className="mt-1 h-8 rounded-md bg-subtle px-2.5 leading-8 text-fg truncate" title={mainTitle}>
+                {mainTitle || <span className="text-fg-subtle">选择窗口后自动带出</span>}
               </div>
             </div>
           </div>
@@ -447,7 +447,16 @@ export function DeviceEditorPage() {
           <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-border px-4">
               <div className="flex min-w-0 items-center gap-2">
-                <Tabs value={currentViewId} onChange={setCurrentViewId} items={viewTabs} />
+                <label className="flex items-center gap-2 text-xs text-fg-muted">
+                  视图
+                  <Select value={currentViewId} onChange={(event) => setCurrentViewId(event.target.value)} className="h-7 w-40 px-2 text-xs font-medium text-fg">
+                    {viewTabs.map((tab) => (
+                      <option key={tab.value} value={tab.value}>
+                        {tab.label}
+                      </option>
+                    ))}
+                  </Select>
+                </label>
                 <Button variant="ghost" size="sm" onClick={() => setPrompt({ kind: 'view' })}>
                   + 新增视图
                 </Button>
@@ -456,10 +465,11 @@ export function DeviceEditorPage() {
               <label className="flex shrink-0 items-center gap-2 text-xs text-fg-muted">
                 视图窗口标题
                 <input
+                  readOnly
                   value={current.title}
-                  onChange={(event) => updateView(current.viewId, { title: event.target.value })}
-                  placeholder="该视图对应的目标窗口标题"
-                  className="h-7 w-56 rounded-md border border-transparent bg-transparent px-2 text-xs text-fg truncate hover:border-border-strong focus:border-accent focus:outline-none"
+                  placeholder="选择窗口后自动带出"
+                  title="窗口标题随所选窗口自动带出，不可手动修改"
+                  className="h-7 w-56 cursor-default rounded-md border border-transparent bg-subtle px-2 text-xs text-fg truncate focus:outline-none"
                 />
               </label>
             </div>
