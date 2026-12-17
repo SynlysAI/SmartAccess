@@ -16,6 +16,8 @@ from smartaccess import __version__
 from smartaccess.runtime.api import errors
 from smartaccess.runtime.api.app_info import router as app_info_router
 from smartaccess.runtime.api.paths import resolve_static_dir
+from smartaccess.runtime.api.shell import router as shell_router
+from smartaccess.runtime.api.updates import router as updates_router
 from smartaccess.runtime.api.ws import EventHub, register_ws_routes
 from smartaccess.shared.events.bus import Subscriber
 
@@ -91,6 +93,8 @@ def create_app(
 
     errors.register(app)
     app.include_router(app_info_router)
+    app.include_router(shell_router)
+    app.include_router(updates_router)
     register_ws_routes(app)
 
     @app.get("/", include_in_schema=False)
