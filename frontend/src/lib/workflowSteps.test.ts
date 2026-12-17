@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { changeAction, contractFromRows, moveRow, newStep, renumber, rowsFromContract } from './workflowSteps'
+import { changeAction, contractFromRows, moveRow, newStep, renumber, rowsFromContract, summaryOf } from './workflowSteps'
 
 const defaults = { actionWait: 1, ocrTimeout: 10, ocrPoll: 0.5 }
 
@@ -22,6 +22,11 @@ describe('steps', () => {
     row = changeAction(row, 'ocr', defaults)
     expect(row).toMatchObject({ matchMode: 'not_empty', timeoutSeconds: 10, expectedText: '' })
     expect(changeAction({ ...row, viewId: 'view_1', anchorId: 'a' }, 'wait', defaults)).toMatchObject({ viewId: 'main', anchorId: null, waitSeconds: 1 })
+  })
+
+  it('summarizes a row using camel-case fields', () => {
+    const row = { ...newStep('action', 0, defaults), action: 'ocr' as const, matchMode: 'contains', expectedText: '完成', timeoutSeconds: 10, pollIntervalSeconds: 0.5 }
+    expect(summaryOf(row)).toBe('包含：完成；超时 10s；间隔 0.5s')
   })
 
   it('round-trips contract', () => {

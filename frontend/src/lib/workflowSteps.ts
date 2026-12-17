@@ -1,6 +1,6 @@
 /** 工作流步骤的前端行模型与契约互转（规则移植自旧步骤表）。 */
 
-import type { StepLike } from './stepSummary'
+import { stepSummary, type StepLike } from './stepSummary'
 
 export type StepAction = 'click' | 'double_click' | 'type' | 'hotkey' | 'press_enter' | 'ocr' | 'wait'
 
@@ -194,4 +194,19 @@ export function contractFromRows(metadata: Record<string, unknown>, rows: StepRo
     return step
   })
   return { metadata, steps, retry_policy: { max_attempts: 1 } }
+}
+
+/** 行模型的参数摘要（把驼峰字段映射到摘要函数的 snake_case 入参）。 */
+export function summaryOf(row: StepRow): string {
+  return stepSummary({
+    action: row.action,
+    value: row.value,
+    input_mode: row.inputMode,
+    increment_rule: row.incrementRule,
+    expected_text: row.expectedText,
+    match_mode: row.matchMode,
+    timeout_seconds: row.timeoutSeconds,
+    poll_interval_seconds: row.pollIntervalSeconds,
+    wait_seconds: row.waitSeconds,
+  })
 }

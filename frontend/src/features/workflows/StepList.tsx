@@ -2,8 +2,7 @@ import { Plus, Clock } from 'lucide-react'
 import { Checkbox, NumberInput } from '../../components/ui/fields'
 import { Menu } from '../../components/ui/Menu'
 import { ACTION_LABEL } from '../../lib/format'
-import { stepSummary } from '../../lib/stepSummary'
-import type { StepRow } from '../../lib/workflowSteps'
+import { summaryOf, type StepRow } from '../../lib/workflowSteps'
 import { cn } from '../../lib/cn'
 
 /** 左栏步骤列表：序号、动作、锚点、参数摘要、动作后等待、执行前确认、行菜单。 */
@@ -65,7 +64,7 @@ export function StepList({
                       {' · '}
                     </span>
                   )}
-                  {stepSummary(row)}
+                  {summaryOf(row)}
                 </span>
                 <label className="flex shrink-0 items-center gap-1 text-xs text-fg-subtle" onClick={(event) => event.stopPropagation()}>
                   等待
