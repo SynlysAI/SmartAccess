@@ -10,7 +10,7 @@ import { api, imageUrl } from '../../lib/api'
 import type { InstrumentSummary } from '../../types/api'
 import { useUiStore } from '../../stores/ui'
 
-/** 设备接入列表：单列行。一台上位机通常只接一个设备，单列能完整显示设备 ID。 */
+/** 设备接入列表：两列铺满。设备不多，两列既不截断 ID 又不留大片空白。 */
 export function DeviceListPage() {
   const navigate = useNavigate()
   const notify = useUiStore((state) => state.notify)
@@ -63,7 +63,7 @@ export function DeviceListPage() {
             </Button>
           </div>
         ) : (
-          <div className="flex max-w-3xl flex-col gap-2">
+          <div className="grid grid-cols-2 gap-3">
             {items.map((item) => (
               <div
                 key={item.device_id}
