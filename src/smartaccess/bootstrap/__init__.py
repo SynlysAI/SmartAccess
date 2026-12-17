@@ -54,6 +54,6 @@ def run_desktop(settings: AppSettings | None = None) -> int:
     start_remote_task_listener(settings, facade=facade)
     start_heartbeat_reporter(settings, facade=facade)
 
-    from smartaccess.desktop.shell.app import run_app
+    from smartaccess.desktop.shell.app import resolve_ui_mode, run_app
 
-    return run_app(settings, facade, single_instance=guard)
+    return run_app(settings, facade, single_instance=guard, ui=resolve_ui_mode())

@@ -113,6 +113,16 @@ class RunBanner(QWidget):
         self._items.pop(session_id, None)
         self._refresh()
 
+    def session_ids(self) -> set[str]:
+        """返回当前显示的会话 ID 集合（供测试与诊断）。"""
+
+        return set(self._items)
+
+    def is_blocked(self) -> bool:
+        """是否有会话处于等待人工确认状态。"""
+
+        return any(item.blocked_reason for item in self._items.values())
+
     def _refresh(self) -> None:
         """按当前登记的会话重新生成文案，并显示或隐藏。"""
 

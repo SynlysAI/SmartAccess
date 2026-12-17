@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -16,6 +17,21 @@ from smartaccess.shared.logging import get_logger
 
 if TYPE_CHECKING:
     from smartaccess.desktop.shell.main_window import MainWindow
+
+
+_UI_ENV = "SMARTACCESS_UI"
+_UI_MODES = {"qt", "web"}
+
+
+def resolve_ui_mode() -> str:
+    """读取界面模式：qt（旧 PyQt 界面）或 web（新 Web 界面）。
+
+    Returns:
+        规范化后的模式；未设置或未知值回退为 qt。
+    """
+
+    mode = os.environ.get(_UI_ENV, "qt").strip().lower()
+    return mode if mode in _UI_MODES else "qt"
 
 
 def _resolve_icon_path() -> Path | None:
@@ -442,6 +458,7 @@ def run_app(
     settings: AppSettings,
     facade: object | None = None,
     single_instance: object | None = None,
+    ui: str | None = None,
 ) -> int:
     """启动 Qt 桌面应用。
 
@@ -449,6 +466,7 @@ def run_app(
         settings: 应用配置。
         facade: 可选运行时门面。
         single_instance: 可选单实例守卫，主窗口创建后注册为唤醒目标。
+        ui: 界面模式（qt/web）；为空时读取 SMARTACCESS_UI。
 
     Returns:
         Qt 应用退出码。
@@ -466,6 +484,9 @@ def run_app(
     from smartaccess.desktop.shell.theme import apply_theme
     apply_theme(app)
 
+    if (ui or resolve_ui_mode()) == "web":
+        return _run_web_app(app, settings, facade, single_instance, icon)
+
     from smartaccess.desktop.shell.main_window import MainWindow
     window = MainWindow(settings, facade=facade)
     if icon is not None:
@@ -478,3 +499,66 @@ def run_app(
     if single_instance is not None:
         single_instance.set_target(window)
     return app.exec()
+
+
+def _run_web_app(app: QApplication, settings: AppSettings, facade, single_instance, icon) -> int:
+    """启动本地 API 与 Web 承载窗口。
+
+    Args:
+        app: Qt 应用。
+        settings: 应用配置。
+        facade: 运行时门面。
+        single_instance: 可选单实例守卫。
+        icon: 应用图标。
+
+    Returns:
+        Qt 应用退出码。
+    """
+
+    from smartaccess.desktop.shell_bridge import QtShellBridge
+    from smartaccess.desktop.web_window import WebWindow
+    from smartaccess.runtime.api import ApiServer, create_app, new_token
+    from smartaccess.runtime.api.deps import attach_runtime
+    from smartaccess.runtime.confirmation import ConfirmationBroker
+
+    logger = get_logger()
+    broker = ConfirmationBroker()
+    shell = QtShellBridge()
+    application = create_app(
+        token=new_token(), subscribe=facade.subscribe if facade is not None else None
+    )
+    attach_runtime(application, settings=settings, facade=facade, broker=broker, shell=shell)
+    server = ApiServer(application)
+    port = server.start()
+    url = f"http://127.0.0.1:{port}/"
+    window = WebWindow(settings, facade, broker, shell, url)
+    shell.set_window(window)
+    if icon is not None:
+        window.setWindowIcon(icon)
+    window.show()
+    logger.info("Web 桌面主窗口已显示: %s", url)
+    if not AppSettings.env_file_exists():
+        QTimer.singleShot(0, lambda: _prompt_first_run_setup_web(window))
+    if single_instance is not None:
+        single_instance.set_target(window)
+    code = app.exec()
+    server.stop()
+    broker.resolve_all(False)
+    return code
+
+
+def _prompt_first_run_setup_web(window) -> None:
+    """首次启动且无 .env 时提示（前端同时显示引导横幅）。"""
+
+    box = QMessageBox(window)
+    box.setIcon(QMessageBox.Icon.Information)
+    box.setWindowTitle("首次使用：请先完成配置")
+    box.setText(
+        "检测到尚未创建配置文件 .env，当前各服务均运行在模拟模式。\n"
+        "可到「系统设置」页填写后保存。"
+    )
+    go_button = box.addButton("去设置页", QMessageBox.ButtonRole.AcceptRole)
+    box.addButton("稍后再说", QMessageBox.ButtonRole.RejectRole)
+    box.exec()
+    if box.clickedButton() is go_button:
+        window.navigate_settings()

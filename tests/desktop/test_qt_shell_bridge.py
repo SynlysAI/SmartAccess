@@ -11,7 +11,7 @@ from smartaccess.desktop.shell_bridge import QtShellBridge
 
 
 def test_pick_path_runs_dialog_on_main_thread(monkeypatch) -> None:
-    app = QApplication.instance() or QApplication([])
+    app = QApplication.instance() or QApplication(["pytest"])
     bridge = QtShellBridge()
     monkeypatch.setattr(
         "smartaccess.desktop.shell_bridge.QFileDialog.getExistingDirectory",
@@ -32,7 +32,7 @@ def test_pick_path_runs_dialog_on_main_thread(monkeypatch) -> None:
 
 
 def test_bridge_without_window_reports_no_tray() -> None:
-    QApplication.instance() or QApplication([])
+    QApplication.instance() or QApplication(["pytest"])
     bridge = QtShellBridge()
     assert bridge.host == "qt"
     assert bridge.tray_available() is False
