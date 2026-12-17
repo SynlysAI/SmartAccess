@@ -15,9 +15,12 @@ from starlette.responses import Response
 from smartaccess import __version__
 from smartaccess.runtime.api import errors
 from smartaccess.runtime.api.app_info import router as app_info_router
+from smartaccess.runtime.api.dashboard import router as dashboard_router
 from smartaccess.runtime.api.instruments import router as instruments_router
 from smartaccess.runtime.api.paths import resolve_static_dir
+from smartaccess.runtime.api.runs import router as runs_router
 from smartaccess.runtime.api.shell import router as shell_router
+from smartaccess.runtime.api.templates import router as templates_router
 from smartaccess.runtime.api.updates import router as updates_router
 from smartaccess.runtime.api.windows import router as windows_router
 from smartaccess.runtime.api.workflows import router as workflows_router
@@ -101,6 +104,9 @@ def create_app(
     app.include_router(windows_router)
     app.include_router(instruments_router)
     app.include_router(workflows_router)
+    app.include_router(runs_router)
+    app.include_router(templates_router)
+    app.include_router(dashboard_router)
     register_ws_routes(app)
 
     @app.get("/", include_in_schema=False)
