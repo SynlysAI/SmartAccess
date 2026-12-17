@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router'
 import { AppShell } from './components/layout/AppShell'
 import { MonitoringPage } from './features/monitoring/MonitoringPage'
 import { PlaceholderPage } from './features/PlaceholderPage'
+import { SettingsPage } from './features/settings/SettingsPage'
 
 export function App() {
   return (
@@ -17,7 +18,7 @@ export function App() {
         <Route path="templates" element={<PlaceholderPage title="模板/平台" />} />
         <Route path="overview" element={<PlaceholderPage title="运行概览" />} />
         <Route path="collection" element={<PlaceholderPage title="数据采集" />} />
-        <Route path="settings/*" element={<PlaceholderPage title="系统设置" />} />
+        <Route path="settings/*" element={<SettingsPage />} />
         <Route path="*" element={<Navigate to="/devices" replace />} />
       </Route>
     </Routes>
