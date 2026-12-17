@@ -101,7 +101,7 @@ export function WindowScanner({
   }
 
   return (
-    <div className="border-b border-border p-4">
+    <div className="flex min-h-0 flex-1 flex-col border-b border-border p-4">
       <div className="mb-2 flex items-center justify-between">
         <div className="text-xs font-medium text-fg-subtle">窗口扫描</div>
         <Button variant="ghost" size="sm" disabled={busy} onClick={() => void scan()}>
@@ -113,10 +113,10 @@ export function WindowScanner({
       <input
         value={filter}
         onChange={(event) => setFilter(event.target.value)}
-        placeholder="过滤窗口…"
+        placeholder="搜索窗口…"
         className="mb-2 h-7 w-full rounded-md border border-border-strong bg-surface px-2 text-xs focus:border-accent focus:outline-none"
       />
-      <div className="max-h-48 overflow-y-auto rounded-md border border-border">
+      <div className="min-h-0 flex-1 overflow-y-auto rounded-md border border-border">
         {visible.length === 0 ? <div className="px-2 py-4 text-center text-xs text-fg-subtle">未发现可用窗口</div> : null}
         {visible.map((window) => {
           const active = selected === window.hwnd
@@ -149,7 +149,7 @@ export function WindowScanner({
           )
         })}
       </div>
-      <Button variant="default" size="sm" className="mt-2 w-full" disabled={busy} onClick={() => void capture()}>
+      <Button variant="default" size="sm" className="mt-2 w-full shrink-0" disabled={busy} onClick={() => void capture()}>
         <Camera className="h-3.5 w-3.5" />
         {checked.size > 1 ? `联合截图（${checked.size} 个窗口）` : '截图'}
       </Button>

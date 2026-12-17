@@ -36,6 +36,15 @@ export function AppShell() {
     })
   }, [loadBootstrap, applySnapshot, applyEvent, applyConfirmation, setStatus, refreshStatus])
 
+  // 桌面软件不应被 Ctrl+滚轮整体缩放；画布等组件自己监听 wheel 做局部缩放
+  useEffect(() => {
+    const block = (event: WheelEvent) => {
+      if (event.ctrlKey) event.preventDefault()
+    }
+    window.addEventListener('wheel', block, { passive: false })
+    return () => window.removeEventListener('wheel', block)
+  }, [])
+
   // 原生壳（悬浮条、置顶告警）通过该事件让前端切换路由
   useEffect(() => {
     const handler = (event: Event) => {

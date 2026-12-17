@@ -377,9 +377,9 @@ export function DeviceEditorPage() {
           </>
         }
       />
-      <div className="grid min-h-0 flex-1 grid-cols-[300px_minmax(0,1fr)_340px] grid-rows-[minmax(0,1fr)]">
+      <div className="grid min-h-0 flex-1 grid-cols-[300px_minmax(0,1fr)_420px] grid-rows-[minmax(0,1fr)]">
         {/* 左栏 */}
-        <aside className="flex min-h-0 flex-col overflow-y-auto border-r border-border bg-bg">
+        <aside className="flex min-h-0 flex-col border-r border-border bg-bg">
           <div className="border-b border-border p-4">
             <div className="mb-2 text-xs font-medium text-fg-subtle">设备信息</div>
             <label className="block text-xs text-fg-muted">

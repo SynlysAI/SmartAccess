@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type WheelEvent as ReactWheelEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { Maximize2, Minus, Plus } from 'lucide-react'
 import { clampRect, fitScale, imageToScreen, moveRect, resizeRect, screenToImage, type Handle, type Point, type Rect, type Size } from '../../lib/geometry'
 import { cn } from '../../lib/cn'
@@ -6,7 +6,7 @@ import { roiText, type Roi } from '../../lib/devices'
 
 const MIN_ZOOM = 0.25
 const MAX_ZOOM = 4
-const HANDLE = 8
+const HANDLE = 10
 const HANDLES: Handle[] = ['nw', 'ne', 'sw', 'se']
 
 type Drag =
@@ -80,16 +80,26 @@ export function RoiCanvas({
     setOffset({ x: anchorScreen.x - imagePoint.x * nextScale, y: anchorScreen.y - imagePoint.y * nextScale })
   }
 
-  const onWheel = (event: ReactWheelEvent<HTMLDivElement>) => {
-    if (!event.ctrlKey) return
-    event.preventDefault()
-    applyZoom(zoom * (event.deltaY < 0 ? 1.15 : 1 / 1.15), { x: event.clientX, y: event.clientY })
-  }
+  // React 的 onWheel 是被动监听，preventDefault 无效；Ctrl+滚轮必须用非被动原生监听拦截浏览器缩放
+  useEffect(() => {
+    const element = containerRef.current
+    if (!element) return
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey) return
+      event.preventDefault()
+      applyZoom(zoom * (event.deltaY < 0 ? 1.15 : 1 / 1.15), { x: event.clientX, y: event.clientY })
+    }
+    element.addEventListener('wheel', onWheel, { passive: false })
+    return () => element.removeEventListener('wheel', onWheel)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [zoom, scale, offset, fit, container.width, container.height])
 
   const onPointerDown = (event: ReactMouseEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement
     const point = toImage(event)
-    const roiId = target.dataset.roi
+    // 手柄是 ROI 框的子元素，要从最近的带 data-roi 的祖先取 ID
+    const roiElement = target.closest('[data-roi]') as HTMLElement | null
+    const roiId = roiElement?.dataset.roi
     const handle = target.dataset.handle as Handle | undefined
     if (roiId) {
       event.stopPropagation()
@@ -152,7 +162,6 @@ export function RoiCanvas({
       <div
         ref={containerRef}
         className={cn('relative min-h-0 flex-1 overflow-hidden bg-subtle select-none', zoom > 1 ? 'cursor-grab' : '')}
-        onWheel={onWheel}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -205,7 +214,7 @@ export function RoiCanvas({
                         <span
                           key={handle}
                           data-handle={handle}
-                          className="absolute h-2 w-2 cursor-nwse-resize border border-white bg-accent"
+                          className="absolute z-10 h-2.5 w-2.5 cursor-nwse-resize rounded-sm border border-white bg-accent shadow-sm"
                           style={{
                             left: handle.includes('w') ? -HANDLE / 2 : undefined,
                             right: handle.includes('e') ? -HANDLE / 2 : undefined,
