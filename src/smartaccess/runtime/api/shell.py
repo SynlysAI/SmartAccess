@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
@@ -36,7 +39,8 @@ class QuitRequest(BaseModel):
 class ImportLegacyRequest(BaseModel):
     """导入旧工作区请求。"""
 
-    legacy_workspace: str = "workspace"
+    # 为空时自动定位：打包版取安装目录下 v1.x 遗留的 workspace，源码运行取仓库下的 workspace
+    legacy_workspace: str = ""
 
 
 def _shell_or_503(request: Request):
@@ -103,7 +107,23 @@ def quit_app(payload: QuitRequest, request: Request) -> dict:
 
 @router.post("/import-legacy-workspace")
 def import_legacy_workspace(payload: ImportLegacyRequest, request: Request) -> dict:
-    """从旧工作区导入可兼容数据。"""
+    """从旧工作区导入可兼容数据。
 
-    report = get_facade(request).import_legacy_workspace(payload.legacy_workspace)
+    路径为空时自动定位 v1.x 遗留的工作区：打包版取安装目录下的 workspace，
+    源码运行取仓库下的 workspace。
+    """
+
+    legacy = payload.legacy_workspace.strip()
+    if not legacy:
+        legacy = str(_default_legacy_workspace())
+    report = get_facade(request).import_legacy_workspace(legacy)
     return migration_report_to_dict(report)
+
+
+def _default_legacy_workspace() -> Path:
+    """返回 v1.x 遗留工作区的默认位置。"""
+    from smartaccess.shared.config import paths
+
+    if paths.is_packaged():
+        return Path(sys.executable).resolve().parent / "workspace"
+    return paths.project_root() / "workspace"

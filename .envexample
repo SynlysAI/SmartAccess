@@ -1,11 +1,12 @@
 # SmartAccess 本地配置模板。
-# 使用方式：复制为程序目录下的 .env，一般只需修改 SMARTACCESS_DEVICE_ID，
+# 安装版：首次启动会在 %LOCALAPPDATA%\SmartAccess\ 下自动创建本文件，到「系统设置」页填写即可；
+# 便携版：复制为程序目录下的 .env。一般只需修改 SMARTACCESS_DEVICE_ID，
 # 并把标注「向管理员获取」的密钥填上，重启软件生效。请勿把真实密钥提交到仓库。
 
 # ---- 基础配置 ----
 # 日志级别：DEBUG / INFO / WARNING / ERROR
 SMARTACCESS_LOG_LEVEL=INFO
-# 工作区目录，留空则使用程序目录下的 workspace
+# 工作区目录，留空则使用 %LOCALAPPDATA%\SmartAccess\workspace（便携版为程序目录下的 workspace）
 SMARTACCESS_WORKSPACE_DIR=
 # 自动化提供者：real 真实操作窗口；stub 模拟模式（不截图、不执行真实操作，仅用于测试）
 SMARTACCESS_AUTOMATION_PROVIDER=real

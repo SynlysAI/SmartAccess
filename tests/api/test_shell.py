@@ -87,3 +87,27 @@ def test_import_legacy_workspace_reports_counts(auth: TestClient, tmp_path) -> N
     assert response.status_code == 200
     body = response.json()
     assert {"imported_anchors", "imported_workflows", "imported_templates", "skipped"} <= set(body)
+
+
+def test_import_legacy_workspace_empty_path_uses_default(auth: TestClient, monkeypatch, tmp_path) -> None:
+    """路径留空时自动定位：源码运行指向仓库下的 workspace。"""
+    from smartaccess.shared.config import paths
+
+    (tmp_path / "workspace" / "anchors").mkdir(parents=True)
+    monkeypatch.setattr(paths, "is_packaged", lambda: False)
+    monkeypatch.setattr(paths, "project_root", lambda: tmp_path)
+    response = auth.post("/api/shell/import-legacy-workspace", json={})
+    assert response.status_code == 200, response.text
+
+
+def test_import_legacy_workspace_empty_path_packaged(auth: TestClient, monkeypatch, tmp_path) -> None:
+    """打包版默认指向安装目录下 v1.x 遗留的 workspace，而不是用户数据目录。"""
+    from smartaccess.shared.config import paths
+
+    install = tmp_path / "SmartAccess"
+    install.mkdir()
+    (install / "workspace").mkdir()
+    monkeypatch.setattr(paths, "is_packaged", lambda: True)
+    monkeypatch.setattr("smartaccess.runtime.api.shell.sys.executable", str(install / "python.exe"))
+    response = auth.post("/api/shell/import-legacy-workspace", json={})
+    assert response.status_code == 200, response.text

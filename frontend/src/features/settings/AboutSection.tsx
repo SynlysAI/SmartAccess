@@ -60,12 +60,15 @@ export function AboutSection({ envFileDir }: { envFileDir: string }) {
   const importLegacy = async () => {
     setConfirmImport(false)
     try {
+      // 先让用户确认旧工作区位置：升级到 v2 后数据目录变了，旧数据可能在安装目录或别处
+      const picked = await api.post<{ path: string | null }>('/api/shell/pick-path', { kind: 'dir', title: '选择 v1.x 的旧 workspace 目录' })
+      if (!picked.path) return
       const report = await api.post<{
         imported_anchors: number
         imported_workflows: number
         imported_templates: number
         skipped: string[]
-      }>('/api/shell/import-legacy-workspace', {})
+      }>('/api/shell/import-legacy-workspace', { legacy_workspace: picked.path })
       notify(
         `已导入锚点 ${report.imported_anchors}、工作流 ${report.imported_workflows}、模板 ${report.imported_templates}，跳过 ${report.skipped.length} 个文件`,
         'success',
@@ -131,7 +134,7 @@ export function AboutSection({ envFileDir }: { envFileDir: string }) {
         <div className="flex items-center justify-between gap-4 px-4 py-3">
           <div>
             <div className="text-sm text-fg">导入旧工作区</div>
-            <div className="text-xs text-fg-muted">从程序目录下的 workspace 导入可兼容的锚点、工作流与模板</div>
+            <div className="text-xs text-fg-muted">从 v1.x 的 workspace 目录导入可兼容的锚点、工作流与模板（升级到 v2 后数据目录已变更）</div>
           </div>
           <Button size="sm" onClick={() => setConfirmImport(true)}>
             <History className="h-3.5 w-3.5" />
@@ -143,8 +146,8 @@ export function AboutSection({ envFileDir }: { envFileDir: string }) {
         open={confirmImport}
         onOpenChange={setConfirmImport}
         title="导入旧工作区"
-        message="将扫描旧 workspace 目录并导入可兼容的数据，已存在的文件会跳过。继续？"
-        confirmLabel="开始导入"
+        message="接下来选择 v1.x 的旧 workspace 目录（通常在旧版安装目录下），导入可兼容的数据，已存在的文件会跳过。继续？"
+        confirmLabel="选择目录"
         onConfirm={() => void importLegacy()}
       />
     </div>

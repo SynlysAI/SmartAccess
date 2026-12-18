@@ -54,32 +54,39 @@ develop 就绪（版本号已升、测试通过）
 
 ## 3. 打包
 
+前置：Node.js 18+（构建 Web 前端）、Inno Setup 6（生成安装包，https://jrsoftware.org/isdl.php ；未安装时跳过安装包，zip 照常产出）。
+
 ```powershell
 # 目录模式（默认，推荐）：产物是一个目录，启动快
 .\build.bat
 
-# 单文件模式：一个 exe，启动时要自解压，较慢
+# 单文件模式：一个 exe，启动时要自解压，较慢；不生成安装包
 .\build.bat --onefile
 ```
 
 `build.bat` 依次做这些事：
 
-1. 用 `.venv` 的 Python 运行 Nuitka standalone 构建 `run_desktop.py`：
+1. `npm install`（首次）+ `npm run build` 构建 Web 前端到 `frontend/dist/`；
+2. 用 `.venv` 的 Python 运行 Nuitka standalone 构建 `run_desktop.py`：
    `--enable-plugin=pyqt6`、`--include-package=smartaccess`、`--include-package=pydantic/fastapi/pika`、
-   `--include-data-dir=resource`、`--windows-icon-from-ico=resource/icon.ico`、`--windows-console-mode=disable`，
+   `--include-data-dir=resource`、`--include-data-dir=frontend/dist=frontend_dist`、`--windows-icon-from-ico=resource/icon.ico`、`--windows-console-mode=disable`，
    并用 `--nofollow-import-to` 排除 `cv2`、`paddle`、`paddleocr`（改由下一步整目录拷贝）；
-2. 拷入 `.envexample`（新安装的用户照它建 `.env`）；
-3. 把 `.venv/Lib/site-packages` 下的 `cv2`、`paddle`、`paddleocr` 整目录拷进产物；
-4. 调 `scripts/package_release.py` 把产物目录压成带 `SmartAccess/` 顶层目录的 zip。
+3. 拷入 `.envexample`（便携版用户照它建 `.env`）；
+4. 把 `.venv/Lib/site-packages` 下的 `cv2`、`paddle`、`paddleocr` 整目录拷进产物；
+5. 调 `scripts/package_release.py` 把产物目录压成带 `SmartAccess/` 顶层目录的 zip；
+6. 调 Inno Setup 编译 `installer/smartaccess.iss`，生成安装包。
 
 产物：
 
 | 路径 | 说明 |
 | --- | --- |
 | `dist/run_desktop.dist/` | 未压缩的程序目录 |
-| `dist/SmartAccess-vX.Y.Z.zip` | 发布用安装包 |
+| `dist/SmartAccess-Setup-vX.Y.Z.exe` | 安装包：装到 `Program Files\SmartAccess`，桌面/开始菜单快捷方式，静默安装加 `/S` |
+| `dist/SmartAccess-vX.Y.Z.zip` | 便携包与自动更新源（两个产物都要上传到 Release） |
 
-参考数据（v1.4.2，2026-12-08）：耗时约 7 分钟，zip 244.9 MB、4528 个文件。
+安装版的用户数据在 `%LOCALAPPDATA%\SmartAccess\`（`.env` 与 `workspace/`），首次启动自动从模板创建 `.env`；卸载时询问是否一并删除。升级安装前会先结束正在运行的实例。
+
+参考数据（v1.4.2，2026-12-08）：耗时约 7 分钟，zip 244.9 MB、4528 个文件。v2.0.0 起多了 `frontend_dist/`（约 600 KB）。
 
 脚本结尾有 `pause`。手工在终端里跑没问题；让自动化工具跑时把标准输入接空，否则会停在「请按任意键继续」：
 
@@ -97,22 +104,26 @@ cmd /c build.bat < nul
 
 - zip 能完整解开（`zipfile.testzip()` 返回 `None`）；
 - 所有条目都在 `SmartAccess/` 这一层目录下——更新器遇到不以此开头的条目会报「更新包结构不正确」；
-- 必需文件齐全：`SmartAccess/run_desktop.exe`、`SmartAccess/.envexample`、`SmartAccess/resource/`。
+- 必需文件齐全：`SmartAccess/run_desktop.exe`、`SmartAccess/.envexample`、`SmartAccess/resource/`、`SmartAccess/frontend_dist/index.html`。
 
 顺手和上一个版本的 zip 对比文件清单，确认只有预期的新增、没有意外缺失：
 
 ```powershell
-python -c "import zipfile; n=set(zipfile.ZipFile(r'dist\SmartAccess-v1.4.2.zip').namelist()); o=set(zipfile.ZipFile(r'dist\SmartAccess-v1.3.1.zip').namelist()); print(len(n-o), sorted(n-o)[:10]); print(len(o-n), sorted(o-n)[:10])"
+python -c "import zipfile; n=set(zipfile.ZipFile(r'dist\SmartAccess-v2.0.0.zip').namelist()); o=set(zipfile.ZipFile(r'dist\SmartAccess-v1.6.2.zip').namelist()); print(len(n-o), sorted(n-o)[:10]); print(len(o-n), sorted(o-n)[:10])"
 ```
 
-### 4.2 启动冒烟
+### 4.2 安装包冒烟
 
-把 zip 解压到一个临时目录，运行里面的 `SmartAccess/run_desktop.exe`：
+运行 `dist/SmartAccess-Setup-vX.Y.Z.exe` 安装（或静默安装 `SmartAccess-Setup-vX.Y.Z.exe /S`），然后从桌面快捷方式启动：
 
-- 十几秒后进程仍在、窗口标题为「SmartAccess 登录 - SmartAccess」、界面有响应，说明打包没有缺依赖；
-- 测完结束进程。关闭窗口（X）即退出程序；「缩到托盘」只是隐藏窗口，要结束进程而不是点它。
+- 十几秒后窗口出现、左上角显示 `SmartAccess` 与版本号、界面有响应，说明打包没有缺依赖；
+- 首次启动后 `%LOCALAPPDATA%\SmartAccess\` 下出现 `.env` 与 `workspace/`；配置了静态 `SPECLABOS_API_KEY` 直接进主界面，否则先显示登录页；
+- 「缩到托盘」能隐藏并在托盘还原；关闭窗口（X）弹出退出确认；
+- 卸载时询问是否删除用户数据。
 
-本次改动的页面（登录后的功能）最好在打包产物上再点一遍，源码环境跑通不代表打包产物一定正常。
+便携版（zip 解压到临时目录运行 `SmartAccess/run_desktop.exe`）数据放在程序目录下，同样要能启动。
+
+本次改动的页面最好在打包产物上再点一遍，源码环境跑通不代表打包产物一定正常。
 
 ## 5. 合并到 main 与打 tag
 
@@ -163,14 +174,15 @@ python -c "from smartaccess.desktop.shell.updater import fetch_latest_release, i
 1. 请求 `https://api.github.com/repos/SynlysAI/SmartAccess/releases/latest`，取第一个名字匹配 `SmartAccess-v*.zip` 的附件；
 2. 附件版本高于当前 `__version__` 时提示更新，提供「自动更新」和「手动下载」；
 3. 下载到 `%TEMP%\SmartAccessUpdates\`，边下边算 sha256，与 GitHub 给出的附件摘要不一致就取消；
-4. 自动更新只在程序目录名为 `SmartAccess` 且里面有 `run_desktop.exe` 时可用——也就是按安装包解压出来的目录。从源码运行或改了目录名时只提供手动下载；
-5. 生成 `%TEMP%\SmartAccessUpdates\apply-update.bat`，等主程序退出后把 zip 里的文件覆盖到安装目录并重启。只覆盖和新增文件，**保留安装目录里的 `.env` 和 `workspace`**，旧版本多出来、新版本没有的文件不会被删除。
+4. 自动更新只在程序目录名为 `SmartAccess` 且里面有 `run_desktop.exe` 时可用——也就是安装版或按 zip 解压出来的目录。从源码运行或改了目录名时只提供手动下载；
+5. 生成 `%TEMP%\SmartAccessUpdates\apply-update.bat`，等主程序退出后把 zip 里的文件覆盖到安装目录并重启。只覆盖和新增文件，旧版本多出来、新版本没有的文件不会被删除。
 
 由此带来的几件事：
 
 - **回退**：把 Release 删掉或改成草稿，「最新正式 Release」会退回上一个版本，但已经更新到新版本的站端不会降级。有问题时的做法是修好后发一个更高版本；
 - **发布说明的读者**：站端用户在 GitHub 页面和群里看到的就是 Release 正文，写他们能看懂的变化；
-- **首次安装**：安装包不含 `.env`，用户要照 `.envexample` 自建，`SMARTACCESS_DEVICE_ID` 每台电脑唯一。面向用户的说明参考 `docs/用户群更新说明-v1.2.2.md` 的格式（下载地址、本次更新、首次安装）。
+- **首次安装**：安装版首次启动会在 `%LOCALAPPDATA%\SmartAccess\` 自动创建 `.env`（从 `.envexample` 复制），到「系统设置」页填写即可，`SMARTACCESS_DEVICE_ID` 每台电脑唯一；用户数据不在安装目录，自动更新和卸载重装都不会丢。便携版仍要照 `.envexample` 自建。面向用户的说明参考 `docs/用户群更新说明-v1.2.2.md` 的格式（下载地址、本次更新、首次安装）。
+- **从 v1.x 升级到 v2.0.0**：旧版数据在安装目录下的 `.env` 与 `workspace/`，v2.0.0 不会自动迁移。安装后首次启动到「系统设置 → 关于与更新 → 导入旧工作区」指向旧目录，或把这两个文件手动复制到 `%LOCALAPPDATA%\SmartAccess\`。
 
 ## 8. 同步更新的文档
 

@@ -8,6 +8,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from smartaccess.shared.config import paths
+
 DEFAULT_AI_USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -87,7 +89,7 @@ class AppSettings(BaseModel):
         workspace_dir = Path(
             os.getenv("SMARTACCESS_WORKSPACE_DIR")
             or env_file_values.get("SMARTACCESS_WORKSPACE_DIR")
-            or "workspace"
+            or str(paths.default_workspace_dir())
         )
         user_values = cls.load_user_overrides(workspace_dir)
 
@@ -367,19 +369,13 @@ class AppSettings(BaseModel):
 
     @staticmethod
     def _env_file_path() -> Path:
-        """返回默认 .env 文件路径：优先当前工作目录，其次项目根目录。
+        """返回默认 .env 文件路径：打包版在用户数据目录，开发版在仓库根。
 
         Returns:
             默认使用的 .env 文件路径。
         """
 
-        cwd_env = Path.cwd() / ".env"
-        if cwd_env.exists():
-            return cwd_env
-        project_env = Path(__file__).resolve().parents[4] / ".env"
-        if project_env.exists():
-            return project_env
-        return cwd_env
+        return paths.default_env_path()
 
     @staticmethod
     def _read_env_file(path: Path | None = None) -> dict[str, str]:

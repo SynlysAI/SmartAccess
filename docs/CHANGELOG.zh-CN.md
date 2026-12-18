@@ -1,9 +1,34 @@
 # SmartAccess 功能更新日志
 
+## 2026-12-18 v2.0.0
+
+桌面端界面整体重构：Python 后端不变，界面从 PyQt6 换成 React 19 + TypeScript + Tailwind 4（源码在 `frontend/`），由 Qt 壳以 `QWebEngineView` 承载。**破坏性变更**：移除旧 PyQt 界面与 `SMARTACCESS_UI` 开关；安装版的 `.env` 与 `workspace` 移到 `%LOCALAPPDATA%\SmartAccess\`。
+
+### 界面
+
+- 全部页面重做：设备接入、工作流、模板/平台、运行监控、运行概览、数据采集、系统设置。白色通栏 + 细分割线，侧栏可折叠，底部只留一个设置入口。
+- 设备接入：左栏设备信息与窗口扫描，右侧上方 ROI 画布、下方锚点表格（可切到右侧）；Ctrl+滚轮以鼠标为锚点缩放画布；锚点表带表头与校验下拉；「视图与锚点」弹窗按原始尺寸显示截图并列出锚点，悬停互相高亮。
+- 工作流：默认列表模式（行内选动作/视图/锚点，参数在右侧栏填），可切换为画布模式（React Flow，节点库拖入、起止节点、显式连线；重连只断冲突线不自动补线，断链在保存/检查时拦截）。两种模式共用同一份步骤数据。
+- 运行监控：时间线显示锚点名与参数摘要；日志每行带动作与锚点，两行结构，OCR 字段彩色标签，START/END 渲染为卡片。
+- 登录网页化：未配置静态 `SPECLABOS_API_KEY` 时先显示登录页，登录成功后才装配运行时；配置了静态 Key 直接进入。
+- 运行概览：设备/工作流/模板/补传/异常 KPI 卡，最近运行与未关闭异常可跳转会话，相关事件到达时自动刷新。
+- 数据采集：连接信息、监听器增删改（切数据类型自动填匹配模式）、上传队列四色统计、监听器状态、终止失败手动重试、启动选项；运行中每秒刷新。
+- 原生弹窗（人工确认/运行失败/退出确认）与运行悬浮条按 Web 设计 token 重绘。
+
+### 后端与壳
+
+- 新增本地 HTTP/WebSocket API 层（`runtime/api/`）与人工确认中枢 `ConfirmationBroker`；登录与执行端注册抽到 `shared/auth.py`，不依赖 Qt。
+- `shared/config/paths.py` 统一定位数据目录：打包版用 `%LOCALAPPDATA%\SmartAccess\`，源码运行用仓库根；首次启动自动从模板创建 `.env`。
+- 修复：工作流 OCR 期望文本读回时只认 `expected_text`、丢失 `expected_candidates`；人工确认原生框在网页已回应后滞留；首次启动原生弹窗与网页横幅双提示；WebSocket 重连定时器在主动断开后仍触发。
+- 关闭内嵌浏览器的默认右键菜单。
+
+### 打包
+
+- 新增 `installer/smartaccess.iss`（Inno Setup 6）：安装到 `Program Files\SmartAccess`，桌面与开始菜单快捷方式，支持静默安装 `/S`，卸载时可选删除用户数据。
+- `build.bat` 自动构建前端（需 Node.js 18+）、内嵌 `frontend_dist`，Nuitka 打包后生成 zip 与安装包（未装 Inno Setup 时跳过安装包）。
+
 ## 未发布
 
-- 新增 Web 界面（React + TypeScript + Tailwind，源码在 `frontend/`）：设备接入（窗口扫描、ROI 截图画布、锚点校验、AI 辅助接入、校验预览、发布）、工作流设计（步骤列表 + 内联检查器、递增规则实时预览、AI 生成、标准化检查）、模板/平台（发布/覆盖/新版本、云同步、运行）、运行监控、系统设置（含检查更新与系统状态）已可用，运行概览与数据采集随后续阶段接入；设置 `SMARTACCESS_UI=web` 启用（需先 `npm run build`），默认仍为 PyQt 界面。
-- 新增本地 HTTP/WebSocket API 层（`runtime/api/`）与人工确认中枢 `ConfirmationBroker`，前端只依赖该层；`python -m smartaccess serve` 启动浏览器开发模式。
 - 截图接口返回结构化结果 `CaptureOutcome`（PNG、元数据、失败原因），不再依赖模块级全局状态。
 
 ## 2026-12-16 v1.6.2
