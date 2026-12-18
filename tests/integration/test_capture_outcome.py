@@ -10,7 +10,8 @@ from smartaccess.shared.config.settings import AppSettings
 
 
 def test_stub_provider_marks_outcome_as_stub(tmp_path: Path) -> None:
-    facade = build_runtime_facade(AppSettings(workspace_dir=tmp_path))
+    # 该测试验证 stub provider 本身的行为，需显式指定；默认已是真实自动化
+    facade = build_runtime_facade(AppSettings(workspace_dir=tmp_path, automation_provider="stub"))
     single = facade.capture_window_detailed(101)
     joined = facade.capture_windows_detailed([101, 102])
     assert single.stub is True and single.png is None and single.error == ""

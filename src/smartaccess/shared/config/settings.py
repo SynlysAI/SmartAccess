@@ -115,7 +115,8 @@ class AppSettings(BaseModel):
             _get("DEEPSEEK_TIMEOUT_SECONDS", "30"),
         )
 
-        legacy_provider = _get("SMARTACCESS_AI_PROVIDER", "template") or "template"
+        # 默认走标准 OpenAI Chat 接口；.env 里显式写 template 仍表示禁用 AI
+        legacy_provider = _get("SMARTACCESS_AI_PROVIDER", "openai") or "openai"
         legacy_base_url = ai_base_url or "https://fufei.mossx.ai/v1"
         legacy_model = ai_model or "GPT-5.4"
         legacy_api_key = _get("SMARTACCESS_AI_API_KEY", _get("DEEPSEEK_API_KEY"))
@@ -161,7 +162,7 @@ class AppSettings(BaseModel):
             ocr_mode=ocr_mode,
             ocr_api_url=ocr_api_url,
             platform_provider=_get("SMARTACCESS_PLATFORM_PROVIDER", "stub") or "stub",
-            ai_provider=_get("SMARTACCESS_AI_PROVIDER", "template") or "template",
+            ai_provider=_get("SMARTACCESS_AI_PROVIDER", "openai") or "openai",
             ai_api_key=_get("SMARTACCESS_AI_API_KEY", _get("DEEPSEEK_API_KEY")),
             ai_base_url=ai_base_url or "https://fufei.mossx.ai/v1",
             ai_model=ai_model or "GPT-5.4",

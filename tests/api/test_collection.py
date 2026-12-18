@@ -61,7 +61,7 @@ def test_save_requires_existing_path(app, auth: TestClient, tmp_path) -> None:
 def test_start_requires_env(auth: TestClient) -> None:
     response = auth.post("/api/collection/start", json={"upload_existing": True})
     assert response.status_code == 400
-    assert "SMARTACCESS_DEVICE_ID" in response.json()["detail"]
+    assert "执行端设备 ID" in response.json()["detail"]
 
 
 def test_status_when_stopped(auth: TestClient) -> None:

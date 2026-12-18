@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import getpass
+import re
+import socket
+import time
 from pathlib import Path
 
 from fastapi import APIRouter, Request
@@ -22,26 +26,22 @@ HOT_APPLY_KEYS = {
 # 键：(分区, 标签, 控件类型, 选项, 取值属性)
 SETTING_FIELDS: dict[str, tuple[str, str, str, list[str], str]] = {
     "SMARTACCESS_LOG_LEVEL": ("basic", "日志级别", "select", ["DEBUG", "INFO", "WARNING", "ERROR"], "log_level"),
-    "SMARTACCESS_AUTOMATION_PROVIDER": ("basic", "自动化 Provider", "select", ["real", "stub"], "automation_provider"),
     "SMARTACCESS_DEVICE_ID": ("basic", "执行端设备 ID", "text", [], "device_id"),
     "SMARTACCESS_DEFAULT_ACTION_WAIT_SECONDS": ("defaults", "动作后等待（秒）", "number", [], "default_action_wait_seconds"),
     "SMARTACCESS_DEFAULT_OCR_TIMEOUT_SECONDS": ("defaults", "OCR 识别超时（秒）", "number", [], "default_ocr_timeout_seconds"),
     "SMARTACCESS_DEFAULT_OCR_POLL_INTERVAL_SECONDS": ("defaults", "OCR 轮询间隔（秒）", "number", [], "default_ocr_poll_interval_seconds"),
     "SMARTACCESS_DEFAULT_PRECHECK_IMAGE_THRESHOLD": ("defaults", "执行前图像相似度", "number", [], "default_precheck_image_threshold"),
-    "SMARTACCESS_OCR_MODE": ("ocr", "OCR 模式", "select", ["local", "paddleocr-vl", "paddlex", "stub"], "ocr_mode"),
+    "SMARTACCESS_OCR_MODE": ("ocr", "OCR 模式", "select", ["local", "paddleocr-vl", "paddlex"], "ocr_mode"),
     "SMARTACCESS_OCR_API_URL": ("ocr", "OCR API 地址", "text", [], "ocr_api_url"),
-    "SMARTACCESS_AI_TEXT_PROVIDER": ("ai", "文字模型 Provider", "select", ["template", "deepseek", "codex", "qwen"], "ai_text_provider"),
     "SMARTACCESS_AI_TEXT_BASE_URL": ("ai", "文字模型 Base URL", "text", [], "ai_text_base_url"),
     "SMARTACCESS_AI_TEXT_MODEL": ("ai", "文字模型", "text", [], "ai_text_model"),
     "SMARTACCESS_AI_TEXT_API_KEY": ("ai", "文字模型 API Key", "password", [], "ai_text_api_key"),
     "SMARTACCESS_AI_TEXT_TIMEOUT_SECONDS": ("ai", "文字模型请求超时（秒）", "number", [], "ai_text_timeout_seconds"),
-    "SMARTACCESS_AI_VISION_PROVIDER": ("ai", "多模态模型 Provider", "select", ["template", "codex", "qwen", "deepseek"], "ai_vision_provider"),
     "SMARTACCESS_AI_VISION_BASE_URL": ("ai", "多模态模型 Base URL", "text", [], "ai_vision_base_url"),
     "SMARTACCESS_AI_VISION_MODEL": ("ai", "多模态模型", "text", [], "ai_vision_model"),
     "SMARTACCESS_AI_VISION_API_KEY": ("ai", "多模态模型 API Key", "password", [], "ai_vision_api_key"),
     "SMARTACCESS_AI_VISION_TIMEOUT_SECONDS": ("ai", "多模态模型请求超时（秒）", "number", [], "ai_vision_timeout_seconds"),
     "SMARTACCESS_AI_VISION_ENABLE_THINKING": ("ai", "启用模型思考模式", "switch", [], "ai_vision_enable_thinking"),
-    "SMARTACCESS_PLATFORM_PROVIDER": ("platform", "平台 Provider", "select", ["real", "stub"], "platform_provider"),
     "SPECLABOS_BASE_URL": ("platform", "平台地址", "text", [], "speclabos_base_url"),
     "SPECLABOS_API_KEY": ("platform", "平台 API Key", "password", [], "speclabos_api_key"),
     "SPECLABOS_DATAHUB_KEY": ("platform", "DataHub Key", "password", [], "speclabos_datahub_key"),
@@ -56,6 +56,11 @@ SETTING_FIELDS: dict[str, tuple[str, str, str, list[str], str]] = {
     "SMARTACCESS_UDP_HOST": ("network", "UDP 主机", "text", [], "udp_host"),
     "SMARTACCESS_UDP_PORT": ("network", "UDP 端口", "number", [], "udp_port"),
     "SMARTACCESS_UDP_TIMEOUT_SECONDS": ("network", "UDP 超时（秒）", "number", [], "udp_timeout_seconds"),
+}
+# 高级项：默认折叠。静态 Key 只在无人值守执行端（不登录）时才需要；普通用户走账号密码登录
+ADVANCED_KEYS = {
+    "SPECLABOS_API_KEY",
+    "SPECLABOS_DATAHUB_KEY",
 }
 # 保存时派生写入的兼容键（不单独展示）
 DERIVED_KEYS = {
@@ -106,6 +111,7 @@ def get_settings(request: Request) -> dict:
             for key, spec in SETTING_FIELDS.items()
         },
         "editable_keys": list(SETTING_FIELDS) + list(DERIVED_KEYS),
+        "advanced_keys": sorted(ADVANCED_KEYS),
         "restart_required_keys": sorted(set(SETTING_FIELDS) - HOT_APPLY_KEYS),
         "hot_apply_keys": sorted(HOT_APPLY_KEYS),
         "env_file": str(AppSettings._env_file_path()),  # noqa: SLF001 - 复用默认 .env 路径解析
@@ -123,14 +129,15 @@ def save_settings(payload: SettingsUpdateRequest, request: Request) -> dict:
     workspace_text = payload.workspace_dir.strip()
     if not workspace_text:
         raise ValueError("请选择有效的工作区目录")
+    overrides = dict(payload.overrides)
+    device_id = overrides.get("SMARTACCESS_DEVICE_ID", "").strip()
+    if not device_id:
+        raise ValueError("请填写执行端设备 ID：每台电脑唯一，用于平台识别本机")
     workspace_dir = Path(workspace_text).expanduser()
     workspace_dir.mkdir(parents=True, exist_ok=True)
     AppSettings.save_env_value("SMARTACCESS_WORKSPACE_DIR", str(workspace_dir.resolve()))
-    overrides = dict(payload.overrides)
     ocr_mode = overrides.get("SMARTACCESS_OCR_MODE", "")
-    overrides["SMARTACCESS_VISION_PROVIDER"] = (
-        "local" if ocr_mode == "local" else "stub" if ocr_mode == "stub" else "api"
-    )
+    overrides["SMARTACCESS_VISION_PROVIDER"] = "local" if ocr_mode == "local" else "api"
     overrides["SMARTACCESS_VISION_API_URL"] = overrides.get("SMARTACCESS_OCR_API_URL", "")
     path = AppSettings.save_user_overrides(workspace_dir, overrides)
     _apply_runtime_defaults(facade.settings(), AppSettings.from_env())
@@ -145,6 +152,76 @@ def reset_settings(request: Request) -> dict:
     AppSettings.clear_user_overrides(facade.workspace_dir())
     _apply_runtime_defaults(facade.settings(), AppSettings.from_env())
     return {"ok": True}
+
+
+def _suggest_device_id() -> str:
+    """按「pc-用户名-机器名」生成执行端设备 ID 建议。
+
+    Returns:
+        只含字母、数字、点、下划线与连字符的建议值。
+    """
+
+    raw = f"pc-{getpass.getuser()}-{socket.gethostname()}"
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", raw).lower()
+
+
+@router.get("/suggest-device-id")
+def suggest_device_id() -> dict:
+    """返回执行端设备 ID 建议。"""
+
+    return {"device_id": _suggest_device_id()}
+
+
+class AiTestRequest(BaseModel):
+    """AI 连接测试请求。"""
+
+    base_url: str
+    model: str
+    api_key: str
+    timeout_seconds: float = 15.0
+    vision: bool = False
+
+
+@router.post("/test-ai")
+def test_ai(payload: AiTestRequest) -> dict:
+    """向 OpenAI 兼容接口发一条最小请求，验证地址、模型与 Key 可用。
+
+    Args:
+        payload: 连接参数；vision 为 True 时走多模态接口格式。
+
+    Returns:
+        含耗时、模型回复与所用接口类型的字典。
+
+    Raises:
+        ValueError: 参数缺失或请求失败，message 为面向用户的原因。
+    """
+
+    base_url = payload.base_url.strip().rstrip("/")
+    model = payload.model.strip()
+    api_key = payload.api_key.strip()
+    if not base_url:
+        raise ValueError("请填写模型 Base URL")
+    if not model:
+        raise ValueError("请填写模型名称")
+    if not api_key:
+        raise ValueError("请填写 API Key")
+    from smartaccess.runtime.adapters.ai_generator import SmartAccessAiGenerator
+
+    generator = SmartAccessAiGenerator(
+        api_key=api_key,
+        base_url=base_url,
+        model=model,
+        provider="openai",
+        timeout_seconds=payload.timeout_seconds,
+        supports_images=payload.vision,
+    )
+    started = time.perf_counter()
+    try:
+        reply = generator.ping()
+    except Exception as exc:  # noqa: BLE001 - 把底层异常转成用户可读的提示
+        raise ValueError(f"连接失败：{exc}") from exc
+    elapsed = round((time.perf_counter() - started) * 1000)
+    return {"ok": True, "elapsed_ms": elapsed, "reply": reply, "mode": generator.generator_label()}
 
 
 def _apply_runtime_defaults(current: AppSettings, reloaded: AppSettings) -> None:
