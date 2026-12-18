@@ -52,9 +52,12 @@ export function StepTimeline({ session, details, definitions }: { session: RunSe
           const info = describeRunStep(step, definitions ?? EMPTY_DEFINITIONS)
           const last = index === session.steps.length - 1
           return (
-            <li key={step.step_id} className="relative flex gap-3">
-              <div className="flex w-6 shrink-0 flex-col items-center">
-                <Icon className={cn('mt-0.5 h-4 w-4', step.status === 'running' && 'animate-spin', ICON_TONE[tone])} />
+            <li key={step.step_id} className="relative flex items-stretch gap-3">
+              {/* 按钮有 py-2 上内边距，图标列补同样的 pt-2，图标才对准第一行文字的中心 */}
+              <div className="flex w-6 shrink-0 flex-col items-center pt-2">
+                <div className="flex h-5 items-center justify-center">
+                  <Icon className={cn('h-4 w-4', step.status === 'running' && 'animate-spin', ICON_TONE[tone])} />
+                </div>
                 {last ? null : <div className="my-1 w-px flex-1 bg-border" />}
               </div>
               <button
@@ -62,7 +65,7 @@ export function StepTimeline({ session, details, definitions }: { session: RunSe
                 className={cn('mb-2 min-w-0 flex-1 rounded-md border border-transparent px-3 py-2 text-left transition-colors hover:bg-subtle', open === step.step_id && 'border-border bg-subtle/60')}
                 onClick={() => setOpen(open === step.step_id ? null : step.step_id)}
               >
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 leading-5">
                   <span className="w-5 shrink-0 text-right text-xs text-fg-subtle tabular-nums">{index + 1}</span>
                   <span className="w-14 shrink-0 text-xs text-fg-muted">{ACTION_LABEL[step.action] ?? step.action}</span>
                   {/* 锚点名最能说明这一步在操作哪里；拿不到工作流定义时退回显示步骤 ID */}
@@ -74,7 +77,7 @@ export function StepTimeline({ session, details, definitions }: { session: RunSe
                   </Badge>
                 </div>
                 {/* 第二行放步骤 ID 与参数摘要，便于对照右侧日志 */}
-                <div className="mt-0.5 flex gap-2 pl-[100px] text-xs text-fg-muted">
+                <div className="flex gap-2 pl-[100px] text-xs leading-5 text-fg-muted">
                   <span className="shrink-0 font-mono">{step.step_id}</span>
                   {info.detail ? <span className="min-w-0 truncate" title={info.detail}>· {info.detail}</span> : null}
                 </div>

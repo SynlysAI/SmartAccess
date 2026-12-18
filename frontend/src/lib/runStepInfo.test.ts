@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { describeRunStep, expectedTextOf, indexStepDefinitions } from './runStepInfo'
+import { describeRunStep, expectedTextOf, indexStepDefinitions, logStepLabel } from './runStepInfo'
 
 const CONTRACT = {
   metadata: { workflow_id: 'wf', anchor_profile: 'dev' },
@@ -35,5 +35,13 @@ describe('运行监控的步骤说明', () => {
     const definitions = indexStepDefinitions(CONTRACT)
     expect(expectedTextOf('step_3', definitions)).toBe('完成 | 成功')
     expect(expectedTextOf('step_1', definitions)).toBe('')
+  })
+
+  it('日志行用「步骤 ID 动作 锚点」标识，非步骤事件为空', () => {
+    const definitions = indexStepDefinitions(CONTRACT)
+    expect(logStepLabel('step_1', definitions)).toBe('step_1 单击 开始')
+    expect(logStepLabel('step_4', definitions)).toBe('step_4 等待 2s')
+    expect(logStepLabel('step_9', definitions)).toBe('step_9')
+    expect(logStepLabel(null, definitions)).toBe('')
   })
 })

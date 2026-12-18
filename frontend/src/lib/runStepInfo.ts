@@ -1,5 +1,6 @@
 import type { StepRow } from './workflowSteps'
 import { formatExpectedText, rowsFromContract, summaryOf } from './workflowSteps'
+import { ACTION_LABEL } from './format'
 
 /** 工作流契约里的步骤定义，和编辑页用同一个行模型解析。 */
 export type WorkflowContract = { steps: Array<Record<string, unknown>> }
@@ -29,4 +30,14 @@ export function describeRunStep(step: { step_id: string; action: string }, defin
 export function expectedTextOf(stepId: string, definitions: StepDefinitions): string {
   const definition = definitions.get(stepId)
   return definition?.action === 'ocr' ? formatExpectedText(definition.expectedText) : ''
+}
+
+/** 日志行里的步骤说明：`step_2 单击 配置页面`，拿不到定义时只有步骤 ID；非步骤事件返回空串。 */
+export function logStepLabel(stepId: string | null | undefined, definitions: StepDefinitions): string {
+  if (!stepId) return ''
+  const definition = definitions.get(stepId)
+  if (!definition) return stepId
+  if (definition.action === 'wait') return `${stepId} 等待 ${summaryOf(definition).replace(/^等待\s*/, '')}`
+  const anchor = definition.anchorId ? ` ${definition.anchorId}` : ''
+  return `${stepId} ${ACTION_LABEL[definition.action] ?? definition.action}${anchor}`
 }

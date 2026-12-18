@@ -101,7 +101,7 @@ export function MonitoringPage() {
           )}
         </section>
         <aside className="min-h-0 border-l border-border">
-          <RunLog entries={activeLogs} onClear={() => currentId && clearLogs(currentId)} />
+          <RunLog entries={activeLogs} definitions={definitions} onClear={() => currentId && clearLogs(currentId)} />
         </aside>
       </div>
     </div>
