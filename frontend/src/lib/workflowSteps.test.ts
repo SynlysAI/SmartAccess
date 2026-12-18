@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { changeAction, contractFromRows, moveRow, newStep, renumber, rowsFromContract, summaryOf } from './workflowSteps'
+import { changeAction, contractFromRows, insertRow, moveRow, newStep, removeRow, renumber, rowsFromContract, summaryOf } from './workflowSteps'
 
 const defaults = { actionWait: 1, ocrTimeout: 10, ocrPoll: 0.5 }
 
@@ -11,6 +11,25 @@ describe('steps', () => {
     const moved = moveRow(rows, 1, 0)
     expect(moved.map((r) => r.action)).toEqual(['wait', 'click'])
     expect(moved.map((r) => r.id)).toEqual(['step_1', 'step_2'])
+  })
+
+  it('inserts at a position and clamps out-of-range positions to the end', () => {
+    const rows = renumber([newStep('action', 0, defaults), newStep('action', 1, defaults)])
+    const middle = insertRow(rows, newStep('wait', 0, defaults), 1)
+    expect(middle.index).toBe(1)
+    expect(middle.rows.map((r) => r.action)).toEqual(['click', 'wait', 'click'])
+    expect(middle.rows.map((r) => r.id)).toEqual(['step_1', 'step_2', 'step_3'])
+    const end = insertRow(rows, newStep('wait', 0, defaults), 99)
+    expect(end.index).toBe(2)
+    expect(end.rows.map((r) => r.action)).toEqual(['click', 'click', 'wait'])
+  })
+
+  it('removes a row and renumbers, ignoring invalid indexes', () => {
+    const rows = renumber([newStep('action', 0, defaults), newStep('wait', 1, defaults), newStep('action', 2, defaults)])
+    const next = removeRow(rows, 1)
+    expect(next.map((r) => r.action)).toEqual(['click', 'click'])
+    expect(next.map((r) => r.id)).toEqual(['step_1', 'step_2'])
+    expect(removeRow(rows, 5)).toBe(rows)
   })
 
   it('changeAction resets ocr fields and restores defaults when switching back', () => {

@@ -98,6 +98,18 @@ export function moveRow(rows: StepRow[], from: number, to: number): StepRow[] {
   return renumber(next)
 }
 
+/** 在指定位置插入一行并重新编号；位置越界时追加到末尾。返回新行与所在下标。 */
+export function insertRow(rows: StepRow[], row: StepRow, at: number): { rows: StepRow[]; index: number } {
+  const index = Math.min(Math.max(at, 0), rows.length)
+  return { rows: renumber([...rows.slice(0, index), row, ...rows.slice(index)]), index }
+}
+
+/** 删除指定行并重新编号；下标无效时原样返回。 */
+export function removeRow(rows: StepRow[], index: number): StepRow[] {
+  if (index < 0 || index >= rows.length) return rows
+  return renumber(rows.filter((_, i) => i !== index))
+}
+
 /** 切换动作：清理不适用参数并生成默认配置（与旧步骤表 _step_for_action 一致）。 */
 export function changeAction(row: StepRow, action: StepAction, defaults: StepDefaults): StepRow {
   const fromWait = row.action === 'wait'

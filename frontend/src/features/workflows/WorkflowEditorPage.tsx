@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { ArrowLeft, CheckCircle2, ChevronDown, ListChecks, Sparkles, XCircle } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, ChevronDown, ListChecks, Sparkles, Waypoints, XCircle } from 'lucide-react'
 import { Button } from '../../components/ui/Button'
 import { ConfirmDialog } from '../../components/ui/Dialog'
 import { Menu } from '../../components/ui/Menu'
@@ -15,12 +15,14 @@ import { useUiStore } from '../../stores/ui'
 import { AiPromptDialog } from '../../components/ui/AiPromptDialog'
 import { FlowCanvas } from './canvas/FlowCanvas'
 import { StepSidePanel } from './canvas/StepSidePanel'
+import { nextEditorMode, readEditorMode, saveEditorMode, type EditorMode } from './editorMode'
+import { StepListPanel } from './StepListPanel'
 import type { AnchorOption } from './StepList'
 
 const LIFECYCLE_OPTIONS = ['Draft', 'Standardized', 'Published']
 const FALLBACK_DEFAULTS: StepDefaults = { actionWait: 1, ocrTimeout: 10, ocrPoll: 0.5 }
 
-/** 工作流编辑页：画布编排步骤，点中节点后在右侧栏配置参数并预览锚点位置。 */
+/** 工作流编辑页：默认用列表逐行填写步骤，可切换为画布拖拽编排；两种模式共用同一份步骤数据。 */
 export function WorkflowEditorPage() {
   const navigate = useNavigate()
   const params = useParams<{ id: string }>()
@@ -35,6 +37,7 @@ export function WorkflowEditorPage() {
   const [templateMeta, setTemplateMeta] = useState<Record<string, unknown>>({})
   const [rows, setRows] = useState<StepRow[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [mode, setMode] = useState<EditorMode>(readEditorMode)
   const [devices, setDevices] = useState<InstrumentSummary[]>([])
   const [anchorsByView, setAnchorsByView] = useState<AnchorOption[]>([])
   const [deviceViews, setDeviceViews] = useState<AnchorView[]>([])
@@ -112,10 +115,21 @@ export function WorkflowEditorPage() {
   }, [anchorProfile])
 
   const selected = rows.find((row) => row.id === selectedId) ?? null
+  // 列表模式天然是一条有序链，不存在断链问题；连线校验只在画布模式下才需要拦截
+  const blockingIssues = mode === 'canvas' ? graphIssues : []
+
+  const switchMode = () => {
+    const next = nextEditorMode(mode)
+    setMode(next)
+    saveEditorMode(next)
+    setSelectedId(null)
+    // 画布卸载后不再上报校验结果，清掉旧值，避免下次进入时误拦截
+    setGraphIssues([])
+  }
 
   const runCheck = async () => {
-    if (graphIssues.length) {
-      notify(`画布连接有问题：${graphIssues.join('；')}`, 'warning')
+    if (blockingIssues.length) {
+      notify(`画布连接有问题：${blockingIssues.join('；')}`, 'warning')
       return
     }
     try {
@@ -137,8 +151,8 @@ export function WorkflowEditorPage() {
       notify('请选择绑定设备', 'warning')
       return
     }
-    if (graphIssues.length) {
-      notify(`画布连接有问题：${graphIssues.join('；')}`, 'warning')
+    if (blockingIssues.length) {
+      notify(`画布连接有问题：${blockingIssues.join('；')}`, 'warning')
       return
     }
     try {
@@ -176,7 +190,12 @@ export function WorkflowEditorPage() {
       setSelectedId(null)
       setReasoningOpen(true)
       setAiOpen(false)
-      notify('AI 已生成工作流并保存，可在右侧逐步检查参数', 'success')
+      // 生成结果是整条替换的线性步骤，列表模式最适合逐个核对参数
+      if (mode === 'canvas') {
+        setMode('list')
+        saveEditorMode('list')
+      }
+      notify('AI 已生成工作流并保存，可在列表中逐步检查参数', 'success')
     } catch (error) {
       setAiError(error instanceof Error ? error.message : String(error))
     } finally {
@@ -201,12 +220,16 @@ export function WorkflowEditorPage() {
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader
         title={isNew ? '新建工作流' : workflowId || '工作流'}
-        subtitle="线性步骤：动作 → 锚点 → OCR 观测"
+        subtitle={mode === 'canvas' ? '画布编排：拖入节点并连线，点节点在右侧配置' : '线性步骤：动作 → 锚点 → OCR 观测'}
         actions={
           <>
             <Button variant="ghost" onClick={() => navigate('/workflows')}>
               <ArrowLeft className="h-4 w-4" />
               返回
+            </Button>
+            <Button variant="default" onClick={switchMode} title={mode === 'canvas' ? '切换为列表逐行填写' : '切换为画布拖拽编排'}>
+              <Waypoints className="h-4 w-4" />
+              {mode === 'canvas' ? '列表模式' : '画布模式'}
             </Button>
             <Button variant="default" onClick={() => { setAiError(null); setAiOpen(true) }}>
               <Sparkles className="h-4 w-4" />
@@ -285,23 +308,36 @@ export function WorkflowEditorPage() {
         </div>
       ) : null}
 
-      <div className="flex min-h-0 flex-1">
-        <FlowCanvas rows={rows} defaults={defaults} selectedId={selectedId} onSelect={setSelectedId} onChange={setRows} onValidationChange={setGraphIssues} />
-        <StepSidePanel
-          row={selected}
+      {mode === 'canvas' ? (
+        <div className="flex min-h-0 flex-1">
+          <FlowCanvas rows={rows} defaults={defaults} selectedId={selectedId} onSelect={setSelectedId} onChange={setRows} onValidationChange={setGraphIssues} />
+          <StepSidePanel
+            row={selected}
+            anchorsByView={anchorsByView}
+            deviceViews={deviceViews}
+            workflowId={workflowId}
+            onChange={(patch) => {
+              if (!selectedId) return
+              setRows((prev) => prev.map((row) => (row.id === selectedId ? { ...row, ...patch } : row)))
+            }}
+            onClose={() => setSelectedId(null)}
+          />
+        </div>
+      ) : (
+        <StepListPanel
+          rows={rows}
+          defaults={defaults}
           anchorsByView={anchorsByView}
           deviceViews={deviceViews}
           workflowId={workflowId}
-          onChange={(patch) => {
-            if (!selectedId) return
-            setRows((prev) => prev.map((row) => (row.id === selectedId ? { ...row, ...patch } : row)))
-          }}
-          onClose={() => setSelectedId(null)}
+          selectedId={selectedId}
+          onSelect={setSelectedId}
+          onChange={setRows}
         />
-      </div>
-      {graphIssues.length ? (
+      )}
+      {blockingIssues.length ? (
         <div className="shrink-0 border-t border-danger/30 bg-danger-soft px-4 py-1.5 text-xs text-danger">
-          画布连接待修复：{graphIssues.join('；')}
+          画布连接待修复：{blockingIssues.join('；')}
         </div>
       ) : missingAnchors > 0 ? (
         <div className="shrink-0 border-t border-warning/30 bg-warning-soft px-4 py-1.5 text-xs text-warning">有 {missingAnchors} 个步骤未选择锚点，保存前请补齐。</div>
