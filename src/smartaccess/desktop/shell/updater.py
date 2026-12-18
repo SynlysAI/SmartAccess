@@ -21,8 +21,8 @@ from smartaccess.shared.http_client import build_https_opener
 GITHUB_REPO = "SynlysAI/SmartAccess"
 RELEASE_API_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
 RELEASES_PAGE_URL = f"https://github.com/{GITHUB_REPO}/releases/latest"
-_ASSET_PREFIX = "SmartAccess-v"
-_ASSET_SUFFIX = ".zip"
+_ASSET_PREFIX = "SmartAccess-Setup-v"
+_ASSET_SUFFIX = ".exe"
 # 统一走 certifi 信任链：系统证书存储缺根证书的机器也能访问 GitHub。
 _OPENER = build_https_opener()
 
@@ -152,33 +152,40 @@ def download_release(asset: ReleaseAsset, timeout: float = 120.0) -> Path:
     return target
 
 
+_INNO_UNINSTALLER = "unins000.exe"
+
+
 def can_apply_update() -> bool:
-    """返回当前程序是否运行在可覆盖的打包目录中。
+    """返回当前程序是否运行在可用安装包覆盖升级的安装版中。
 
     Nuitka 独立打包不会设置 sys.frozen，并且 sys.executable 指向
     安装目录中的 python.exe，而不是 run_desktop.exe。
+    自动更新会静默运行安装包，装到 Program Files；便携 zip 解压出来的目录
+    同名但没有 Inno Setup 的卸载器，只提供手动下载。
     """
 
     install_dir = Path(sys.executable).resolve().parent
     if install_dir.name != "SmartAccess":
         return False
-    return (install_dir / "run_desktop.exe").is_file()
+    return (install_dir / "run_desktop.exe").is_file() and (install_dir / _INNO_UNINSTALLER).is_file()
 
 
-def launch_update(zip_path: Path) -> None:
+def launch_update(installer_path: Path) -> None:
     """启动独立更新脚本并让当前程序退出。
 
     Args:
-        zip_path: 已下载的发布压缩包。
+        installer_path: 已下载的安装包。
 
     Raises:
         UpdateError: 当前不是打包运行或无法启动更新脚本。
     """
 
+    if installer_path.suffix.lower() != ".exe":
+        raise UpdateError("更新包不是安装程序，已取消更新。")
     if not can_apply_update():
-        raise UpdateError("当前是开发环境运行，不能覆盖安装目录。请使用打包后的 SmartAccess。")
+        raise UpdateError("当前不是安装版，不能用安装包覆盖升级。请手动下载安装包。")
     install_dir = Path(sys.executable).resolve().parent
-    script = _write_update_script(install_dir, zip_path)
+    script = _write_update_script(install_dir, installer_path)
     try:
         subprocess.Popen(  # noqa: S603 - 更新脚本路径由本程序生成
             ["cmd", "/c", "start", "", str(script)],
@@ -239,12 +246,12 @@ def _is_preserved_path(relative: Path) -> bool:
     return bool(relative.parts) and relative.parts[0] in {".env", "workspace"}
 
 
-def _write_update_script(install_dir: Path, zip_path: Path) -> Path:
-    """生成等待主程序退出后覆盖安装目录的脚本。
+def _write_update_script(install_dir: Path, installer_path: Path) -> Path:
+    """生成等待主程序退出后静默运行安装包的脚本。
 
     Args:
         install_dir: 当前安装目录。
-        zip_path: 发布压缩包路径。
+        installer_path: 已下载的安装包路径。
 
     Returns:
         更新脚本路径。
@@ -258,24 +265,16 @@ def _write_update_script(install_dir: Path, zip_path: Path) -> Path:
         "@echo off",
         "setlocal",
         f"set \"PID={pid}\"",
-        f"set \"INSTALL_DIR={install_dir}\"",
-        f"set \"ZIP={zip_path}\"",
+        f"set \"INSTALLER={installer_path}\"",
         f"set \"EXE={executable}\"",
-        "set \"EXTRACT=%TEMP%\\SmartAccess-update-extract\"",
         ":wait_exit",
         "tasklist /FI \"PID eq %PID%\" | find \"%PID%\" >nul",
         "if not errorlevel 1 (",
         "    timeout /t 1 /nobreak >nul",
         "    goto :wait_exit",
         ")",
-        "if exist \"%EXTRACT%\" rmdir /s /q \"%EXTRACT%\"",
-        "mkdir \"%EXTRACT%\"",
-        "tar -xf \"%ZIP%\" -C \"%EXTRACT%\"",
+        "\"%INSTALLER%\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS",
         "if errorlevel 1 goto :failed",
-        "if not exist \"%EXTRACT%\\SmartAccess\\run_desktop.exe\" goto :failed",
-        "robocopy \"%EXTRACT%\\SmartAccess\" \"%INSTALL_DIR%\" /E /XF .env /XD workspace /NFL /NDL /NJH /NJS /NP",
-        "if %ERRORLEVEL% GEQ 8 goto :failed",
-        "rmdir /s /q \"%EXTRACT%\"",
         "start \"\" \"%EXE%\"",
         "exit /b 0",
         ":failed",

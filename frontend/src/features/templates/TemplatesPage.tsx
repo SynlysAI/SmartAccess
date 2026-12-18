@@ -130,7 +130,7 @@ export function TemplatesPage() {
             ))}
           </Select>
         </Field>
-        <Button variant="primary" disabled={!workflowId} onClick={() => setPublishOpen(true)}>
+        <Button variant="primary" disabled={!workflowId} title="登录后才能发布工作流" onClick={() => setPublishOpen(true)}>
           <UploadCloud className="h-4 w-4" />
           发布
         </Button>

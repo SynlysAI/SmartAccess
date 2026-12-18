@@ -339,27 +339,35 @@ export function CollectionPage() {
             ) : null}
 
             <Card>
-              <CardHeader title="连接信息" description="设备 ID、中心地址与 DataHub Key 由 .env 提供" />
-              <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.6fr)] gap-4 p-4">
+              <CardHeader title="连接信息" description="设备 ID 与中心地址由 .env 提供" />
+              <div className="grid grid-cols-3 gap-4 p-4">
                 <Field label="采集器 ID">
                   <Input value={config.collector.collector_id} disabled={running} onChange={(event) => updateConfig({ ...config, collector: { ...config.collector, collector_id: event.target.value } })} className="font-mono" />
                 </Field>
-                <Field label="站点">
-                  <Input value={config.collector.site} disabled={running} onChange={(event) => updateConfig({ ...config, collector: { ...config.collector, site: event.target.value } })} />
+                <Field label="设备 ID">
+                  <Input value={config.collector.device_id || '-'} readOnly className="bg-subtle" />
                 </Field>
-                <div className="grid grid-cols-3 gap-3">
-                  <Field label="设备 ID">
-                    <Input value={config.collector.device_id || '-'} readOnly className="bg-subtle" />
-                  </Field>
-                  <Field label="中心地址">
-                    <Input value={config.server.base_url || '-'} readOnly className="bg-subtle" />
-                  </Field>
-                  <Field label="DataHub Key">
-                    <Input value={config.server.api_token ? '••••••••' : '-'} readOnly className="bg-subtle" title="由 .env 提供" />
-                  </Field>
-                </div>
+                <Field label="中心地址">
+                  <Input value={config.server.base_url || '-'} readOnly className="bg-subtle" />
+                </Field>
               </div>
             </Card>
+
+            {!running ? (
+              <Card>
+                <CardHeader title="启动选项" />
+                <div className="space-y-2 p-4 text-sm text-fg">
+                  <label className="flex items-center gap-2">
+                    <input type="checkbox" checked={uploadExisting} onChange={(event) => setUploadExisting(event.target.checked)} className="accent-[var(--color-accent)]" />
+                    启动时扫描并上传目录中已有的历史数据
+                  </label>
+                  <label className={cn('flex items-center gap-2', !uploadExisting && 'opacity-50')}>
+                    <input type="checkbox" disabled={!uploadExisting} checked={forceUpload} onChange={(event) => setForceUpload(event.target.checked)} className="accent-[var(--color-accent)]" />
+                    重复上传已上传过的历史数据
+                  </label>
+                </div>
+              </Card>
+            ) : null}
 
             <Card>
               <CardHeader
@@ -501,21 +509,6 @@ export function CollectionPage() {
               </Table>
             </Card>
 
-            {!running ? (
-              <Card>
-                <CardHeader title="启动选项" />
-                <div className="space-y-2 p-4 text-sm text-fg">
-                  <label className="flex items-center gap-2">
-                    <input type="checkbox" checked={uploadExisting} onChange={(event) => setUploadExisting(event.target.checked)} className="accent-[var(--color-accent)]" />
-                    启动时扫描并上传目录中已有的历史数据
-                  </label>
-                  <label className={cn('flex items-center gap-2', !uploadExisting && 'opacity-50')}>
-                    <input type="checkbox" disabled={!uploadExisting} checked={forceUpload} onChange={(event) => setForceUpload(event.target.checked)} className="accent-[var(--color-accent)]" />
-                    重复上传已上传过的历史数据
-                  </label>
-                </div>
-              </Card>
-            ) : null}
           </div>
         )}
       </div>

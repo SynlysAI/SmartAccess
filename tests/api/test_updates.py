@@ -9,7 +9,7 @@ from smartaccess.desktop.shell import updater
 
 def _release(version: str) -> updater.ReleaseAsset:
     return updater.ReleaseAsset(
-        version=version, name=f"SmartAccess-v{version}.zip", download_url="u", size=1
+        version=version, name=f"SmartAccess-Setup-v{version}.exe", download_url="u", size=1
     )
 
 
@@ -40,7 +40,7 @@ def test_check_translates_errors(auth: TestClient, monkeypatch) -> None:
 
 
 def test_download_returns_path(auth: TestClient, monkeypatch, tmp_path) -> None:
-    target = tmp_path / "SmartAccess-v99.0.0.zip"
+    target = tmp_path / "SmartAccess-Setup-v99.0.0.exe"
     target.write_bytes(b"zip")
     monkeypatch.setattr(updater, "fetch_latest_release", lambda timeout=20.0: _release("99.0.0"))
     monkeypatch.setattr(updater, "download_release", lambda asset, timeout=120.0: target)
@@ -56,5 +56,5 @@ def test_download_refuses_version_drift(auth: TestClient, monkeypatch) -> None:
 
 def test_install_refuses_in_dev_environment(auth: TestClient, monkeypatch) -> None:
     monkeypatch.setattr(updater, "can_apply_update", lambda: False)
-    response = auth.post("/api/updates/install", json={"path": "x.zip"})
+    response = auth.post("/api/updates/install", json={"path": "x.exe"})
     assert response.status_code == 409

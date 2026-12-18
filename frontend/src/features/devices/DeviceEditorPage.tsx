@@ -406,7 +406,7 @@ export function DeviceEditorPage() {
               <ArrowLeft className="h-4 w-4" />
               返回
             </Button>
-            <Button variant="default" disabled={isNew} onClick={() => void publish()}>
+            <Button variant="default" disabled={isNew} title="登录后才能发布设备" onClick={() => void publish()}>
               <UploadCloud className="h-4 w-4" />
               发布到平台
             </Button>

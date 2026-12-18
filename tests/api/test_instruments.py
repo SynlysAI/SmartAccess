@@ -121,8 +121,18 @@ def test_ai_draft_without_generator_is_409(auth: TestClient) -> None:
     assert response.status_code == 409
 
 
+def test_publish_requires_login(app, auth: TestClient) -> None:
+    """未登录时发布设备被拦截，提示先登录。"""
+
+    app.state.facade.settings().device_id = "pc-test"
+    response = auth.post(f"/api/instruments/{_DEVICE}/publish", json={"window_title": "x"})
+    assert response.status_code == 409
+    assert "登录" in response.json()["detail"]
+
+
 def test_publish_requires_saved_device(app, auth: TestClient) -> None:
     app.state.facade.settings().device_id = "pc-test"
+    app.state.facade.settings().speclabos_username = "tester"
     response = auth.post(f"/api/instruments/{_DEVICE}/publish", json={"window_title": "x"})
     assert response.status_code == 409
     assert "先保存" in response.json()["detail"]

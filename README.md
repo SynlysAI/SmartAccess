@@ -189,7 +189,7 @@ pip install -e ".[desktop,serve,dev]"
 copy .envexample .env
 ```
 
-一般只需修改 `SMARTACCESS_DEVICE_ID`，并把示例中标注「向管理员获取」的密钥填上。首次启动若未找到 `.env`，程序会弹窗引导：到「系统设置」页填写后重启，或复制 `.envexample` 为 `.env`。自动化提供者为 `stub` 时设备接入页的窗口列表为模拟数据、无法截图，页面上会有提示。
+一般只需修改 `SMARTACCESS_DEVICE_ID`，并把示例中标注「向管理员获取」的密钥填上。首次启动若未找到 `.env`，程序会自动从 `.envexample` 创建，并在顶部提示到「系统设置」页填写后重启。统一分发配置时，可在设置页底部点「导入 .env」选中现成的 `.env`，覆盖当前配置并清除设置页保存的覆盖值，重启生效。自动化提供者打包版默认 `real`（真实窗口），源码运行默认 `stub`：设备接入页的窗口列表为模拟数据、无法截图，页面上会有提示。
 
 关键变量：
 
@@ -220,9 +220,9 @@ npm run dev
 
 **改完前端务必重新构建**：`npm run build --prefix frontend`，否则桌面端看到的仍是旧版。
 
-桌面端启动（`python run_desktop.py` 或安装版 `run_desktop.exe`）会先构建前端产物（打包时已内嵌），再以 `QWebEngineView` 承载 Web 界面。登录在网页内完成：未配置静态 `SPECLABOS_API_KEY` 时先显示登录页，登录成功后才装配运行时。界面与后端只通过本地 HTTP/WebSocket API（`src/smartaccess/runtime/api/`）通信。
+桌面端启动（`python run_desktop.py` 或安装版 `run_desktop.exe`）会先构建前端产物（打包时已内嵌），再以 `QWebEngineView` 承载 Web 界面，启动后直接进入主界面。配置了 `SPECLABOS_BASE_URL` 时，在左下角「登录」用统一门户账号登录，登录后显示用户名；未登录可以浏览和配置，但不能发布设备与工作流。界面与后端只通过本地 HTTP/WebSocket API（`src/smartaccess/runtime/api/`）通信。
 
-Web 界面覆盖全部功能：设备接入、工作流（列表/画布双模式）、模板/平台、运行监控、运行概览、数据采集、系统设置（含检查更新）。
+Web 界面覆盖全部功能：设备接入、工作流（列表/画布双模式）、模板/平台、运行监控、运行概览、数据采集、系统设置（含检查更新、导入 .env）。
 
 ### AI 配置与接入
 
@@ -391,12 +391,12 @@ SmartAccess 已内嵌兼容 SmartDataHub 的设备端采集器，可在左侧底
 
 | 文件 | 用途 |
 |---|---|
-| `dist/SmartAccess-Setup-vX.Y.Z.exe` | 安装包：装到 `Program Files\SmartAccess`，创建桌面与开始菜单快捷方式，支持静默安装 `/S` |
-| `dist/SmartAccess-vX.Y.Z.zip` | 便携包与自动更新源 |
+| `dist/SmartAccess-Setup-vX.Y.Z.exe` | 安装包：装到 `Program Files\SmartAccess`，创建桌面与开始菜单快捷方式，支持静默安装 `/S`；v2.0.0 起也是自动更新源 |
+| `dist/SmartAccess-vX.Y.Z.zip` | 便携包；v2.0.0 之前的旧版更新器仍从它升级，发版时两个产物都要上传 |
 
 安装版的用户数据（`.env` 与 `workspace/`）在安装目录下，与便携版一致；首次启动自动从模板创建 `.env`，升级覆盖只替换程序文件不会丢数据；卸载时询问是否一并删除。安装目录不可写时自动回退到 `%LOCALAPPDATA%\SmartAccess\`。验证产物、合并 main、打 tag、发布 Release 的完整步骤见 [docs/RELEASE.zh-CN.md](docs/RELEASE.zh-CN.md)。
 
-应用内置「检查更新」，读取 GitHub 最新正式 Release：Release 一发布，所有低版本的站端都会收到更新提示，自动更新覆盖程序文件并保留 `.env` 和 `workspace`。
+应用启动后在后台「检查更新」，也可在「关于与更新」里手动检查，读取 GitHub 最新正式 Release。发现新版本时顶部横幅提醒；安装版可自动更新：下载安装包，退出后静默覆盖安装并重新打开，`.env` 和 `workspace` 保留。便携版与源码运行只提供手动下载。
 
 ## 验证
 

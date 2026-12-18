@@ -92,10 +92,6 @@ def login_endpoint(payload: LoginRequest, request: Request) -> dict:
         resubscribe = getattr(request.app.state, "resubscribe", None)
         if resubscribe is not None:
             resubscribe(facade.subscribe)
-        shell = request.app.state.shell
-        expand = getattr(shell, "expand_after_login", None)
-        if expand is not None:
-            expand()
 
     user = {
         "username": settings.speclabos_username,

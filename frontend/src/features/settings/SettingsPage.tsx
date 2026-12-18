@@ -19,6 +19,7 @@ export function SettingsPage() {
   const section = params.section ?? 'basic'
   const notify = useUiStore((state) => state.notify)
   const loadBootstrap = useAppStore((state) => state.loadBootstrap)
+  const updateAvailable = useAppStore((state) => state.update?.up_to_date === false)
   const [data, setData] = useState<SettingsResponse | null>(null)
   const [values, setValues] = useState<Values>({})
   const [workspaceDir, setWorkspaceDir] = useState('')
@@ -143,6 +144,7 @@ export function SettingsPage() {
               )}
             >
               {SECTION_TITLE[id]}
+              {id === 'about' && updateAvailable ? <span aria-hidden className="ml-auto h-1.5 w-1.5 shrink-0 rounded-full bg-accent" /> : null}
             </button>
           ))}
         </nav>

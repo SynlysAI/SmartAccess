@@ -48,7 +48,8 @@ def check() -> dict:
         message = f"当前已是最新版本 {VERSION_DISPLAY}。"
     elif not can_apply:
         message = (
-            f"发现新版本 v{release.version}。当前是开发环境运行，不能自动覆盖安装目录。"
+            f"发现新版本 v{release.version}。当前不是安装版（源码运行或便携版），"
+            "请下载安装包手动安装。"
         )
     else:
         message = f"发现新版本 v{release.version}。"
@@ -77,7 +78,7 @@ def install(payload: InstallRequest, request: Request) -> dict:
     """启动独立更新脚本并退出程序。"""
 
     if not updater.can_apply_update():
-        raise HTTPException(status_code=409, detail="当前是开发环境运行，不能覆盖安装目录")
+        raise HTTPException(status_code=409, detail="当前不是安装版，请手动下载安装包")
     updater.launch_update(Path(payload.path))
     shell = request.app.state.shell
     if shell is not None:

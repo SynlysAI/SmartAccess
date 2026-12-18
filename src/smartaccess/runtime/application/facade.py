@@ -323,6 +323,8 @@ class RuntimeFacade:
         node_id = (self._settings.device_id or "").strip()
         if not node_id:
             raise RuntimeError("未配置执行端设备 ID，请先在系统设置中填写。")
+        if not (self._settings.speclabos_username or "").strip():
+            raise RuntimeError("请先在左下角登录后再发布设备。")
         profile = self._anchors.get_profile(device_id)
         if profile is None:
             raise RuntimeError("请先保存设备，再同步到平台。")
@@ -628,6 +630,8 @@ class RuntimeFacade:
     def publish_template(self, workflow: WorkflowContract) -> TemplateRecord:
         """发布模板。"""
 
+        if not (self._settings.speclabos_username or "").strip():
+            raise RuntimeError("请先在左下角登录后再发布工作流。")
         return self._templates.publish(workflow)
 
     def delete_template_version(

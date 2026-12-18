@@ -57,9 +57,6 @@ def run_desktop(settings: AppSettings | None = None) -> int:
         start_heartbeat_reporter(current, facade=runtime)
         return runtime
 
-    # 网页化登录：需要登录时先起只有登录页的应用，登录成功后再装配运行时；
-    # 未配置平台或已有静态凭据时直接装配。
-    from smartaccess.shared.auth import needs_login
-
-    facade = None if needs_login(settings) else _build_runtime(settings)
+    # 登录改为软件内按需进行，启动时直接装配运行时，不再用登录页挡住主界面。
+    facade = _build_runtime(settings)
     return run_app(settings, facade, single_instance=guard, runtime_builder=_build_runtime)

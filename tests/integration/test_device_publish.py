@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 from smartaccess.bootstrap import build_runtime_facade
 from smartaccess.runtime.application.device_publish import (
     build_device_sync_payload,
@@ -77,10 +79,25 @@ def test_revision_ignores_key_order_and_changes_with_content() -> None:
     assert first != changed
 
 
+def test_facade_publish_requires_login(tmp_path: Path) -> None:
+    """未登录时发布设备被拦截，不向平台发送任何数据。"""
+    settings = AppSettings(workspace_dir=tmp_path)
+    settings.device_id = "pc-workstation"
+    settings.platform_provider = "stub"
+    facade = build_runtime_facade(settings)
+    facade.save_instrument(_profile())
+
+    with pytest.raises(RuntimeError, match="登录"):
+        facade.sync_instrument_to_platform("dev-1", "电阻仪")
+
+    assert facade.providers()["platform"].uploads == []
+
+
 def test_facade_publish_sends_anchors(tmp_path: Path) -> None:
     """门面的发布把锚点配置与版本号发给平台，原有五个字段不变。"""
     settings = AppSettings(workspace_dir=tmp_path)
     settings.device_id = "pc-workstation"
+    settings.speclabos_username = "tester"
     settings.platform_provider = "stub"
     facade = build_runtime_facade(settings)
     facade.save_instrument(_profile())
@@ -97,7 +114,7 @@ def test_facade_publish_sends_anchors(tmp_path: Path) -> None:
     assert sent["node_id"] == "pc-workstation"
     assert sent["name"] == "dev-1"
     assert sent["window_title"] == "电阻仪"
-    assert sent["published_by"] == "smartaccess"
+    assert sent["published_by"] == "tester"
     assert sent["anchors_revision"].startswith("sha256:")
     assert sent["anchors"]["profile_id"] == "dev-1"
 
@@ -106,6 +123,7 @@ def test_facade_publish_uploads_view_captures(tmp_path: Path) -> None:
     """发布时把各视图的校准截图一并发给平台；没有截图的视图不上传。"""
     settings = AppSettings(workspace_dir=tmp_path)
     settings.device_id = "pc-workstation"
+    settings.speclabos_username = "tester"
     settings.platform_provider = "stub"
     facade = build_runtime_facade(settings)
     facade.save_instrument(_profile())
@@ -129,6 +147,7 @@ def test_facade_publish_reports_failed_view_capture(tmp_path: Path) -> None:
     """单个视图截图上传失败不中断发布，返回失败的视图 ID 供界面提示。"""
     settings = AppSettings(workspace_dir=tmp_path)
     settings.device_id = "pc-workstation"
+    settings.speclabos_username = "tester"
     settings.platform_provider = "stub"
     facade = build_runtime_facade(settings)
     facade.save_instrument(_profile())

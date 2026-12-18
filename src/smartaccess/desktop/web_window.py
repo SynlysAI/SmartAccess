@@ -76,19 +76,13 @@ class WebWindow(QMainWindow):
         self._confirm_dialog: tuple[object, str, str] | None = None
 
         self.setWindowTitle(f"{APP_NAME} {VERSION_DISPLAY}")
-        self._pending_login = facade is None
-        if self._pending_login:
-            # 登录前只显示登录卡片大小，成功后再展开主窗口。
-            self.setFixedSize(460, 560)
-        else:
-            self.setMinimumSize(800, 500)
+        self.setMinimumSize(800, 500)
         self._view = QWebEngineView(self)
         # 隐藏内嵌浏览器的默认菜单，页面仍可处理自己的右键事件。
         self._view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
         self._view.setPage(_SameOriginPage(url, self._view))
         self.setCentralWidget(self._view)
-        if not self._pending_login:
-            self._restore_window_state()
+        self._restore_window_state()
         self._build_tray()
         self._run_banner = RunBanner(screen_anchor=self)
         self._run_banner.clicked.connect(self._open_run_monitor)
@@ -209,8 +203,7 @@ class WebWindow(QMainWindow):
             event.ignore()
             self.request_quit()
             return
-        if not self._pending_login:
-            self._save_window_state()
+        self._save_window_state()
         self.shutdown()
         super().closeEvent(event)
         QApplication.quit()
@@ -391,23 +384,8 @@ class WebWindow(QMainWindow):
 
     def changeEvent(self, event) -> None:  # noqa: N802
         super().changeEvent(event)
-        if (
-            event.type() == QEvent.Type.WindowStateChange
-            and not self.isMinimized()
-            and not self._pending_login
-        ):
+        if event.type() == QEvent.Type.WindowStateChange and not self.isMinimized():
             self._save_window_state()
-
-    def expand_after_login(self) -> None:
-        """登录成功后解除固定尺寸并恢复主窗口大小。"""
-
-        if not self._pending_login:
-            return
-        self._pending_login = False
-        self.setMinimumSize(800, 500)
-        self.setMaximumSize(16777215, 16777215)
-        self._restore_window_state()
-        self.show_and_activate()
 
     def _restore_window_state(self) -> None:
         default = (1440, 900)

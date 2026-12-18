@@ -11,6 +11,7 @@ from smartaccess.runtime.api.deps import get_facade
 from smartaccess.runtime.api.schemas import (
     AiDraftRequest,
     AnchorInput,
+    RegionInput,
     CaptureMetadataInput,
     InstrumentSaveRequest,
     OcrPreviewRequest,
@@ -62,7 +63,7 @@ def ocr_preview(payload: OcrPreviewRequest, request: Request) -> dict:
 
     reading = get_facade(request).preview_anchor_ocr(
         capture_data=decode_png(payload.capture_png) or b"",
-        anchor_payload=payload.anchor,
+        anchor_payload=_anchor_for_preview(payload.anchor, payload.capture_png),
     )
     return {
         "roi": reading.roi,
@@ -188,6 +189,49 @@ def _require(request: Request, device_id: str) -> AnchorsContract:
     if profile is None:
         raise HTTPException(status_code=404, detail=f"设备不存在: {device_id}")
     return profile
+
+
+def _anchor_for_preview(anchor: dict, capture_png: str) -> dict:
+    """把预览请求里的像素区域补成契约要求的像素加归一化坐标。
+
+    Args:
+        anchor: 前端提交的锚点，区域只有像素坐标。
+        capture_png: 当前截图，用于读取归一化基准尺寸。
+
+    Returns:
+        可直接校验为锚点契约的字典。
+    """
+
+    width, height = _png_size(capture_png)
+    prepared = dict(anchor)
+    prepared["action_region"] = _normalize_region(anchor.get("action_region") or {}, width, height)
+    precheck = anchor.get("precheck")
+    if isinstance(precheck, dict) and precheck.get("region"):
+        prepared["precheck"] = {
+            **precheck,
+            "region": _normalize_region(precheck["region"], width, height),
+        }
+    return prepared
+
+
+def _png_size(capture_png: str) -> tuple[int, int]:
+    """读取 PNG 尺寸。"""
+
+    from io import BytesIO
+
+    from PIL import Image
+
+    with Image.open(BytesIO(decode_png(capture_png) or b"")) as image:
+        return image.size
+
+
+def _normalize_region(region: dict, width: int, height: int) -> dict:
+    """像素区域转成契约区域；已经带归一化坐标时保持原样。"""
+
+    if "normalized" in region and "pixel" in region:
+        return region
+    pixel = RegionInput.model_validate(region.get("pixel") or region)
+    return _region(pixel, width, height)
 
 
 def _region(region, width: int, height: int) -> dict:

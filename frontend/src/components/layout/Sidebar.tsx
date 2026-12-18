@@ -1,4 +1,6 @@
-import { Activity, Crosshair, Database, Layers, LayoutDashboard, ListOrdered, Minus, PanelLeft, Settings, type LucideIcon } from 'lucide-react'
+import { useState } from 'react'
+import { Activity, Crosshair, Database, Layers, LayoutDashboard, ListOrdered, LogIn, Minus, PanelLeft, Settings, type LucideIcon } from 'lucide-react'
+import { LoginDialog } from '../../features/auth/LoginDialog'
 import { api } from '../../lib/api'
 import { cn } from '../../lib/cn'
 import { useAppStore } from '../../stores/app'
@@ -41,6 +43,9 @@ export function Sidebar({ currentPath, onNavigate }: { currentPath: string; onNa
   const toggleSidebar = useUiStore((state) => state.toggleSidebar)
   const bootstrap = useAppStore((state) => state.bootstrap)
   const notify = useUiStore((state) => state.notify)
+  const [loginOpen, setLoginOpen] = useState(false)
+  const username = bootstrap?.logged_in ? bootstrap.user?.username : ''
+  const updateAvailable = useAppStore((state) => state.update?.up_to_date === false)
   const isActive = (path: string) => currentPath === path || currentPath.startsWith(`${path}/`)
   const settingsActive = currentPath.startsWith('/settings')
   const version = bootstrap?.version_display ?? ''
@@ -118,15 +123,32 @@ export function Sidebar({ currentPath, onNavigate }: { currentPath: string; onNa
       </nav>
 
       <div className={cn('flex items-center gap-1 border-t border-border p-2', collapsed && 'flex-col')}>
+        {bootstrap?.login_available ? (
+          <Tooltip content={username || '登录'}>
+            <button
+              type="button"
+              aria-label={username || '登录'}
+              title={username || '登录'}
+              onClick={() => {
+                if (!username) setLoginOpen(true)
+              }}
+              className={cn('flex h-8 min-w-0 items-center gap-2 rounded-md px-2 text-sm text-fg-muted hover:bg-subtle hover:text-fg', collapsed ? 'w-8 justify-center px-0' : 'flex-1')}
+            >
+              <LogIn className="h-4 w-4 shrink-0" />
+              {collapsed ? null : <span className="truncate">{username || '登录'}</span>}
+            </button>
+          </Tooltip>
+        ) : null}
         <Tooltip content="系统设置">
           <button
             type="button"
             aria-label="系统设置"
             title="系统设置"
             onClick={() => onNavigate('/settings/basic')}
-            className={cn(iconButton, settingsActive && 'bg-subtle text-fg')}
+            className={cn(iconButton, 'relative', settingsActive && 'bg-subtle text-fg')}
           >
             <Settings className="h-4 w-4" strokeWidth={1.75} />
+            {updateAvailable ? <span aria-hidden className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-accent" /> : null}
           </button>
         </Tooltip>
         {bootstrap?.tray_available ? (
@@ -137,6 +159,7 @@ export function Sidebar({ currentPath, onNavigate }: { currentPath: string; onNa
           </Tooltip>
         ) : null}
       </div>
+      <LoginDialog open={loginOpen} onOpenChange={setLoginOpen} />
     </aside>
   )
 }

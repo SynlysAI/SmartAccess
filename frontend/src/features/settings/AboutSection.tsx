@@ -3,30 +3,24 @@ import { Download, ExternalLink, FolderOpen, History, RefreshCw } from 'lucide-r
 import { Button } from '../../components/ui/Button'
 import { ConfirmDialog } from '../../components/ui/Dialog'
 import { api } from '../../lib/api'
+import { downloadAndInstall } from '../../lib/updates'
 import { useAppStore } from '../../stores/app'
 import { useUiStore } from '../../stores/ui'
 
-interface UpdateCheck {
-  current: string
-  latest: { version: string; name: string; download_url: string; size: number } | null
-  up_to_date: boolean
-  can_apply: boolean
-  message: string
-}
-
-/** 关于与更新：版本信息、检查/自动更新/手动下载、打开配置目录、导入旧工作区。 */
+/** 关于与更新：版本信息、检查/自动更新/手动下载、打开配置目录、导入旧工作区。检查结果与启动横幅共用同一份状态。 */
 export function AboutSection({ envFileDir }: { envFileDir: string }) {
   const bootstrap = useAppStore((state) => state.bootstrap)
+  const result = useAppStore((state) => state.update)
+  const checkUpdate = useAppStore((state) => state.checkUpdate)
   const notify = useUiStore((state) => state.notify)
   const [checking, setChecking] = useState(false)
-  const [result, setResult] = useState<UpdateCheck | null>(null)
   const [downloading, setDownloading] = useState(false)
   const [confirmImport, setConfirmImport] = useState(false)
 
   const check = async () => {
     setChecking(true)
     try {
-      setResult(await api.post<UpdateCheck>('/api/updates/check'))
+      await checkUpdate()
     } catch (error) {
       notify(error instanceof Error ? error.message : String(error), 'danger')
     } finally {
@@ -38,10 +32,7 @@ export function AboutSection({ envFileDir }: { envFileDir: string }) {
     if (!result?.latest) return
     setDownloading(true)
     try {
-      const downloaded = await api.post<{ ok: boolean; path: string }>('/api/updates/download', {
-        version: result.latest.version,
-      })
-      await api.post('/api/updates/install', { path: downloaded.path })
+      await downloadAndInstall(result.latest.version)
     } catch (error) {
       notify(error instanceof Error ? error.message : String(error), 'danger')
     } finally {

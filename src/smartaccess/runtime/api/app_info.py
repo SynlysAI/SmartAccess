@@ -56,6 +56,8 @@ def bootstrap(request: Request) -> dict:
         "release_date": RELEASE_DATE,
         "env_file_exists": AppSettings.env_file_exists(),
         "auth_required": auth_required,
+        "login_available": bool(settings is not None and settings.speclabos_base_url),
+        "logged_in": bool(settings is not None and settings.speclabos_username),
         "user": user,
         "runtime_ready": request.app.state.facade is not None,
         "tray_available": bool(shell is not None and shell.tray_available()),

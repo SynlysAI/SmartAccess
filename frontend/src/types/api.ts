@@ -6,6 +6,8 @@ export interface Bootstrap {
   release_date: string
   env_file_exists: boolean
   auth_required: boolean
+  login_available: boolean
+  logged_in: boolean
   user: { username: string; role: string; organization: string } | null
   runtime_ready: boolean
   tray_available: boolean
@@ -22,6 +24,14 @@ export interface RuntimeStatus {
   platform_provider: string
   ai_text_provider: string
   ai_vision_provider: string
+}
+
+export interface UpdateCheck {
+  current: string
+  latest: { version: string; name: string; download_url: string; size: number } | null
+  up_to_date: boolean
+  can_apply: boolean
+  message: string
 }
 
 export interface RunStep {
