@@ -165,7 +165,8 @@ export function rowsFromContract(contract: { steps: Array<Record<string, unknown
       value: step.value ?? null,
       inputMode: step.input_mode === 'incrementing' ? 'incrementing' : 'free',
       incrementRule: rule ? { ...DEFAULT_INCREMENT_RULE, ...rule } : null,
-      expectedText: formatExpectedText(step.expected_text as string | string[] | null | undefined),
+      // 后端归一化后存的是 expected_candidates；兼容旧契约里的 expected_text
+      expectedText: formatExpectedText((step.expected_candidates ?? step.expected_text) as string | string[] | null | undefined),
       matchMode: String(step.match_mode ?? 'none'),
       timeoutSeconds: step.timeout_seconds == null ? null : Number(step.timeout_seconds),
       pollIntervalSeconds: step.poll_interval_seconds == null ? null : Number(step.poll_interval_seconds),

@@ -13,6 +13,7 @@ import { RunLog } from './RunLog'
 import { SessionHeader } from './SessionHeader'
 import { SessionList } from './SessionList'
 import { StepTimeline } from './StepTimeline'
+import { useWorkflowDefinitions } from './useWorkflowDefinitions'
 
 /** 运行监控：左栏新建运行与会话列表，中栏当前会话，右栏实时日志。 */
 export function MonitoringPage() {
@@ -43,6 +44,7 @@ export function MonitoringPage() {
   const currentId = params.session ?? activeSessionId ?? sessions[0]?.session_id ?? null
   const session = sessions.find((item) => item.session_id === currentId) ?? null
   const live = session ? ACTIVE_STATUSES.has(session.status) : false
+  const definitions = useWorkflowDefinitions(session?.workflow_id)
 
   const select = useCallback(
     (sessionId: string) => {
@@ -88,7 +90,7 @@ export function MonitoringPage() {
               />
               <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
                 <ConfirmCard session={session} pending={confirmations} details={details} />
-                <StepTimeline session={session} details={details} />
+                <StepTimeline session={session} details={details} definitions={definitions} />
               </div>
             </>
           ) : (

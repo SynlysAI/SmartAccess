@@ -7,6 +7,7 @@ import type { StepDetail } from '../../stores/runs'
 import type { RunSession } from '../../types/api'
 import { Badge, StatusDot } from '../../components/ui/Badge'
 import { Dialog } from '../../components/ui/Dialog'
+import { describeRunStep, type StepDefinitions } from '../../lib/runStepInfo'
 
 const ICON: Record<string, typeof Circle> = {
   pending: CircleDashed,
@@ -26,12 +27,14 @@ const ICON_TONE: Record<Tone, string> = {
   danger: 'text-danger',
 }
 
+const EMPTY_DEFINITIONS: StepDefinitions = new Map()
+
 function text(value: unknown): string {
   return value == null || value === '' ? '-' : String(value)
 }
 
-/** 步骤时间线：左侧状态轨道 + 右侧动作/锚点，展开后显示执行前校验与 OCR 观测。 */
-export function StepTimeline({ session, details }: { session: RunSession; details: Record<string, StepDetail> }) {
+/** 步骤时间线：左侧状态轨道 + 右侧锚点名与参数摘要，展开后显示执行前校验与 OCR 观测。 */
+export function StepTimeline({ session, details, definitions }: { session: RunSession; details: Record<string, StepDetail>; definitions?: StepDefinitions }) {
   const [open, setOpen] = useState<string | null>(null)
   const [shot, setShot] = useState<string | null>(null)
   return (
@@ -46,6 +49,7 @@ export function StepTimeline({ session, details }: { session: RunSession; detail
           const observed = detail?.observed
           const precheck = detail?.precheck
           const screenshot = observed?.screenshot_path ? String(observed.screenshot_path) : null
+          const info = describeRunStep(step, definitions ?? EMPTY_DEFINITIONS)
           const last = index === session.steps.length - 1
           return (
             <li key={step.step_id} className="relative flex gap-3">
@@ -59,12 +63,20 @@ export function StepTimeline({ session, details }: { session: RunSession; detail
                 onClick={() => setOpen(open === step.step_id ? null : step.step_id)}
               >
                 <div className="flex items-center gap-3">
-                  <span className="w-7 shrink-0 text-xs text-fg-subtle">{index + 1}</span>
-                  <span className="text-sm font-medium">{ACTION_LABEL[step.action] ?? step.action}</span>
-                  <span className="truncate font-mono text-xs text-fg-muted">{step.step_id}</span>
-                  <Badge tone={tone} className="ml-auto">
+                  <span className="w-5 shrink-0 text-right text-xs text-fg-subtle tabular-nums">{index + 1}</span>
+                  <span className="w-14 shrink-0 text-xs text-fg-muted">{ACTION_LABEL[step.action] ?? step.action}</span>
+                  {/* 锚点名最能说明这一步在操作哪里；拿不到工作流定义时退回显示步骤 ID */}
+                  <span className={cn('min-w-0 flex-1 truncate text-sm font-medium', !info.title && 'font-mono')} title={info.title || step.step_id}>
+                    {info.title || step.step_id}
+                  </span>
+                  <Badge tone={tone} className="shrink-0">
                     {STEP_STATUS_LABEL[step.status] ?? step.status}
                   </Badge>
+                </div>
+                {/* 第二行放步骤 ID 与参数摘要，便于对照右侧日志 */}
+                <div className="mt-0.5 flex gap-2 pl-[100px] text-xs text-fg-muted">
+                  <span className="shrink-0 font-mono">{step.step_id}</span>
+                  {info.detail ? <span className="min-w-0 truncate" title={info.detail}>· {info.detail}</span> : null}
                 </div>
                 {open === step.step_id ? (
                   <div className="mt-3 space-y-2 border-t border-border pt-3 text-xs text-fg-muted">
