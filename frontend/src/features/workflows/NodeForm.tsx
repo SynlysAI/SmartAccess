@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { ImageIcon } from 'lucide-react'
-import { Field, Input, NumberInput, Select } from '../../../components/ui/fields'
-import { DEFAULT_INCREMENT_RULE, MATCH_MODES, type StepRow } from '../../../lib/workflowSteps'
-import type { AnchorView } from '../../../types/api'
+import { Field, Input, NumberInput, Select } from '../../components/ui/fields'
+import { DEFAULT_INCREMENT_RULE, MATCH_MODES, type StepRow } from '../../lib/workflowSteps'
+import type { AnchorView } from '../../types/api'
 import { ViewPreviewDialog } from './ViewPreviewDialog'
-import { IncrementRuleForm } from '../IncrementRuleForm'
-import type { AnchorOption } from '../StepList'
+import { IncrementRuleForm } from './IncrementRuleForm'
+import type { AnchorOption } from './StepList'
 
-/** 节点展开后的参数表单：按动作显示适用字段，改动即时写回节点。 */
+/** 步骤参数表单：列表与画布模式共用的右侧栏内容，按动作显示适用字段，改动即时写回。 */
 export function NodeForm({
   row,
   anchorsByView,
@@ -27,7 +27,7 @@ export function NodeForm({
   const wait = row.action === 'wait'
 
   return (
-    <div className="nodrag nowheel space-y-2 border-t border-dashed border-border px-3 py-2.5" onClick={(event) => event.stopPropagation()}>
+    <div className="space-y-2 px-3 py-2.5">
       {!wait ? (
         <>
           <Field label="视图">

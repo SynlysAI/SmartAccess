@@ -14,9 +14,9 @@ import { useAppStore } from '../../stores/app'
 import { useUiStore } from '../../stores/ui'
 import { AiPromptDialog } from '../../components/ui/AiPromptDialog'
 import { FlowCanvas } from './canvas/FlowCanvas'
-import { StepSidePanel } from './canvas/StepSidePanel'
 import { nextEditorMode, readEditorMode, saveEditorMode, type EditorMode } from './editorMode'
 import { StepListPanel } from './StepListPanel'
+import { StepSidePanel } from './StepSidePanel'
 import type { AnchorOption } from './StepList'
 
 const LIFECYCLE_OPTIONS = ['Draft', 'Standardized', 'Published']
@@ -308,33 +308,32 @@ export function WorkflowEditorPage() {
         </div>
       ) : null}
 
-      {mode === 'canvas' ? (
-        <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1">
+        {mode === 'canvas' ? (
           <FlowCanvas rows={rows} defaults={defaults} selectedId={selectedId} onSelect={setSelectedId} onChange={setRows} onValidationChange={setGraphIssues} />
-          <StepSidePanel
-            row={selected}
+        ) : (
+          <StepListPanel
+            rows={rows}
+            defaults={defaults}
             anchorsByView={anchorsByView}
             deviceViews={deviceViews}
-            workflowId={workflowId}
-            onChange={(patch) => {
-              if (!selectedId) return
-              setRows((prev) => prev.map((row) => (row.id === selectedId ? { ...row, ...patch } : row)))
-            }}
-            onClose={() => setSelectedId(null)}
+            selectedId={selectedId}
+            onSelect={setSelectedId}
+            onChange={setRows}
           />
-        </div>
-      ) : (
-        <StepListPanel
-          rows={rows}
-          defaults={defaults}
+        )}
+        <StepSidePanel
+          row={selected}
           anchorsByView={anchorsByView}
           deviceViews={deviceViews}
           workflowId={workflowId}
-          selectedId={selectedId}
-          onSelect={setSelectedId}
-          onChange={setRows}
+          onChange={(patch) => {
+            if (!selectedId) return
+            setRows((prev) => prev.map((row) => (row.id === selectedId ? { ...row, ...patch } : row)))
+          }}
+          onClose={() => setSelectedId(null)}
         />
-      )}
+      </div>
       {blockingIssues.length ? (
         <div className="shrink-0 border-t border-danger/30 bg-danger-soft px-4 py-1.5 text-xs text-danger">
           画布连接待修复：{blockingIssues.join('；')}

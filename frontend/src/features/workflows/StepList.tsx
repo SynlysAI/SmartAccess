@@ -1,43 +1,47 @@
-import { Clock, Plus, Settings2 } from 'lucide-react'
+import { useState } from 'react'
+import { Clock, ImageIcon, Plus } from 'lucide-react'
 import { Checkbox, NumberInput, Select } from '../../components/ui/fields'
 import { Menu } from '../../components/ui/Menu'
-import { STEP_ACTIONS } from '../../lib/workflowSteps'
-import { summaryOf, type StepAction, type StepRow } from '../../lib/workflowSteps'
+import { STEP_ACTIONS, summaryOf, type StepAction, type StepRow } from '../../lib/workflowSteps'
+import type { AnchorView } from '../../types/api'
 import { cn } from '../../lib/cn'
+import { ViewPreviewDialog } from './ViewPreviewDialog'
 
 export interface AnchorOption {
   viewId: string
   anchorIds: string[]
 }
 
-/** 列模板：序号 / 动作 / 视图 / 锚点 / 参数摘要 / 配置 / 动作后等待 / 执行前确认 / 行菜单。 */
-const COLUMNS = 'grid grid-cols-[28px_104px_104px_minmax(120px,1fr)_minmax(140px,1.4fr)_28px_92px_64px_28px] items-center gap-2'
+/** 列模板：序号 / 动作 / 视图 / 锚点 / 参数摘要 / 动作后等待 / 执行前确认 / 行菜单。 */
+const COLUMNS = 'grid grid-cols-[28px_112px_128px_minmax(120px,1fr)_minmax(140px,1.4fr)_92px_64px_28px] items-center gap-2'
 
-/** 步骤表格：动作、视图、锚点在行内下拉选择，参数摘要双击或点配置按钮打开参数弹窗。 */
+/** 步骤表格：点击行选中并在右侧栏填参数；动作、视图、锚点可就地改，视图旁的图片按钮打开截图弹窗。 */
 export function StepList({
   rows,
   selectedIndex,
   anchorsByView,
+  deviceViews,
   onSelect,
   onUpdate,
   onMove,
   onDelete,
   onAddAction,
   onAddWait,
-  onConfigure,
 }: {
   rows: StepRow[]
   selectedIndex: number
   anchorsByView: AnchorOption[]
+  deviceViews: AnchorView[]
   onSelect: (index: number) => void
   onUpdate: (index: number, patch: Partial<StepRow>) => void
   onMove: (from: number, to: number) => void
   onDelete: (index: number) => void
   onAddAction: () => void
   onAddWait: () => void
-  onConfigure: (index: number) => void
 }) {
+  const [preview, setPreview] = useState<{ viewId: string; anchorId: string | null } | null>(null)
   const views = anchorsByView.length ? anchorsByView : [{ viewId: 'main', anchorIds: [] as string[] }]
+  const hasScreenshots = deviceViews.some((view) => view.capture_url)
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border px-4">
@@ -58,8 +62,7 @@ export function StepList({
         <span>动作</span>
         <span>视图</span>
         <span>锚点</span>
-        <span title="双击打开参数配置">参数</span>
-        <span />
+        <span>参数</span>
         <span title="动作执行完成后再等待的秒数">动作后等待</span>
         <span title="勾选后该步骤执行前会弹窗等待人工确认">执行前确认</span>
         <span />
@@ -72,7 +75,7 @@ export function StepList({
           const anchorIds = views.find((view) => view.viewId === row.viewId)?.anchorIds ?? []
           return (
             <div
-              key={index}
+              key={row.id || index}
               role="button"
               tabIndex={0}
               onClick={() => onSelect(index)}
@@ -91,14 +94,26 @@ export function StepList({
               {wait ? (
                 <span className="text-xs text-fg-subtle">—</span>
               ) : (
-                <span onClick={(event) => event.stopPropagation()}>
-                  <Select value={row.viewId} onChange={(event) => onUpdate(index, { viewId: event.target.value, anchorId: null })} className="h-7 px-1.5 text-xs">
-                    {views.map((view) => (
-                      <option key={view.viewId} value={view.viewId}>
-                        {view.viewId}
-                      </option>
-                    ))}
-                  </Select>
+                <span className="flex items-center gap-1" onClick={(event) => event.stopPropagation()}>
+                  <span className="min-w-0 flex-1">
+                    <Select value={row.viewId} onChange={(event) => onUpdate(index, { viewId: event.target.value, anchorId: null })} className="h-7 px-1.5 text-xs">
+                      {views.map((view) => (
+                        <option key={view.viewId} value={view.viewId}>
+                          {view.viewId}
+                        </option>
+                      ))}
+                    </Select>
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="预览视图截图"
+                    title={hasScreenshots ? '查看该视图的截图与全部锚点' : '该设备还没有视图截图'}
+                    disabled={!hasScreenshots}
+                    onClick={() => setPreview({ viewId: row.viewId, anchorId: row.anchorId })}
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border text-fg-muted hover:bg-subtle hover:text-fg disabled:opacity-40"
+                  >
+                    <ImageIcon className="h-3.5 w-3.5" />
+                  </button>
                 </span>
               )}
               {wait ? (
@@ -119,28 +134,7 @@ export function StepList({
                   </Select>
                 </span>
               )}
-              <span
-                className="min-w-0 cursor-pointer truncate text-xs text-fg-muted"
-                title="双击配置参数"
-                onDoubleClick={(event) => {
-                  event.stopPropagation()
-                  onConfigure(index)
-                }}
-              >
-                {summaryOf(row)}
-              </span>
-              <button
-                type="button"
-                aria-label="配置参数"
-                title="配置参数"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  onConfigure(index)
-                }}
-                className="flex h-6 w-6 items-center justify-center rounded-md text-fg-subtle hover:bg-subtle hover:text-fg"
-              >
-                <Settings2 className="h-3.5 w-3.5" />
-              </button>
+              <span className="min-w-0 truncate text-xs text-fg-muted">{summaryOf(row)}</span>
               <label className="flex items-center gap-1 text-xs text-fg-subtle" onClick={(event) => event.stopPropagation()}>
                 <NumberInput
                   value={row.waitSeconds}
@@ -152,9 +146,9 @@ export function StepList({
                 />
                 s
               </label>
-              <label onClick={(event) => event.stopPropagation()} title="执行前弹窗等待人工确认">
+              <span onClick={(event) => event.stopPropagation()} title="执行前弹窗等待人工确认">
                 <Checkbox checked={row.requiresConfirmation} onChange={(event) => onUpdate(index, { requiresConfirmation: event.target.checked })} />
-              </label>
+              </span>
               <div onClick={(event) => event.stopPropagation()}>
                 <Menu
                   items={[
@@ -168,6 +162,13 @@ export function StepList({
           )
         })}
       </div>
+      <ViewPreviewDialog
+        open={preview !== null}
+        viewId={preview?.viewId ?? 'main'}
+        anchorId={preview?.anchorId ?? null}
+        views={deviceViews}
+        onClose={() => setPreview(null)}
+      />
     </div>
   )
 }

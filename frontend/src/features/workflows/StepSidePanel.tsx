@@ -1,11 +1,11 @@
 import { X } from 'lucide-react'
-import type { StepAction, StepRow } from '../../../lib/workflowSteps'
-import type { AnchorView } from '../../../types/api'
-import type { AnchorOption } from '../StepList'
-import { NODE_META } from './nodeMeta'
+import type { StepAction, StepRow } from '../../lib/workflowSteps'
+import type { AnchorView } from '../../types/api'
+import type { AnchorOption } from './StepList'
+import { NODE_META } from './canvas/nodeMeta'
 import { NodeForm } from './NodeForm'
 
-/** 画布右侧固定栏：填写所选节点的参数；视图截图从视图下拉框旁的图片按钮打开弹窗查看。 */
+/** 右侧固定栏：填写所选步骤的参数，列表与画布模式共用；视图截图从视图下拉框旁的图片按钮打开弹窗查看。 */
 export function StepSidePanel({
   row,
   anchorsByView,
@@ -34,7 +34,7 @@ export function StepSidePanel({
             <span className="min-w-0 flex-1 truncate text-sm font-medium">{meta.label}</span>
           </>
         ) : (
-          <span className="flex-1 text-sm text-fg-subtle">节点配置</span>
+          <span className="flex-1 text-sm text-fg-subtle">步骤参数</span>
         )}
         {row ? (
           <button type="button" aria-label="关闭配置栏" onClick={onClose} className="flex h-6 w-6 items-center justify-center rounded-md text-fg-subtle hover:bg-subtle hover:text-fg">
@@ -47,7 +47,7 @@ export function StepSidePanel({
           <NodeForm row={row} anchorsByView={anchorsByView} deviceViews={deviceViews} workflowId={workflowId} onChange={onChange} />
         </div>
       ) : (
-        <div className="flex flex-1 items-center justify-center px-6 text-center text-xs leading-relaxed text-fg-subtle">点击画布上的节点，在这里配置参数；视图截图从视图旁的图片按钮查看</div>
+        <div className="flex flex-1 items-center justify-center px-6 text-center text-xs leading-relaxed text-fg-subtle">选中一个步骤，在这里配置参数；视图截图从视图旁的图片按钮查看</div>
       )}
     </aside>
   )

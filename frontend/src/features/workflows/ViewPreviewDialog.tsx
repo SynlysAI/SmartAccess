@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { Dialog } from '../../../components/ui/Dialog'
-import { Select } from '../../../components/ui/fields'
-import { imageUrl } from '../../../lib/api'
-import type { AnchorView } from '../../../types/api'
+import { Dialog } from '../../components/ui/Dialog'
+import { Select } from '../../components/ui/fields'
+import { imageUrl } from '../../lib/api'
+import type { AnchorView } from '../../types/api'
 
 /** 视图截图弹窗：显示所选视图的校准截图，并把该视图下的全部锚点框叠加上去，当前节点的锚点高亮。 */
 export function ViewPreviewDialog({
