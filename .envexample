@@ -1,12 +1,12 @@
 # SmartAccess 本地配置模板。
-# 安装版：首次启动会在 %LOCALAPPDATA%\SmartAccess\ 下自动创建本文件，到「系统设置」页填写即可；
-# 便携版：复制为程序目录下的 .env。一般只需填写执行端设备 ID、AI 模型与平台地址，
+# 首次启动会在程序目录下自动创建本文件（安装目录不可写时改放到 %LOCALAPPDATA%\SmartAccess\），
+# 到「系统设置」页填写即可。一般只需填写执行端设备 ID、AI 模型与平台地址，
 # 并把标注「向管理员获取」的密钥填上，重启软件生效。请勿把真实密钥提交到仓库。
 
 # ---- 基础配置 ----
 # 日志级别：DEBUG / INFO / WARNING / ERROR
 SMARTACCESS_LOG_LEVEL=INFO
-# 工作区目录，留空则使用 %LOCALAPPDATA%\SmartAccess\workspace（便携版为程序目录下的 workspace）
+# 工作区目录，留空则使用程序目录下的 workspace
 SMARTACCESS_WORKSPACE_DIR=
 # 自动化：固定为 real（真实操作窗口），由程序内部保证
 # 每台电脑唯一的执行端设备 ID，必填；可在「系统设置」页点「检测本机」自动生成

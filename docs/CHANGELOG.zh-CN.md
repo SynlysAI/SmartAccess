@@ -2,7 +2,7 @@
 
 ## 2026-12-18 v2.0.0
 
-桌面端界面整体重构：Python 后端不变，界面从 PyQt6 换成 React 19 + TypeScript + Tailwind 4（源码在 `frontend/`），由 Qt 壳以 `QWebEngineView` 承载。**破坏性变更**：移除旧 PyQt 界面与 `SMARTACCESS_UI` 开关；安装版的 `.env` 与 `workspace` 移到 `%LOCALAPPDATA%\SmartAccess\`。
+桌面端界面整体重构：Python 后端不变，界面从 PyQt6 换成 React 19 + TypeScript + Tailwind 4（源码在 `frontend/`），由 Qt 壳以 `QWebEngineView` 承载。**破坏性变更**：移除旧 PyQt 界面与 `SMARTACCESS_UI` 开关。用户数据位置不变（程序目录下的 `.env` 与 `workspace/`），覆盖安装即可升级；程序目录不可写时自动回退到 `%LOCALAPPDATA%\SmartAccess\`。
 
 ### 界面
 
@@ -18,7 +18,7 @@
 ### 后端与壳
 
 - 新增本地 HTTP/WebSocket API 层（`runtime/api/`）与人工确认中枢 `ConfirmationBroker`；登录与执行端注册抽到 `shared/auth.py`，不依赖 Qt。
-- `shared/config/paths.py` 统一定位数据目录：打包版用 `%LOCALAPPDATA%\SmartAccess\`，源码运行用仓库根；首次启动自动从模板创建 `.env`。
+- `shared/config/paths.py` 统一定位数据目录：打包版用安装目录（与便携版一致，升级后数据位置不变），源码运行用仓库根；安装目录不可写时回退到 `%LOCALAPPDATA%\SmartAccess\`；首次启动自动从模板创建 `.env`。
 - 修复：工作流 OCR 期望文本读回时只认 `expected_text`、丢失 `expected_candidates`；人工确认原生框在网页已回应后滞留；首次启动原生弹窗与网页横幅双提示；WebSocket 重连定时器在主动断开后仍触发。
 - 关闭内嵌浏览器的默认右键菜单。
 

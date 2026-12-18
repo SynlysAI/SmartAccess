@@ -92,7 +92,7 @@ SmartAccess 采用“AI 认知 + 工程落地”的双层结构化架构，不�
 │   ├── contract/            # 契约样例验证
 │   ├── integration/         # 服务/编排/外观集成测试
 │   └── desktop/             # 桌面壳冒烟测试
-└── workspace/               # 开发版运行时工作区（安装版在 %LOCALAPPDATA%\SmartAccess\workspace）
+└── workspace/               # 运行时工作区（安装版与便携版同样在程序目录下）
 └── ai/                      # memory/skills/agents/harness
 ```
 
@@ -193,7 +193,7 @@ copy .envexample .env
 
 关键变量：
 
-- `SMARTACCESS_WORKSPACE_DIR`：运行时工作区。留空时安装版用 `%LOCALAPPDATA%\SmartAccess\workspace`，源码运行用仓库下的 `workspace/`；`.env` 同样跟随这两个位置。
+- `SMARTACCESS_WORKSPACE_DIR`：运行时工作区。留空时用程序目录下的 `workspace/`（源码运行即仓库下）；`.env` 同在程序目录下。程序目录不可写时（如 `C:\Program Files` 普通账号）自动回退到 `%LOCALAPPDATA%\SmartAccess\`。
 - `SMARTACCESS_VISION_PROVIDER`：桌面真实 OCR 使用 `local`，测试可用 `stub`。
 - `SMARTACCESS_UDP_HOST` / `SMARTACCESS_UDP_PORT`：Edge API 下发 UDP 执行信号的目标。
 - `SMARTACCESS_AI_TEXT_PROVIDER` / `SMARTACCESS_AI_TEXT_BASE_URL` / `SMARTACCESS_AI_TEXT_MODEL` / `SMARTACCESS_AI_TEXT_API_KEY` / `SMARTACCESS_AI_TEXT_TIMEOUT_SECONDS`：文字 LLM 配置，用于 **AI 生成工作流**（不需要图片识别）。
@@ -394,7 +394,7 @@ SmartAccess 已内嵌兼容 SmartDataHub 的设备端采集器，可在左侧底
 | `dist/SmartAccess-Setup-vX.Y.Z.exe` | 安装包：装到 `Program Files\SmartAccess`，创建桌面与开始菜单快捷方式，支持静默安装 `/S` |
 | `dist/SmartAccess-vX.Y.Z.zip` | 便携包与自动更新源 |
 
-安装版的用户数据在 `%LOCALAPPDATA%\SmartAccess\`（`.env` 与 `workspace/`），首次启动自动从模板创建 `.env`，与安装目录分离，升级覆盖不会丢数据；卸载时可选是否一并删除。验证产物、合并 main、打 tag、发布 Release 的完整步骤见 [docs/RELEASE.zh-CN.md](docs/RELEASE.zh-CN.md)。
+安装版的用户数据（`.env` 与 `workspace/`）在安装目录下，与便携版一致；首次启动自动从模板创建 `.env`，升级覆盖只替换程序文件不会丢数据；卸载时询问是否一并删除。安装目录不可写时自动回退到 `%LOCALAPPDATA%\SmartAccess\`。验证产物、合并 main、打 tag、发布 Release 的完整步骤见 [docs/RELEASE.zh-CN.md](docs/RELEASE.zh-CN.md)。
 
 应用内置「检查更新」，读取 GitHub 最新正式 Release：Release 一发布，所有低版本的站端都会收到更新提示，自动更新覆盖程序文件并保留 `.env` 和 `workspace`。
 

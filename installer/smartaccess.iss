@@ -2,8 +2,9 @@
 ; 用法：ISCC.exe /DAppVersion=2.0.0 smartaccess.iss
 ; 或由 build.bat 在 Nuitka 打包完成后自动调用。
 ;
-; 安装到 Program Files\SmartAccess；用户数据（.env、workspace）放在
-; %LOCALAPPDATA%\SmartAccess，与安装目录分离，升级覆盖不会丢数据。
+; 安装到 Program Files\SmartAccess；用户数据（.env、workspace）默认放在安装目录下，
+; 与便携版一致，升级覆盖只替换程序文件不会丢数据；安装目录不可写时程序自动回退到
+; %LOCALAPPDATA%\SmartAccess。
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -60,10 +61,8 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: deskto
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "启动 {#AppName}"; Flags: nowait postinstall skipifsilent
 
-[UninstallDelete]
-; 只清理安装目录内的程序文件，用户数据在 %LOCALAPPDATA% 不受影响
-Type: filesandordirs; Name: "{app}\frontend_dist"
-Type: filesandordirs; Name: "{app}\resource"
+; 卸载时保留用户数据（.env 与 workspace）：Inno Setup 只删它自己安装的文件，
+; 用户运行后生成的数据不在清单里，默认留在安装目录，由下方代码询问是否一并删除。
 
 [Code]
 // 升级安装前先关闭正在运行的实例，否则 run_desktop.exe 被占用无法覆盖
@@ -77,20 +76,23 @@ begin
   Sleep(800);
 end;
 
-// 卸载时询问是否同时删除用户数据（.env 与工作区）
+// 卸载时询问是否同时删除用户数据（.env 与 workspace 在安装目录下）
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   DataDir: String;
 begin
   if CurUninstallStep = usUninstall then
   begin
-    DataDir := ExpandConstant('{localappdata}\{#AppDataName}');
-    if DirExists(DataDir) then
+    DataDir := ExpandConstant('{app}');
+    if DirExists(DataDir + '\workspace') or FileExists(DataDir + '\.env') then
     begin
-      if MsgBox('是否同时删除用户数据（配置与工作区）？' #13#10 #13#10 +
-                '选择「否」将保留：' + DataDir,
+      if MsgBox('是否同时删除用户数据（配置文件 .env 与工作区 workspace）？' #13#10 #13#10 +
+                '选择「否」将保留这些数据，重新安装后可继续使用。',
                 mbConfirmation, MB_YESNO) = IDYES then
-        DelTree(DataDir, True, True, True);
+      begin
+        DelTree(DataDir + '\workspace', True, True, True);
+        DeleteFile(DataDir + '\.env');
+      end;
     end;
   end;
 end;

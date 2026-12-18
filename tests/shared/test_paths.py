@@ -16,20 +16,36 @@ def test_dev_mode_uses_project_root() -> None:
     assert (paths.project_root() / "pyproject.toml").is_file()
 
 
-def test_packaged_mode_uses_local_appdata(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    fake_install = tmp_path / "SmartAccess"
-    (fake_install / "smartaccess").mkdir(parents=True)
+def test_packaged_mode_uses_install_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """安装版数据放安装目录，与便携版一致；升级后数据位置不变。"""
+    # Nuitka 产物里没有 smartaccess 包目录（已编译进 exe），只以 run_desktop.exe 为准
+    fake_install = tmp_path / "Program Files" / "SmartAccess"
+    fake_install.mkdir(parents=True)
     (fake_install / "run_desktop.exe").write_bytes(b"")
     monkeypatch.setattr(paths.sys, "executable", str(fake_install / "python.exe"))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "AppData" / "Local"))
 
     assert paths.is_packaged() is True
-    data = paths.data_dir()
-    assert data == tmp_path / "AppData" / "Local" / "SmartAccess"
+    assert paths.data_dir() == fake_install
+    assert paths.default_workspace_dir() == fake_install / "workspace"
+    assert paths.default_env_path() == fake_install / ".env"
+    # 不能落到 Program Files 这一层
+    assert paths.default_workspace_dir().parent == fake_install
+
+
+def test_packaged_mode_falls_back_when_install_dir_not_writable(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """安装目录不可写（如 C:\Program Files 普通账号）时回退到用户目录。"""
+    fake_install = tmp_path / "Program Files" / "SmartAccess"
+    fake_install.mkdir(parents=True)
+    (fake_install / "run_desktop.exe").write_bytes(b"")
+    monkeypatch.setattr(paths.sys, "executable", str(fake_install / "python.exe"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "AppData" / "Local"))
+    monkeypatch.setattr(paths, "_writable", lambda directory: False)
+
+    data = tmp_path / "AppData" / "Local" / "SmartAccess"
+    assert paths.data_dir() == data
     assert paths.default_workspace_dir() == data / "workspace"
     assert paths.default_env_path() == data / ".env"
-    # 工作区绝不能落在安装目录里
-    assert paths.default_workspace_dir().is_relative_to(fake_install) is False
 
 
 def test_user_data_dir_falls_back_to_home_without_localappdata(monkeypatch: pytest.MonkeyPatch) -> None:

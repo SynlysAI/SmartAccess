@@ -84,7 +84,7 @@ develop 就绪（版本号已升、测试通过）
 | `dist/SmartAccess-Setup-vX.Y.Z.exe` | 安装包：装到 `Program Files\SmartAccess`，桌面/开始菜单快捷方式，静默安装加 `/S` |
 | `dist/SmartAccess-vX.Y.Z.zip` | 便携包与自动更新源（两个产物都要上传到 Release） |
 
-安装版的用户数据在 `%LOCALAPPDATA%\SmartAccess\`（`.env` 与 `workspace/`），首次启动自动从模板创建 `.env`；卸载时询问是否一并删除。升级安装前会先结束正在运行的实例。
+安装版的用户数据（`.env` 与 `workspace/`）在安装目录下，首次启动自动从模板创建 `.env`；卸载时询问是否一并删除，升级覆盖只替换程序文件。安装目录不可写时自动回退到 `%LOCALAPPDATA%\SmartAccess\`。升级安装前会先结束正在运行的实例。
 
 参考数据（v1.4.2，2026-12-08）：耗时约 7 分钟，zip 244.9 MB、4528 个文件。v2.0.0 起多了 `frontend_dist/`（约 600 KB）。
 
@@ -117,7 +117,7 @@ python -c "import zipfile; n=set(zipfile.ZipFile(r'dist\SmartAccess-v2.0.0.zip')
 运行 `dist/SmartAccess-Setup-vX.Y.Z.exe` 安装（或静默安装 `SmartAccess-Setup-vX.Y.Z.exe /S`），然后从桌面快捷方式启动：
 
 - 十几秒后窗口出现、左上角显示 `SmartAccess` 与版本号、界面有响应，说明打包没有缺依赖；
-- 首次启动后 `%LOCALAPPDATA%\SmartAccess\` 下出现 `.env` 与 `workspace/`；配置了静态 `SPECLABOS_API_KEY` 直接进主界面，否则先显示登录页；
+- 首次启动后安装目录下出现 `.env` 与 `workspace/`；配置了静态 `SPECLABOS_API_KEY` 直接进主界面，否则先显示登录页；
 - 「缩到托盘」能隐藏并在托盘还原；关闭窗口（X）弹出退出确认；
 - 卸载时询问是否删除用户数据。
 
@@ -181,8 +181,8 @@ python -c "from smartaccess.desktop.shell.updater import fetch_latest_release, i
 
 - **回退**：把 Release 删掉或改成草稿，「最新正式 Release」会退回上一个版本，但已经更新到新版本的站端不会降级。有问题时的做法是修好后发一个更高版本；
 - **发布说明的读者**：站端用户在 GitHub 页面和群里看到的就是 Release 正文，写他们能看懂的变化；
-- **首次安装**：安装版首次启动会在 `%LOCALAPPDATA%\SmartAccess\` 自动创建 `.env`（从 `.envexample` 复制），到「系统设置」页填写即可，`SMARTACCESS_DEVICE_ID` 每台电脑唯一；用户数据不在安装目录，自动更新和卸载重装都不会丢。便携版仍要照 `.envexample` 自建。面向用户的说明参考 `docs/用户群更新说明-v1.2.2.md` 的格式（下载地址、本次更新、首次安装）。
-- **从 v1.x 升级到 v2.0.0**：旧版数据在安装目录下的 `.env` 与 `workspace/`，v2.0.0 不会自动迁移。安装后首次启动到「系统设置 → 关于与更新 → 导入旧工作区」指向旧目录，或把这两个文件手动复制到 `%LOCALAPPDATA%\SmartAccess\`。
+- **首次安装**：首次启动会在安装目录下自动创建 `.env`（从 `.envexample` 复制），到「系统设置」页填写即可，`SMARTACCESS_DEVICE_ID` 每台电脑唯一；自动更新只替换程序文件，用户数据不受影响。面向用户的说明参考 `docs/用户群更新说明-v1.2.2.md` 的格式（下载地址、本次更新、首次安装）。
+- **从 v1.x 升级到 v2.0.0**：数据位置不变（安装目录下的 `.env` 与 `workspace/`），覆盖安装后原有配置与锚点、工作流直接可用。
 
 ## 8. 同步更新的文档
 
