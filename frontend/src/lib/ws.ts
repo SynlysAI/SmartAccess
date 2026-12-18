@@ -16,6 +16,7 @@ export function connectWs(onMessage: (message: WsMessage) => void): () => void {
   let socket: WebSocket | null = null
   let closedByUs = false
   let attempts = 0
+  let reconnectTimer: number | null = null
   const token = document.querySelector<HTMLMetaElement>('meta[name="smartaccess-token"]')?.content ?? ''
   const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws'
 
@@ -30,14 +31,16 @@ export function connectWs(onMessage: (message: WsMessage) => void): () => void {
       }
     }
     socket.onclose = () => {
+      socket = null
       if (closedByUs) return
       attempts += 1
-      window.setTimeout(open, Math.min(5000, 500 * attempts))
+      reconnectTimer = window.setTimeout(open, Math.min(5000, 500 * attempts))
     }
   }
   open()
   return () => {
     closedByUs = true
+    if (reconnectTimer !== null) window.clearTimeout(reconnectTimer)
     socket?.close()
   }
 }

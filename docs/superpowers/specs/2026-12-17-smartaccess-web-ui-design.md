@@ -101,12 +101,12 @@ SmartAccess.exe（Nuitka 打包，单进程）
 - 人工确认：Orchestrator 调用 `ConfirmationBroker.handler()`（阻塞运行线程）→ broker 广播 `confirmation.pending` → 原生弹窗与网页确认卡均可调 `resolve()` → 先到者生效，广播 `confirmation.resolved`。
 - 原生能力：网页 → `/api/shell/*` → `ShellBridge`（Qt 实现通过信号切到主线程执行）。
 
-**两阶段启动（登录网页化，Phase 3 实施；Phase 1–2 暂保留原生登录框）**
+**两阶段启动（登录网页化，已实施）**
 
-1. `run_desktop` 读取 settings → 创建 `ApiServer`（仅装配 auth/bootstrap/shell 路由 + 静态文件）→ 显示主窗口加载页面。
-2. `GET /api/bootstrap` 返回 `auth_required`（配置了 `SPECLABOS_BASE_URL` 且未登录）。
-3. 前端显示登录页 → `POST /api/auth/login` → Python 登录 + 节点注册 + 写 settings → `build_runtime_facade(settings)` → 装配其余路由 → 返回用户信息 → 前端进入主界面。
-4. 未配置平台地址时 `auth_required=false`，直接构建 facade 并进入主界面。
+1. `run_desktop` 读取 settings → 需要登录时 facade 为空，`run_app` 启动 `ApiServer` 并注册运行时装配器 → 显示主窗口加载页面。路由全部挂载，但 facade 未装配时中间件只放行 `/api/auth/login`、`/api/bootstrap`、`/api/ws`、`/api/shell/*`，其余 `/api/*` 返回 503。
+2. `GET /api/bootstrap` 返回 `auth_required`（装配器已注册且 facade 未装配）；`runtime_ready` 指示运行时是否可用。
+3. 前端显示登录页（无侧栏）→ `POST /api/auth/login` → `shared/auth.login` 登录 + 节点注册 → 写 settings → 装配器构造 facade、启动心跳与远程监听 → `attach_runtime` 并补订阅事件总线 → 回调 `WebWindow.attach_runtime` → 返回用户信息 → 前端重新拉 bootstrap 进入主界面。
+4. 配置了静态 `SPECLABOS_API_KEY` 或未配置平台地址时 `needs_login` 为 False，启动时直接构建 facade，与旧行为一致。旧 PyQt 模式仍使用原生登录框。
 
 ## 5. 后端 API 层
 
@@ -507,7 +507,9 @@ CC GUI 式二级侧栏：顶部「← 返回应用」、搜索框（输入后只
 
 - `desktop/shell/main_window.py` → `desktop/web_window.py`：`QMainWindow` 中央控件为 `QWebEngineView`，`load(QUrl(f"http://127.0.0.1:{port}/"))`；页面内 `new-window`/导航请求一律拒绝（只允许应用内导航）；保留托盘、单实例目标、窗口尺寸/最大化状态持久化（`window_state.json`，侧栏折叠状态由前端存 `localStorage`）、悬浮条、事件订阅、运行结束提醒逻辑；截图后 `activate_window()`。
 - `desktop/native_dialogs.py`：`TokenDialog` 基类（原生标题栏 + token 样式内容：标题 16px/600、可选中文本、按钮行）及三个对话框：运行失败（`查看运行日志` primary / `关闭`）、人工确认（`确认继续` primary / `保持阻塞`，默认保持阻塞，Esc = 保持阻塞）、退出确认（`退出` danger / `取消`）。
-- `run_banner.py`：样式按 token 重绘（胶囊、`radius-lg`、白字、图标），行为不变。
+- `run_banner.py`：样式按 token 重绘：白底细边框圆角（`radius 8`），左侧状态色点（运行中蓝、等待人工确认红），标题黑字 13px/500，说明灰字 12px；阻塞时边框转红。组件自管样式，不再依赖全局 QSS。行为不变。
+- 人工确认原生框改为非阻塞显示并记录对应请求；网页先回应时经 `_confirmation_resolved` 信号关闭原生框且不重复提交（台账 M15）。
+- Web 模式首次启动只保留网页引导横幅，移除重复的原生弹窗（台账 M16）。
 - `updater.py`：逻辑不变；触发改由 `/api/updates/*`；`install` 后经 shell bridge 调 `QApplication.quit()`。
 - `app.py`：移除 Qt 登录框与首次引导弹窗（Phase 3 完成后）；`run_app` 启动 `ApiServer`、创建 `WebWindow`。
 - `desktop/shell_bridge.py`：`QtShellBridge`（隐藏到托盘、激活窗口、文件选择（经信号切主线程）、打开路径、退出、导入旧工作区、读写 `nav_collapsed`）。

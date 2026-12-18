@@ -30,7 +30,7 @@ def _run_probe(case: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-@pytest.mark.parametrize("case", ["banner", "quit", "confirm", "quit-force", "collecting"])
+@pytest.mark.parametrize("case", ["banner", "quit", "confirm", "confirm-dismiss", "quit-force", "collecting"])
 def test_web_window_probe(case: str) -> None:
     result = _run_probe(case)
     assert result.returncode == 0, result.stdout + result.stderr

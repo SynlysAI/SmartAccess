@@ -552,8 +552,6 @@ def _run_web_app(app: QApplication, settings: AppSettings, facade, single_instan
         window.setWindowIcon(icon)
     window.show()
     logger.info("Web 桌面主窗口已显示: %s", url)
-    if not AppSettings.env_file_exists():
-        QTimer.singleShot(0, lambda: _prompt_first_run_setup_web(window))
     if single_instance is not None:
         single_instance.set_target(window)
     code = app.exec()
@@ -561,19 +559,3 @@ def _run_web_app(app: QApplication, settings: AppSettings, facade, single_instan
     broker.resolve_all(False)
     return code
 
-
-def _prompt_first_run_setup_web(window) -> None:
-    """首次启动且无 .env 时提示（前端同时显示引导横幅）。"""
-
-    box = QMessageBox(window)
-    box.setIcon(QMessageBox.Icon.Information)
-    box.setWindowTitle("首次使用：请先完成配置")
-    box.setText(
-        "检测到尚未创建配置文件 .env，当前各服务均运行在模拟模式。\n"
-        "可到「系统设置」页填写后保存。"
-    )
-    go_button = box.addButton("去设置页", QMessageBox.ButtonRole.AcceptRole)
-    box.addButton("稍后再说", QMessageBox.ButtonRole.RejectRole)
-    box.exec()
-    if box.clickedButton() is go_button:
-        window.navigate_settings()

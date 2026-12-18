@@ -10,9 +10,10 @@ from pathlib import Path
 from PyQt6.QtCore import QEvent, QTimer, QUrl, Qt, pyqtSignal
 from PyQt6.QtWebEngineCore import QWebEnginePage
 from PyQt6.QtWebEngineWidgets import QWebEngineView
-from PyQt6.QtWidgets import QApplication, QMainWindow, QMessageBox
+from PyQt6.QtWidgets import QApplication, QMainWindow
 
 from smartaccess import APP_NAME, VERSION_DISPLAY
+from smartaccess.desktop import native_dialogs
 from smartaccess.desktop.event_relay import EventRelay
 from smartaccess.desktop.shell.run_banner import RunBanner
 from smartaccess.desktop.shell.tray import TrayController
@@ -35,6 +36,7 @@ class WebWindow(QMainWindow):
 
     # 确认请求来自运行线程，必须经信号切回 Qt 主线程才能弹窗
     _confirmation_requested = pyqtSignal(object)
+    _confirmation_resolved = pyqtSignal(object)
 
     def __init__(
         self,
@@ -70,6 +72,8 @@ class WebWindow(QMainWindow):
         self._quit_confirming = False
         self._tray_hint_shown = False
         self._is_collecting: Callable[[], bool] | None = None
+        # 当前显示中的原生确认框及其对应请求： (dialog, session_id, step_id)
+        self._confirm_dialog: tuple[object, str, str] | None = None
 
         self.setWindowTitle(f"{APP_NAME} {VERSION_DISPLAY}")
         self.setMinimumSize(800, 500)
@@ -87,6 +91,7 @@ class WebWindow(QMainWindow):
         if facade is not None:
             self._relay.attach(facade.subscribe)
         self._confirmation_requested.connect(self._ask_confirmation)
+        self._confirmation_resolved.connect(self._dismiss_confirm_dialog)
         self._unsubscribe_confirm = broker.subscribe(self._on_confirmation_change)
         self._view.load(QUrl(url))
         self._logger.info("Web 主窗口初始化完成: %s", url)
@@ -204,42 +209,67 @@ class WebWindow(QMainWindow):
         QApplication.quit()
 
     def _on_confirmation_change(self, pending: PendingConfirmation, kind: str, confirmed) -> None:
-        """确认请求出现时弹置顶原生对话框（回应经 broker）。
+        """确认请求出现时弹置顶原生对话框；网页已回应时关掉滞留的原生框（回应经 broker）。
 
         本方法在运行线程被调用；PyQt 对非 QObject 绑定方法的 singleShot 回调不会跨线程派发，
         因此必须用信号把请求切回 Qt 主线程。
         """
 
-        if kind != "pending":
-            return
-        self._confirmation_requested.emit(pending)
+        if kind == "pending":
+            self._confirmation_requested.emit(pending)
+        elif kind == "resolved":
+            self._confirmation_resolved.emit(pending)
 
     def _ask_confirmation(self, pending: PendingConfirmation) -> None:
         if pending not in self._broker.pending():
             return
+        # 同一请求已有原生框在显示时不重复弹
+        if self._confirm_dialog is not None:
+            return
         self.show_and_activate()
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Icon.Question)
-        box.setWindowTitle("需要人工确认")
-        box.setText(f"{pending.reason}\n\n确认后继续运行，取消后工作流保持阻塞。")
-        yes = box.addButton("确认继续", QMessageBox.ButtonRole.AcceptRole)
-        keep = box.addButton("保持阻塞", QMessageBox.ButtonRole.RejectRole)
-        box.setDefaultButton(keep)
-        box.setEscapeButton(keep)
-        box.setWindowModality(Qt.WindowModality.ApplicationModal)
-        box.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
-        box.show()
-        box.raise_()
-        box.activateWindow()
-        box.exec()
-        self._broker.resolve(
-            pending.session_id, pending.step_id, box.clickedButton() is yes
+        dialog = native_dialogs.TokenDialog(
+            self,
+            title="需要人工确认",
+            message=f"{pending.reason}\n\n确认后继续运行，取消后工作流保持阻塞。",
+            tone="question",
+            buttons=[("保持阻塞", "default"), ("确认继续", "primary")],
+            default_index=1,
+            cancel_index=0,
         )
+        self._confirm_dialog = (dialog, pending.session_id, pending.step_id)
+        dialog.finished.connect(self._on_confirm_dialog_finished)
+        dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
+
+    def _on_confirm_dialog_finished(self, _result: int = 0) -> None:
+        """原生确认框关闭：把所选结果交给 broker（网页已回应时不重复提交）。"""
+        entry = self._confirm_dialog
+        self._confirm_dialog = None
+        if entry is None:
+            return
+        dialog, session_id, step_id = entry
+        if (session_id, step_id) not in {(p.session_id, p.step_id) for p in self._broker.pending()}:
+            return
+        self._broker.resolve(session_id, step_id, dialog.clicked_index == 1)
+
+    def _dismiss_confirm_dialog(self, pending: PendingConfirmation) -> None:
+        """网页已回应同一请求时关闭原生框，避免滞留（台账 M15）。
+
+        先清掉记录再关窗：finished 回调发现记录为空就不会向 broker 重复提交。
+        """
+        entry = self._confirm_dialog
+        if entry is None:
+            return
+        dialog, session_id, step_id = entry
+        if (session_id, step_id) == (pending.session_id, pending.step_id):
+            self._confirm_dialog = None
+            dialog.reject()
 
     def _confirm_quit(self, force: bool = False) -> None:
         self._quit_confirming = False
         reasons = [] if force else self._active_reasons()
-        if reasons and not NativeQuitDialog.confirm(self, reasons):
+        if reasons and not native_dialogs.confirm_quit(self, reasons):
             return
         self._quitting = True
         self._broker.resolve_all(False)
@@ -335,19 +365,12 @@ class WebWindow(QMainWindow):
         step_id = str(payload.get("step_id") or "-")
         QApplication.alert(self)
         self.show_and_activate()
-        box = QMessageBox(self)
-        box.setIcon(QMessageBox.Icon.Critical)
-        box.setWindowTitle("运行失败")
-        box.setText(
-            f"工作流 {session.workflow_id} 运行失败。\n\n失败步骤: {step_id}\n"
-            f"耗时: {elapsed}\n会话: {session.session_id}\n\n失败原因:\n{error}"
-        )
-        view_button = box.addButton("查看运行日志", QMessageBox.ButtonRole.AcceptRole)
-        box.addButton("关闭", QMessageBox.ButtonRole.RejectRole)
-        box.setWindowModality(Qt.WindowModality.ApplicationModal)
-        box.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
-        box.exec()
-        if box.clickedButton() is view_button:
+        if native_dialogs.notify_run_failed(
+            self,
+            session.workflow_id,
+            f"{step_id}（耗时 {elapsed}，会话 {session.session_id}）",
+            error,
+        ):
             self.navigate_monitoring(session.session_id)
 
     # ---- 托盘 / 状态 ----
@@ -399,24 +422,6 @@ class WebWindow(QMainWindow):
             ),
             encoding="utf-8",
         )
-
-
-class NativeQuitDialog:
-    """退出确认对话框（Phase 3 换成 token 样式）。"""
-
-    @staticmethod
-    def confirm(parent, reasons: list[str]) -> bool:
-        """询问是否退出；用户确认返回 True。"""
-
-        text = f"当前有{'、'.join(reasons)}，退出后将中止这些任务。\n\n确认退出 SmartAccess？"
-        reply = QMessageBox.question(
-            parent,
-            "退出确认",
-            text,
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.No,
-        )
-        return reply == QMessageBox.StandardButton.Yes
 
 
 class _SameOriginPage(QWebEnginePage):
