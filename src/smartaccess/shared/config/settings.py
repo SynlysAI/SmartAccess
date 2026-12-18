@@ -27,24 +27,24 @@ class AppSettings(BaseModel):
     log_level: str = Field(default="INFO")
     automation_provider: str = Field(default="stub")
     vision_provider: str = Field(default="stub")
-    vision_api_url: str = Field(default="http://100.84.59.58:8090")
+    vision_api_url: str = Field(default="")
     ocr_mode: str = Field(default="local")
-    ocr_api_url: str = Field(default="http://100.84.59.58:8090")
+    ocr_api_url: str = Field(default="")
     platform_provider: str = Field(default="stub")
     ai_provider: str = Field(default="template")
     ai_api_key: str | None = Field(default=None)
-    ai_base_url: str = Field(default="https://fufei.mossx.ai/v1")
-    ai_model: str = Field(default="GPT-5.4")
+    ai_base_url: str = Field(default="")
+    ai_model: str = Field(default="")
     ai_timeout_seconds: float = Field(default=30.0, gt=0)
     ai_user_agent: str = Field(default=DEFAULT_AI_USER_AGENT)
     ai_text_provider: str = Field(default="template")
-    ai_text_base_url: str = Field(default="https://fufei.mossx.ai/v1")
-    ai_text_model: str = Field(default="GPT-5.4")
+    ai_text_base_url: str = Field(default="")
+    ai_text_model: str = Field(default="")
     ai_text_api_key: str | None = Field(default=None)
     ai_text_timeout_seconds: float = Field(default=30.0, gt=0)
     ai_vision_provider: str = Field(default="template")
-    ai_vision_base_url: str = Field(default="https://fufei.mossx.ai/v1")
-    ai_vision_model: str = Field(default="GPT-5.4")
+    ai_vision_base_url: str = Field(default="")
+    ai_vision_model: str = Field(default="")
     ai_vision_api_key: str | None = Field(default=None)
     ai_vision_timeout_seconds: float = Field(default=30.0, gt=0)
     ai_vision_enable_thinking: bool = Field(default=False)
@@ -102,14 +102,9 @@ class AppSettings(BaseModel):
             value = env_file_values.get(name)
             return value if value not in (None, "") else default
 
-        ai_base_url = _get(
-            "SMARTACCESS_AI_BASE_URL",
-            _get("DEEPSEEK_BASE_URL", "https://fufei.mossx.ai/v1"),
-        )
-        ai_model = _get(
-            "SMARTACCESS_AI_MODEL",
-            _get("DEEPSEEK_MODEL", "GPT-5.4"),
-        )
+        # 未配置时地址和模型名保持空，避免首次安装带出内置服务。
+        ai_base_url = _get("SMARTACCESS_AI_BASE_URL", _get("DEEPSEEK_BASE_URL", ""))
+        ai_model = _get("SMARTACCESS_AI_MODEL", _get("DEEPSEEK_MODEL", ""))
         ai_timeout = _get(
             "SMARTACCESS_AI_TIMEOUT_SECONDS",
             _get("DEEPSEEK_TIMEOUT_SECONDS", "30"),
@@ -117,8 +112,8 @@ class AppSettings(BaseModel):
 
         # 默认走标准 OpenAI Chat 接口；.env 里显式写 template 仍表示禁用 AI
         legacy_provider = _get("SMARTACCESS_AI_PROVIDER", "openai") or "openai"
-        legacy_base_url = ai_base_url or "https://fufei.mossx.ai/v1"
-        legacy_model = ai_model or "GPT-5.4"
+        legacy_base_url = ai_base_url or ""
+        legacy_model = ai_model or ""
         legacy_api_key = _get("SMARTACCESS_AI_API_KEY", _get("DEEPSEEK_API_KEY"))
         legacy_timeout = ai_timeout or "30"
 
@@ -138,24 +133,28 @@ class AppSettings(BaseModel):
         ).lower() == "true"
 
         ocr_mode = _get("SMARTACCESS_OCR_MODE")
-        legacy_vision_provider = _get("SMARTACCESS_VISION_PROVIDER", "stub") or "stub"
+        legacy_vision_provider = _get("SMARTACCESS_VISION_PROVIDER") or ""
         if not ocr_mode:
-            if legacy_vision_provider.lower() == "local":
-                ocr_mode = "local"
-            elif legacy_vision_provider.lower() == "api":
+            if legacy_vision_provider.lower() == "api":
                 ocr_mode = "paddleocr-vl"
-            else:
+            elif legacy_vision_provider.lower() == "stub":
                 ocr_mode = "stub"
+            else:
+                ocr_mode = "local"
         ocr_api_url = _get(
             "SMARTACCESS_OCR_API_URL",
-            _get("SMARTACCESS_VISION_API_URL", "http://100.84.59.58:8090"),
-        ) or "http://100.84.59.58:8090"
+            _get("SMARTACCESS_VISION_API_URL", ""),
+        ) or ""
+
+        # Windows 打包版首次安装无需配置即可扫描真实窗口。
+        default_automation = "real" if os.name == "nt" and paths.is_packaged() else "stub"
 
         return cls(
             workspace_dir=workspace_dir,
             log_level=_get("SMARTACCESS_LOG_LEVEL", "INFO") or "INFO",
             automation_provider=(
-                _get("SMARTACCESS_AUTOMATION_PROVIDER", "stub") or "stub"
+                _get("SMARTACCESS_AUTOMATION_PROVIDER", default_automation)
+                or default_automation
             ),
             vision_provider=legacy_vision_provider,
             vision_api_url=ocr_api_url,
@@ -164,20 +163,20 @@ class AppSettings(BaseModel):
             platform_provider=_get("SMARTACCESS_PLATFORM_PROVIDER", "stub") or "stub",
             ai_provider=_get("SMARTACCESS_AI_PROVIDER", "openai") or "openai",
             ai_api_key=_get("SMARTACCESS_AI_API_KEY", _get("DEEPSEEK_API_KEY")),
-            ai_base_url=ai_base_url or "https://fufei.mossx.ai/v1",
-            ai_model=ai_model or "GPT-5.4",
+            ai_base_url=ai_base_url or "",
+            ai_model=ai_model or "",
             ai_timeout_seconds=float(ai_timeout or "30"),
             ai_user_agent=(
                 _get("SMARTACCESS_AI_USER_AGENT", DEFAULT_AI_USER_AGENT)
                 or DEFAULT_AI_USER_AGENT
             ),
             ai_text_provider=ai_text_provider,
-            ai_text_base_url=ai_text_base_url or "https://fufei.mossx.ai/v1",
+            ai_text_base_url=ai_text_base_url or "",
             ai_text_model=ai_text_model,
             ai_text_api_key=ai_text_api_key,
             ai_text_timeout_seconds=float(ai_text_timeout_raw),
             ai_vision_provider=ai_vision_provider,
-            ai_vision_base_url=ai_vision_base_url or "https://fufei.mossx.ai/v1",
+            ai_vision_base_url=ai_vision_base_url or "",
             ai_vision_model=ai_vision_model,
             ai_vision_api_key=ai_vision_api_key,
             ai_vision_timeout_seconds=float(ai_vision_timeout_raw),

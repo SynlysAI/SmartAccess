@@ -53,6 +53,11 @@ class QtShellBridge(QObject):
         self.window_action.emit("hide", None)
         return True
 
+    def expand_after_login(self) -> None:
+        """登录成功后把窗口从登录卡片展开为主窗口。"""
+
+        self.window_action.emit("expand", None)
+
     def activate_window(self) -> None:
         """把主窗口还原并前置。"""
 
@@ -111,6 +116,8 @@ class QtShellBridge(QObject):
             self._window.request_hide_to_tray()
         elif action == "activate":
             self._window.request_activate()
+        elif action == "expand":
+            self._window.expand_after_login()
         elif action == "quit":
             self._window.request_quit(force=bool(payload))
 

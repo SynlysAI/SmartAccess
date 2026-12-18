@@ -5,6 +5,7 @@ setlocal enabledelayedexpansion
 set "ROOT=%~dp0"
 set "ROOT=%ROOT:~0,-1%"
 set "OUTPUT_DIR=%ROOT%\dist"
+if defined SMARTACCESS_BUILD_OUTPUT_DIR set "OUTPUT_DIR=%SMARTACCESS_BUILD_OUTPUT_DIR%"
 set "ICON=%ROOT%\resource\icon.ico"
 
 set "MODE=folder"
@@ -185,7 +186,8 @@ echo.
 call :show_duration
 echo.
 echo Next steps:
-echo   Installer: run the setup exe; .env is created under %%LOCALAPPDATA%%\SmartAccess on first launch
+echo   Installer: run the setup exe; .env is created next to run_desktop.exe if writable
+echo   Otherwise, data is stored under %%LOCALAPPDATA%%\SmartAccess
 echo   Portable:  copy .envexample to .env next to run_desktop.exe, edit it, then run
 if defined RELEASE_ZIP echo   Publish %RELEASE_ZIP% to GitHub Release
 echo.
@@ -256,7 +258,7 @@ echo.
 echo [STEP] Building installer with Inno Setup...
 set "SETUP_EXE=%OUTPUT_DIR%\SmartAccess-Setup-v%APP_VERSION%.exe"
 if exist "%SETUP_EXE%" del /f /q "%SETUP_EXE%"
-"%ISCC%" /Q "/DAppVersion=%APP_VERSION%" "/DSourceDir=%OUTPUT_DIR%\run_desktop.dist" "%ROOT%\installer\smartaccess.iss"
+"%ISCC%" /Q "/O%OUTPUT_DIR%" "/DAppVersion=%APP_VERSION%" "/DSourceDir=%OUTPUT_DIR%\run_desktop.dist" "%ROOT%\installer\smartaccess.iss"
 if errorlevel 1 (
     echo [ERROR] Inno Setup compile failed
     set "SETUP_EXE="

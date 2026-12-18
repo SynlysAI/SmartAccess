@@ -15,3 +15,6 @@ dist
 
 frontend/node_modules/
 frontend/dist/
+node_modules
+.playwright-cli
+tmp-debug

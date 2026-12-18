@@ -76,6 +76,23 @@ export function SettingsPage() {
     }
   }
 
+  const importEnv = async () => {
+    try {
+      const picked = await api.post<{ path: string | null }>('/api/shell/pick-path', {
+        kind: 'file',
+        title: '选择要导入的 .env 文件',
+        file_filter: '所有文件 (*.*)',
+      })
+      if (!picked.path) return
+      const result = await api.post<{ imported: number }>('/api/settings/import-env', { path: picked.path })
+      applyResponse(await api.get<SettingsResponse>('/api/settings'))
+      void loadBootstrap()
+      notify(`已导入 ${result.imported} 项配置。请重启软件后生效。`, 'success')
+    } catch (error) {
+      notify(error instanceof Error ? error.message : String(error), 'danger')
+    }
+  }
+
   const reset = async () => {
     try {
       await api.post('/api/settings/reset')
@@ -173,19 +190,26 @@ export function SettingsPage() {
             </>
           )}
         </div>
-        {editable && !keyword ? (
+        {!keyword ? (
           <div className="flex items-center justify-between gap-3 border-t border-border bg-surface px-5 py-3">
             <div className="text-xs text-fg-muted">
               {data?.user_settings_path ?? ''}
               {dirty ? ' · 有未保存的修改' : ''}
             </div>
             <div className="flex gap-2">
-              <Button variant="default" onClick={() => void reset()}>
-                恢复 .env 默认
+              <Button variant="default" onClick={() => void importEnv()}>
+                导入 .env
               </Button>
-              <Button variant="primary" disabled={!dirty || pending} onClick={() => void save()}>
-                {pending ? '保存中' : '保存'}
-              </Button>
+              {editable ? (
+                <>
+                  <Button variant="default" onClick={() => void reset()}>
+                    恢复 .env 默认
+                  </Button>
+                  <Button variant="primary" disabled={!dirty || pending} onClick={() => void save()}>
+                    {pending ? '保存中' : '保存'}
+                  </Button>
+                </>
+              ) : null}
             </div>
           </div>
         ) : null}

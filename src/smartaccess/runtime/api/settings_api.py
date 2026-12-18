@@ -76,6 +76,12 @@ class SettingsUpdateRequest(BaseModel):
     workspace_dir: str = ""
 
 
+class ImportEnvRequest(BaseModel):
+    """导入 .env 请求。"""
+
+    path: str
+
+
 def _bool_text(value: object) -> str:
     """布尔值转配置文本。"""
 
@@ -142,6 +148,35 @@ def save_settings(payload: SettingsUpdateRequest, request: Request) -> dict:
     path = AppSettings.save_user_overrides(workspace_dir, overrides)
     _apply_runtime_defaults(facade.settings(), AppSettings.from_env())
     return {"ok": True, "path": str(path), "restart_required": True}
+
+
+@router.post("/import-env")
+def import_env(payload: ImportEnvRequest, request: Request) -> dict:
+    """用选中的 .env 替换当前配置，并清除会盖住它的用户覆盖。
+
+    Args:
+        payload: 待导入的 .env 路径。
+        request: 当前请求。
+
+    Returns:
+        导入结果，含写入路径与识别到的配置项数量。
+
+    Raises:
+        ValueError: 文件不存在、不是 .env，或没有可导入的配置项。
+    """
+
+    source = Path(payload.path.strip()).expanduser()
+    if source.suffix.lower() != ".env" or not source.is_file():
+        raise ValueError("请选择一个 .env 文件")
+    imported = AppSettings._read_env_file(source)  # noqa: SLF001 - 复用 .env 解析
+    if not imported:
+        raise ValueError("所选文件没有可导入的配置项")
+    target = AppSettings._env_file_path()  # noqa: SLF001 - 复用默认 .env 路径解析
+    target.parent.mkdir(parents=True, exist_ok=True)
+    text = source.read_text(encoding="utf-8")
+    target.write_text(text if text.endswith(("\n", "\r\n")) else text + "\n", encoding="utf-8")
+    AppSettings.clear_user_overrides(get_facade(request).workspace_dir())
+    return {"ok": True, "path": str(target), "imported": len(imported), "restart_required": True}
 
 
 @router.post("/reset")
