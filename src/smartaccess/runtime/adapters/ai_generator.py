@@ -46,6 +46,7 @@ class SmartAccessAiGenerator:
         timeout_seconds: float = 30.0,
         user_agent: str | None = None,
         enable_thinking: bool = False,
+        supports_images: bool = False,
         default_action_wait_seconds: float = DEFAULT_ACTION_WAIT_SECONDS,
         default_ocr_timeout_seconds: float = DEFAULT_OCR_TIMEOUT_SECONDS,
         default_ocr_poll_interval_seconds: float = DEFAULT_OCR_POLL_INTERVAL_SECONDS,
@@ -60,7 +61,8 @@ class SmartAccessAiGenerator:
             provider: AI 提供者名称。
             timeout_seconds: 请求超时时间。
             user_agent: 可选 User-Agent。
-            enable_thinking: 是否启用模型思考模式。
+            enable_thinking: 是否启用模型思考模式（仅对支持该参数的模型生效）。
+            supports_images: 是否随请求发送截图（多模态用途为 True）。
             default_action_wait_seconds: 默认动作后等待秒数。
             default_ocr_timeout_seconds: 默认 OCR 超时秒数。
             default_ocr_poll_interval_seconds: 默认 OCR 轮询间隔秒数。
@@ -78,6 +80,7 @@ class SmartAccessAiGenerator:
             else (user_agent or DEFAULT_AI_USER_AGENT)
         )
         self._enable_thinking = enable_thinking
+        self._supports_images = supports_images or self._provider == "codex"
         self._default_action_wait_seconds = default_action_wait_seconds
         self._default_ocr_timeout_seconds = default_ocr_timeout_seconds
         self._default_ocr_poll_interval_seconds = default_ocr_poll_interval_seconds
@@ -89,7 +92,7 @@ class SmartAccessAiGenerator:
     def supports_images(self) -> bool:
         """返回当前 provider 是否支持发送截图。"""
 
-        return self._provider == "codex" or self._provider == "qwen"
+        return self._supports_images
 
     def generator_label(self) -> str:
         """返回生成器标签。"""
@@ -186,6 +189,26 @@ class SmartAccessAiGenerator:
             self.last_error = str(exc)
             self.last_reasoning = f"## Generation failed\n\n{self.last_error}"
             raise RuntimeError(f"{self._provider} 设备接入生成失败: {exc}") from exc
+
+    def ping(self) -> str:
+        """发送一条最小对话请求验证连接，返回模型回复。
+
+        Returns:
+            模型回复文本。
+
+        Raises:
+            RuntimeError: 地址、Key 或模型不可用；message 已是面向用户的说明。
+        """
+
+        if self._provider == "codex":
+            payload = {"model": self._model, "input": "ping", "max_output_tokens": 16}
+        else:
+            payload = {
+                "model": self._model,
+                "messages": [{"role": "user", "content": "ping"}],
+                "max_tokens": 16,
+            }
+        return self._send(payload)
 
     def _send(
         self,
@@ -464,7 +487,7 @@ class SmartAccessAiGenerator:
         """
 
         screenshot = context.get("screenshot")
-        if self._provider != "qwen":
+        if not self._supports_images:
             return user_text
         if not isinstance(screenshot, dict) or not screenshot.get("data"):
             return user_text
@@ -482,10 +505,10 @@ class SmartAccessAiGenerator:
     def _chat_generation_options(self) -> dict[str, Any]:
         """返回 Chat 视觉模型的固定生成参数。"""
 
-        if self._provider != "qwen":
+        if not self._enable_thinking:
             return {}
         return {
-            "chat_template_kwargs": {"enable_thinking": self._enable_thinking},
+            "chat_template_kwargs": {"enable_thinking": True},
         }
 
     def _context_for_provider(self, context: dict[str, Any]) -> dict[str, Any]:

@@ -15,6 +15,7 @@ from smartaccess.runtime.application.device_publish import (
 from smartaccess.runtime.application.ports import (
     ArtifactStore,
     AutomationProvider,
+    CaptureOutcome,
     OcrReading,
     PlatformClient,
     VisionProvider,
@@ -228,6 +229,38 @@ class RuntimeFacade:
             return self._automation.capture_window(hwnds[0])
         return None
 
+    def capture_window_detailed(self, hwnd: int) -> CaptureOutcome:
+        """截取指定窗口并返回结构化结果。
+
+        Args:
+            hwnd: 窗口句柄。
+
+        Returns:
+            截图结构化结果。
+        """
+
+        method = getattr(self._automation, "capture_window_detailed", None)
+        if callable(method):
+            return method(hwnd)
+        return CaptureOutcome(png=self.capture_window(hwnd))
+
+    def capture_windows_detailed(self, hwnds: list[int]) -> CaptureOutcome:
+        """截取多个窗口的联合区域并返回结构化结果。
+
+        Args:
+            hwnds: 窗口句柄列表。
+
+        Returns:
+            截图结构化结果。
+        """
+
+        method = getattr(self._automation, "capture_windows_detailed", None)
+        if callable(method):
+            return method(hwnds)
+        if len(hwnds) == 1:
+            return self.capture_window_detailed(hwnds[0])
+        return CaptureOutcome(png=None, error="当前自动化提供者不支持多窗口截图")
+
     def platform_health(self) -> bool:
         """返回平台连接是否可用。"""
 
@@ -290,6 +323,8 @@ class RuntimeFacade:
         node_id = (self._settings.device_id or "").strip()
         if not node_id:
             raise RuntimeError("未配置执行端设备 ID，请先在系统设置中填写。")
+        if not (self._settings.speclabos_username or "").strip():
+            raise RuntimeError("请先在左下角登录后再发布设备。")
         profile = self._anchors.get_profile(device_id)
         if profile is None:
             raise RuntimeError("请先保存设备，再同步到平台。")
@@ -595,6 +630,8 @@ class RuntimeFacade:
     def publish_template(self, workflow: WorkflowContract) -> TemplateRecord:
         """发布模板。"""
 
+        if not (self._settings.speclabos_username or "").strip():
+            raise RuntimeError("请先在左下角登录后再发布工作流。")
         return self._templates.publish(workflow)
 
     def delete_template_version(

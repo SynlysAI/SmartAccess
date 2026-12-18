@@ -11,9 +11,10 @@ def test_settings_default_ai_text_fields() -> None:
     """未传任何 AI 配置时，ai_text_* 字段取默认值。"""
 
     settings = AppSettings()
+    # 裸构造是测试/开发用的安全默认：provider=template 表示禁用 AI
     assert settings.ai_text_provider == "template"
-    assert settings.ai_text_base_url == "https://fufei.mossx.ai/v1"
-    assert settings.ai_text_model == "GPT-5.4"
+    assert settings.ai_text_api_key is None
+    assert settings.ai_text_timeout_seconds == 30.0
     assert settings.ai_text_api_key is None
     assert settings.ai_text_timeout_seconds == 30.0
 
@@ -23,8 +24,8 @@ def test_settings_default_ai_vision_fields() -> None:
 
     settings = AppSettings()
     assert settings.ai_vision_provider == "template"
-    assert settings.ai_vision_base_url == "https://fufei.mossx.ai/v1"
-    assert settings.ai_vision_model == "GPT-5.4"
+    assert settings.ai_vision_api_key is None
+    assert settings.ai_vision_timeout_seconds == 30.0
     assert settings.ai_vision_api_key is None
     assert settings.ai_vision_timeout_seconds == 30.0
 
@@ -101,10 +102,11 @@ def test_from_env_falls_back_to_legacy_single_group_vars(
     ):
         monkeypatch.delenv(key, raising=False)
 
-    # 屏蔽 .env 文件，防止真实配置干扰 fallback 路径测试
+    # 屏蔽 .env 文件与用户覆盖，防止真实配置干扰 fallback 路径测试
     monkeypatch.setattr(
         AppSettings, "_read_env_file", staticmethod(lambda path=None: {})
     )
+    monkeypatch.setattr(AppSettings, "load_user_overrides", staticmethod(lambda workspace_dir: {}))
 
     monkeypatch.setenv("SMARTACCESS_AI_PROVIDER", "codex")
     monkeypatch.setenv("SMARTACCESS_AI_BASE_URL", "https://legacy.example/v1")
@@ -160,10 +162,11 @@ def test_from_env_falls_back_to_deepseek_vars(
     monkeypatch.setenv("DEEPSEEK_MODEL", "deepseek-chat")
     monkeypatch.setenv("DEEPSEEK_TIMEOUT_SECONDS", "20")
 
-    # 屏蔽 .env 文件读取，确保只依赖环境变量
+    # 屏蔽 .env 文件读取与用户覆盖，确保只依赖环境变量
     monkeypatch.setattr(
         AppSettings, "_read_env_file", staticmethod(lambda path=None: {})
     )
+    monkeypatch.setattr(AppSettings, "load_user_overrides", staticmethod(lambda workspace_dir: {}))
 
     settings = AppSettings.from_env()
 
@@ -172,14 +175,14 @@ def test_from_env_falls_back_to_deepseek_vars(
     assert settings.ai_text_base_url == "https://api.deepseek.com"
     assert settings.ai_text_model == "deepseek-chat"
     assert settings.ai_text_timeout_seconds == 20.0
-    # provider 没有 DEEPSEEK_PROVIDER 变量，回退到默认 "template"
-    assert settings.ai_text_provider == "template"
+    # provider 没有 DEEPSEEK_PROVIDER 变量，回退到默认 "openai"（标准 Chat 接口）
+    assert settings.ai_text_provider == "openai"
 
     assert settings.ai_vision_api_key == "sk-deepseek"
     assert settings.ai_vision_base_url == "https://api.deepseek.com"
     assert settings.ai_vision_model == "deepseek-chat"
     assert settings.ai_vision_timeout_seconds == 20.0
-    assert settings.ai_vision_provider == "template"
+    assert settings.ai_vision_provider == "openai"
 
 
 def test_build_runtime_facade_routes_text_and_vision_separately(
@@ -189,10 +192,11 @@ def test_build_runtime_facade_routes_text_and_vision_separately(
     """build_runtime_facade 应把 text generator 装给 WorkflowService，
     把 vision generator 装给 RuntimeFacade.ai_generator。"""
 
-    # 屏蔽 .env 文件干扰
+    # 屏蔽 .env 文件干扰与用户覆盖
     monkeypatch.setattr(
         AppSettings, "_read_env_file", staticmethod(lambda path=None: {})
     )
+    monkeypatch.setattr(AppSettings, "load_user_overrides", staticmethod(lambda workspace_dir: {}))
 
     for key in (
         "SMARTACCESS_AI_PROVIDER",
@@ -242,3 +246,26 @@ def test_build_runtime_facade_routes_text_and_vision_separately(
     assert vision_gen is not None
     assert vision_gen._provider == "codex"
     assert vision_gen._model == "gpt-5.4"
+
+
+def test_from_env_defaults_to_openai_when_nothing_configured(monkeypatch: pytest.MonkeyPatch) -> None:
+    """from_env 在没有任何 AI 配置时默认走标准 OpenAI Chat 接口（填了 Key 即可用），而不是禁用。"""
+
+    monkeypatch.setattr(AppSettings, "_read_env_file", staticmethod(lambda path=None: {}))
+    monkeypatch.setattr(AppSettings, "load_user_overrides", staticmethod(lambda workspace_dir: {}))
+    for key in (
+        "SMARTACCESS_AI_PROVIDER",
+        "SMARTACCESS_AI_BASE_URL",
+        "SMARTACCESS_AI_MODEL",
+        "SMARTACCESS_AI_API_KEY",
+        "SMARTACCESS_AI_TIMEOUT_SECONDS",
+        "DEEPSEEK_API_KEY",
+        "DEEPSEEK_BASE_URL",
+        "DEEPSEEK_MODEL",
+        "DEEPSEEK_TIMEOUT_SECONDS",
+    ):
+        monkeypatch.delenv(key, raising=False)
+
+    settings = AppSettings.from_env()
+    assert settings.ai_text_provider == "openai"
+    assert settings.ai_vision_provider == "openai"

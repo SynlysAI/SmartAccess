@@ -21,6 +21,8 @@ dependencies = [
 [project.optional-dependencies]
 desktop = [
   "PyQt6>=6.6,<7",
+  # 必须与 PyQt6/PyQt6-Qt6 同一 Qt 小版本，否则 QWebEnginePage 构造时崩溃；6.140 系列会把 PyQt6 连带升级导致不匹配。
+  "PyQt6-WebEngine>=6.11,<6.12",
 ]
 serve = [
   "uvicorn[standard]>=0.29,<1",
@@ -33,6 +35,7 @@ dev = [
 [project.scripts]
 smartaccess-desktop = "smartaccess.bootstrap:run_desktop"
 smartaccess-edge = "smartaccess.bootstrap:serve_edge_api"
+smartaccess-web-dev = "smartaccess.__main__:serve"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/smartaccess"]

@@ -436,6 +436,7 @@ def _build_vision_ai_generator(settings: AppSettings) -> SmartAccessAiGenerator 
         timeout_seconds=settings.ai_vision_timeout_seconds,
         user_agent=settings.ai_user_agent,
         enable_thinking=settings.ai_vision_enable_thinking,
+        supports_images=True,
         default_action_wait_seconds=settings.default_action_wait_seconds,
         default_ocr_timeout_seconds=settings.default_ocr_timeout_seconds,
         default_ocr_poll_interval_seconds=(

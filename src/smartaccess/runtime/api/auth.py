@@ -1,0 +1,101 @@
+"""登录端点：网页化登录成功后在当前进程装配运行时。"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Request
+from pydantic import BaseModel
+
+from smartaccess.runtime.api.deps import attach_runtime
+from smartaccess.shared.auth import AuthError, apply_login, login
+
+router = APIRouter(prefix="/api/auth")
+
+
+class LoginRequest(BaseModel):
+    """登录请求。"""
+
+    username: str
+    password: str
+
+
+class RuntimeBuilder:
+    """运行时装配器：登录成功后由桌面壳注入，负责构造门面与启动后台服务。"""
+
+    def __init__(self) -> None:
+        self._build = None
+        self._on_built = None
+
+    def register(self, builder, on_built=None) -> None:
+        """注册装配函数。
+
+        Args:
+            builder: 装配函数，签名为 (settings) -> facade。
+            on_built: 可选回调，装配完成后调用，签名为 (facade) -> None，供原生壳挂上门面。
+        """
+        self._build = builder
+        self._on_built = on_built
+
+    def build(self, settings):
+        """执行装配并触发回调；未注册时返回 None。"""
+        if self._build is None:
+            return None
+        facade = self._build(settings)
+        if self._on_built is not None and facade is not None:
+            self._on_built(facade)
+        return facade
+
+
+@router.post("/login")
+def login_endpoint(payload: LoginRequest, request: Request) -> dict:
+    """登录统一门户并装配运行时。
+
+    Args:
+        payload: 用户名与密码。
+        request: 当前请求，用于读写应用状态。
+
+    Returns:
+        登录用户信息。
+
+    Raises:
+        HTTPException: 400 参数缺失、401 账号密码错误、409 设备 ID 冲突、503 装配器未注册。
+    """
+    from fastapi import HTTPException
+
+    settings = request.app.state.settings
+    if settings is None:
+        raise HTTPException(status_code=503, detail="应用尚未初始化完成")
+    username = payload.username.strip()
+    if not username:
+        raise HTTPException(status_code=400, detail="请输入用户名")
+    if not payload.password:
+        raise HTTPException(status_code=400, detail="请输入密码")
+
+    try:
+        result = login(settings, username, payload.password)
+    except AuthError as exc:
+        raise HTTPException(status_code=exc.status if exc.status >= 400 else 400, detail=str(exc)) from exc
+    apply_login(settings, result)
+
+    builder: RuntimeBuilder | None = getattr(request.app.state, "runtime_builder", None)
+    if builder is None:
+        raise HTTPException(status_code=503, detail="运行时装配器未注册，无法在网页中登录")
+    if request.app.state.facade is None:
+        facade = builder.build(settings)
+        attach_runtime(
+            request.app,
+            settings=settings,
+            facade=facade,
+            broker=request.app.state.broker,
+            shell=request.app.state.shell,
+        )
+        # 重新订阅事件总线：登录前 facade 为空，WS 中枢还没有订阅
+        resubscribe = getattr(request.app.state, "resubscribe", None)
+        if resubscribe is not None:
+            resubscribe(facade.subscribe)
+
+    user = {
+        "username": settings.speclabos_username,
+        "role": settings.speclabos_user_role,
+        "organization": settings.speclabos_user_organization,
+    }
+    return {"ok": True, "user": user}

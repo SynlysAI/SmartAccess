@@ -75,31 +75,32 @@ SmartAccess 采用“AI 认知 + 工程落地”的双层结构化架构，不�
 │       └── examples/        # anchors/workflow/platform/run_trace/eval 样例
 ├── src/smartaccess/
 │   ├── bootstrap/           # 依赖注入与桌面启动
-│   ├── desktop/             # PyQt6 工作台
-│   │   ├── pages/           # 锚点/工作流/模板平台/执行
-│   │   ├── shell/           # 主窗口/主题/应用入口
-│   │   ├── viewmodels/      # UI 状态与数据绑定
-│   │   └── widgets/         # 可复用组件（截图画布/步骤表/日志视图等）
+│   ├── desktop/             # 桌面壳：承载 Web 界面、托盘、悬浮条、置顶弹窗
+│   │   └── shell/           # 应用入口/托盘/更新器/单实例
 │   ├── runtime/
 │   │   ├── adapters/        # Win32自动化/OCR/DeepSeek/SpecLabOS
+│   │   ├── api/             # 本地 HTTP/WebSocket API（界面与后端的唯一通道）
 │   │   ├── application/     # 服务层（锚点/工作流/模板平台/运行/AI知识库）
 │   │   └── orchestration/   # 编排器/执行器/观测器/恢复引擎
 │   └── shared/
-│       ├── config/          # 应用配置
+│       ├── config/          # 应用配置与数据目录定位
 │       ├── contracts/       # YAML契约模型（anchors/workflow/run_trace）
 │       └── events/          # 事件总线与运行时事件
+├── frontend/                # Web 界面（React 19 + TypeScript + Tailwind 4）
+├── installer/               # Inno Setup 安装包脚本
 ├── tests/
 │   ├── contract/            # 契约样例验证
 │   ├── integration/         # 服务/编排/外观集成测试
-│   └── desktop/             # 桌面冒烟测试
-├── workspace/               # 运行时工作区（锚点集/工作流草稿/模板/AI知识库）
+│   └── desktop/             # 桌面壳冒烟测试
+└── workspace/               # 运行时工作区（安装版与便携版同样在程序目录下）
 └── ai/                      # memory/skills/agents/harness
 ```
 
 ### `src/smartaccess/`
 
 - `bootstrap/`：依赖注入、提供者装配与桌面启动入口。
-- `desktop/`：PyQt6 工作台，主导航为 `锚点`、`工作流`、`模板/平台`、`执行` 四个一级页面。
+- `desktop/`：桌面壳。用 `QWebEngineView` 承载 `frontend/` 构建出的 Web 界面，负责窗口、托盘、运行悬浮条、三个置顶弹窗（人工确认/运行失败/退出确认）、自动更新与单实例。界面与后端只通过 `runtime/api/` 的本地 HTTP/WebSocket 通信。
+- `runtime/api/`：本地 API 层（FastAPI），监听 `127.0.0.1` 随机端口，Bearer token + Host 白名单校验。
 - `runtime/adapters/`：Win32 真实自动化、本地 OCR、DeepSeek AI 生成器、SpecLabOS HTTP 客户端及对应 stub。
 - `runtime/application/`：AnchorService、WorkflowService、TemplateService、PlatformSyncService、RunService、AIRuntimeStore 等服务层。
 - `runtime/orchestration/`：Orchestrator 编排器、Executor 执行器、Observer 观测器、RecoveryEngine 恢复引擎。
@@ -188,11 +189,11 @@ pip install -e ".[desktop,serve,dev]"
 copy .envexample .env
 ```
 
-一般只需修改 `SMARTACCESS_DEVICE_ID`，并把示例中标注「向管理员获取」的密钥填上。首次启动若未找到 `.env`，程序会弹窗引导：到「系统设置」页填写后重启，或复制 `.envexample` 为 `.env`。自动化提供者为 `stub` 时设备接入页的窗口列表为模拟数据、无法截图，页面上会有提示。
+一般只需修改 `SMARTACCESS_DEVICE_ID`，并把示例中标注「向管理员获取」的密钥填上。首次启动若未找到 `.env`，程序会自动从 `.envexample` 创建，并在顶部提示到「系统设置」页填写后重启。统一分发配置时，可在设置页底部点「导入 .env」选中现成的 `.env`，覆盖当前配置并清除设置页保存的覆盖值，重启生效。自动化提供者打包版默认 `real`（真实窗口），源码运行默认 `stub`：设备接入页的窗口列表为模拟数据、无法截图，页面上会有提示。
 
 关键变量：
 
-- `SMARTACCESS_WORKSPACE_DIR`：运行时工作区，默认 `workspace`。
+- `SMARTACCESS_WORKSPACE_DIR`：运行时工作区。留空时用程序目录下的 `workspace/`（源码运行即仓库下）；`.env` 同在程序目录下。程序目录不可写时（如 `C:\Program Files` 普通账号）自动回退到 `%LOCALAPPDATA%\SmartAccess\`。
 - `SMARTACCESS_VISION_PROVIDER`：桌面真实 OCR 使用 `local`，测试可用 `stub`。
 - `SMARTACCESS_UDP_HOST` / `SMARTACCESS_UDP_PORT`：Edge API 下发 UDP 执行信号的目标。
 - `SMARTACCESS_AI_TEXT_PROVIDER` / `SMARTACCESS_AI_TEXT_BASE_URL` / `SMARTACCESS_AI_TEXT_MODEL` / `SMARTACCESS_AI_TEXT_API_KEY` / `SMARTACCESS_AI_TEXT_TIMEOUT_SECONDS`：文字 LLM 配置，用于 **AI 生成工作流**（不需要图片识别）。
@@ -200,6 +201,28 @@ copy .envexample .env
 - `SMARTACCESS_AI_USER_AGENT`：AI 请求头中的 `User-Agent`，用于兼容部分网关或 Cloudflare 策略；TEXT 与 VISION 共享。
 - 向后兼容：若未配上述 TEXT/VISION 变量，但配了旧的 `SMARTACCESS_AI_PROVIDER` / `SMARTACCESS_AI_BASE_URL` / `SMARTACCESS_AI_MODEL` / `SMARTACCESS_AI_API_KEY` / `SMARTACCESS_AI_TIMEOUT_SECONDS` 单组写法，TEXT 与 VISION 都回退到此组；进一步若旧单组也未配，再回退到早期 `DEEPSEEK_API_KEY` / `DEEPSEEK_BASE_URL` / `DEEPSEEK_MODEL` / `DEEPSEEK_TIMEOUT_SECONDS`。
 - `provider=template` 时对应用途的 AI 功能禁用（不发起外部请求）。
+
+### 前端开发模式（Web 界面）
+
+新版 Web 界面源码在 `frontend/`（React 19 + TypeScript + Tailwind CSS 4），开发时不需要启动 Qt：
+
+```powershell
+# 终端 1：只启动本地 API（127.0.0.1:7001，跳过令牌校验）
+.\.venv\Scripts\python.exe -m smartaccess serve --port 7001   # 等价：smartaccess-web-dev
+
+# 终端 2：Vite 开发服务器（1420 端口，/api 与 /api/ws 代理到 7001）
+cd frontend
+npm install
+npm run dev
+```
+
+浏览器打开 http://127.0.0.1:1420 即是完整界面，修改即时热更新。构建产物由 `npm run build` 生成到 `frontend/dist/`，桌面壳启动时读取该目录。
+
+**改完前端务必重新构建**：`npm run build --prefix frontend`，否则桌面端看到的仍是旧版。
+
+桌面端启动（`python run_desktop.py` 或安装版 `run_desktop.exe`）会先构建前端产物（打包时已内嵌），再以 `QWebEngineView` 承载 Web 界面，启动后直接进入主界面。配置了 `SPECLABOS_BASE_URL` 时，在左下角「登录」用统一门户账号登录，登录后显示用户名；未登录可以浏览和配置，但不能发布设备与工作流。界面与后端只通过本地 HTTP/WebSocket API（`src/smartaccess/runtime/api/`）通信。
+
+Web 界面覆盖全部功能：设备接入、工作流（列表/画布双模式）、模板/平台、运行监控、运行概览、数据采集、系统设置（含检查更新、导入 .env）。
 
 ### AI 配置与接入
 
@@ -355,16 +378,25 @@ SmartAccess 已内嵌兼容 SmartDataHub 的设备端采集器，可在左侧底
 ## 打包与发布
 
 ```powershell
-# 目录模式（默认）：Nuitka standalone 打包，并压成 dist\SmartAccess-vX.Y.Z.zip
+# 目录模式（默认）：构建前端 → Nuitka standalone 打包 → 压成 zip → 生成安装包
 .\build.bat
 
-# 单文件模式
+# 单文件模式（不生成安装包）
 .\build.bat --onefile
 ```
 
-打包前关闭正在运行的 SmartAccess。版本号在 `src/smartaccess/__init__.py` 的 `__version__`。验证产物、合并 main、打 tag、发布 Release 的完整步骤见 [docs/RELEASE.zh-CN.md](docs/RELEASE.zh-CN.md)。
+需要 Node.js 18+（构建前端）与 Inno Setup 6（生成安装包，从 https://jrsoftware.org/isdl.php 安装；未安装时跳过安装包，zip 照常产出）。打包前关闭正在运行的 SmartAccess。版本号在 `src/smartaccess/__init__.py` 的 `__version__`。
 
-应用内置「检查更新」，读取 GitHub 最新正式 Release：Release 一发布，所有低版本的站端都会收到更新提示，自动更新覆盖程序文件并保留 `.env` 和 `workspace`。
+产物：
+
+| 文件 | 用途 |
+|---|---|
+| `dist/SmartAccess-Setup-vX.Y.Z.exe` | 安装包：装到 `Program Files\SmartAccess`，创建桌面与开始菜单快捷方式，支持静默安装 `/S`；v2.0.0 起也是自动更新源 |
+| `dist/SmartAccess-vX.Y.Z.zip` | 便携包；v2.0.0 之前的旧版更新器仍从它升级，发版时两个产物都要上传 |
+
+安装版的用户数据（`.env` 与 `workspace/`）在安装目录下，与便携版一致；首次启动自动从模板创建 `.env`，升级覆盖只替换程序文件不会丢数据；卸载时询问是否一并删除。安装目录不可写时自动回退到 `%LOCALAPPDATA%\SmartAccess\`。验证产物、合并 main、打 tag、发布 Release 的完整步骤见 [docs/RELEASE.zh-CN.md](docs/RELEASE.zh-CN.md)。
+
+应用启动后在后台「检查更新」，也可在「关于与更新」里手动检查，读取 GitHub 最新正式 Release。发现新版本时顶部横幅提醒；安装版可自动更新：下载安装包，退出后静默覆盖安装并重新打开，`.env` 和 `workspace` 保留。便携版与源码运行只提供手动下载。
 
 ## 验证
 
@@ -372,7 +404,7 @@ SmartAccess 已内嵌兼容 SmartDataHub 的设备端采集器，可在左侧底
 # 运行全部测试
 python -m pytest tests/ -v
 
-# 启动桌面工作台（需 PyQt6 + opencv-python + paddleocr）
+# 启动桌面工作台（需 PyQt6 + PyQt6-WebEngine + opencv-python + paddleocr；首次需 npm run build --prefix frontend）
 python run_desktop.py
 
 # 启动 Edge API，向串口/流程执行主机发送 UDP 执行信号

@@ -5,6 +5,7 @@ setlocal enabledelayedexpansion
 set "ROOT=%~dp0"
 set "ROOT=%ROOT:~0,-1%"
 set "OUTPUT_DIR=%ROOT%\dist"
+if defined SMARTACCESS_BUILD_OUTPUT_DIR set "OUTPUT_DIR=%SMARTACCESS_BUILD_OUTPUT_DIR%"
 set "ICON=%ROOT%\resource\icon.ico"
 
 set "MODE=folder"
@@ -58,8 +59,44 @@ if errorlevel 1 (
     exit /b 1
 )
 
+where npm >nul 2>nul
+if errorlevel 1 (
+    echo [ERROR] npm not found. Install Node.js 18+ to build the web frontend.
+    pause
+    exit /b 1
+)
+
 echo [INFO] Mode: %MODE%
 echo [INFO] Output: %OUTPUT_DIR%
+echo.
+
+echo [STEP] Building web frontend...
+if not exist "%ROOT%\frontend\node_modules" (
+    pushd "%ROOT%\frontend"
+    call npm install
+    if errorlevel 1 (
+        popd
+        echo [ERROR] npm install failed
+        pause
+        exit /b 1
+    )
+    popd
+)
+pushd "%ROOT%\frontend"
+call npm run build
+if errorlevel 1 (
+    popd
+    echo [ERROR] Frontend build failed
+    pause
+    exit /b 1
+)
+popd
+if not exist "%ROOT%\frontend\dist\index.html" (
+    echo [ERROR] frontend\dist\index.html not found after build
+    pause
+    exit /b 1
+)
+echo [INFO] Frontend built: frontend\dist
 echo.
 
 if not exist "%OUTPUT_DIR%" mkdir "%OUTPUT_DIR%"
@@ -78,6 +115,7 @@ set "CMD=%CMD% --include-package=pydantic"
 set "CMD=%CMD% --include-package=fastapi"
 set "CMD=%CMD% --include-package=pika"
 set "CMD=%CMD% --include-data-dir=%ROOT%\resource=resource"
+set "CMD=%CMD% --include-data-dir=%ROOT%\frontend\dist=frontend_dist"
 set "CMD=%CMD% --output-dir=%OUTPUT_DIR%"
 set "CMD=%CMD% --remove-output"
 
@@ -121,12 +159,18 @@ if "%MODE%"=="folder" (
 )
 
 set "RELEASE_ZIP="
+set "SETUP_EXE="
 if "%MODE%"=="folder" (
     call :package_release
     if errorlevel 1 (
         call :show_duration
         pause
         exit /b 1
+    )
+    call :build_installer
+    if errorlevel 1 (
+        echo [WARN] Installer not built. Release zip is still available.
+        echo.
     )
 )
 
@@ -137,14 +181,15 @@ echo ==========================================
 echo.
 echo Output: %OUTPUT_DIR%\run_desktop.dist\
 if defined RELEASE_ZIP echo Release: %RELEASE_ZIP%
+if defined SETUP_EXE echo Installer: %SETUP_EXE%
 echo.
 call :show_duration
 echo.
 echo Next steps:
-echo   1. Copy .envexample to .env
-echo   2. Edit .env with your API keys
-echo   3. Run run_desktop.exe
-if defined RELEASE_ZIP echo   4. Publish %RELEASE_ZIP% to GitHub Release
+echo   Installer: run the setup exe; .env is created next to run_desktop.exe if writable
+echo   Otherwise, data is stored under %%LOCALAPPDATA%%\SmartAccess
+echo   Portable:  copy .envexample to .env next to run_desktop.exe, edit it, then run
+if defined RELEASE_ZIP echo   Publish %RELEASE_ZIP% to GitHub Release
 echo.
 pause
 exit /b 0
@@ -192,6 +237,34 @@ if errorlevel 1 (
     exit /b 1
 )
 echo [INFO] Release package: %RELEASE_ZIP%
+exit /b 0
+
+:build_installer
+set "ISCC="
+for %%V in (7 6) do (
+    if not defined ISCC if exist "%ProgramFiles%\Inno Setup %%V\ISCC.exe" set "ISCC=%ProgramFiles%\Inno Setup %%V\ISCC.exe"
+    if not defined ISCC if exist "%ProgramFiles(x86)%\Inno Setup %%V\ISCC.exe" set "ISCC=%ProgramFiles(x86)%\Inno Setup %%V\ISCC.exe"
+)
+if not defined ISCC (
+    for /f "delims=" %%I in ('where ISCC.exe 2^>nul') do if not defined ISCC set "ISCC=%%I"
+)
+if not defined ISCC (
+    echo [WARN] Inno Setup 6/7 not found. Install it from https://jrsoftware.org/isdl.php
+    echo [WARN] Skipping installer build.
+    exit /b 1
+)
+
+echo.
+echo [STEP] Building installer with Inno Setup...
+set "SETUP_EXE=%OUTPUT_DIR%\SmartAccess-Setup-v%APP_VERSION%.exe"
+if exist "%SETUP_EXE%" del /f /q "%SETUP_EXE%"
+"%ISCC%" /Q "/O%OUTPUT_DIR%" "/DAppVersion=%APP_VERSION%" "/DSourceDir=%OUTPUT_DIR%\run_desktop.dist" "%ROOT%\installer\smartaccess.iss"
+if errorlevel 1 (
+    echo [ERROR] Inno Setup compile failed
+    set "SETUP_EXE="
+    exit /b 1
+)
+echo [INFO] Installer: %SETUP_EXE%
 exit /b 0
 
 :show_help

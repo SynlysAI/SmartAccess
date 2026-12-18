@@ -32,11 +32,16 @@ def run_desktop(settings: AppSettings | None = None) -> int:
     settings = settings or AppSettings.from_env()
     configure_logging(settings)
 
+    from PyQt6.QtCore import Qt
     from PyQt6.QtWidgets import QApplication
 
+    from smartaccess.desktop.shell.app import run_app
     from smartaccess.desktop.shell.single_instance import SingleInstanceGuard
     from smartaccess.shared.logging import get_logger
 
+    if QApplication.instance() is None:
+        # QtWebEngine 要求在创建 QApplication 前共享 OpenGL 上下文
+        QApplication.setAttribute(Qt.ApplicationAttribute.AA_ShareOpenGLContexts)
     QApplication.instance() or QApplication(sys.argv)
     guard = SingleInstanceGuard()
     if guard.poke_existing():
@@ -44,16 +49,14 @@ def run_desktop(settings: AppSettings | None = None) -> int:
         return 0
     guard.start()
 
-    from smartaccess.desktop.shell.app import show_login_dialog
+    def _build_runtime(current: AppSettings):
+        """构造运行时门面并启动后台服务（登录成功后由装配器调用，只执行一次）。"""
 
-    if not show_login_dialog(settings):
-        return 0
+        runtime = build_runtime_facade(current)
+        start_remote_task_listener(current, facade=runtime)
+        start_heartbeat_reporter(current, facade=runtime)
+        return runtime
 
-    facade = build_runtime_facade(settings)
-
-    start_remote_task_listener(settings, facade=facade)
-    start_heartbeat_reporter(settings, facade=facade)
-
-    from smartaccess.desktop.shell.app import run_app
-
-    return run_app(settings, facade, single_instance=guard)
+    # 登录改为软件内按需进行，启动时直接装配运行时，不再用登录页挡住主界面。
+    facade = _build_runtime(settings)
+    return run_app(settings, facade, single_instance=guard, runtime_builder=_build_runtime)

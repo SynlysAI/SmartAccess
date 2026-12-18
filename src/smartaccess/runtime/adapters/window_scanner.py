@@ -10,6 +10,8 @@ from ctypes import wintypes
 from dataclasses import dataclass
 from typing import Any
 
+from smartaccess.runtime.application.ports import CaptureOutcome
+
 _IS_WINDOWS = platform.system().lower() == "windows"
 _USER32: Any | None = ctypes.windll.user32 if _IS_WINDOWS else None
 _GDI32: Any | None = ctypes.windll.gdi32 if _IS_WINDOWS else None
@@ -310,6 +312,47 @@ def capture_metadata() -> dict[str, int]:
     """返回最近一次截图的画布元数据。"""
 
     return dict(_LAST_CAPTURE_METADATA)
+
+
+def capture_window_detailed(hwnd: int) -> CaptureOutcome:
+    """按窗口句柄截图并返回结构化结果。
+
+    Args:
+        hwnd: 窗口句柄。
+
+    Returns:
+        截图结构化结果。
+    """
+
+    return _to_outcome(capture_window(hwnd))
+
+
+def capture_windows_detailed(hwnds: list[int]) -> CaptureOutcome:
+    """按多个窗口的屏幕联合区域截图并返回结构化结果。
+
+    Args:
+        hwnds: 参与联合截图的窗口句柄列表。
+
+    Returns:
+        截图结构化结果。
+    """
+
+    return _to_outcome(capture_windows(hwnds))
+
+
+def _to_outcome(data: bytes | None) -> CaptureOutcome:
+    """把模块级截图状态收拢为结构化结果。
+
+    Args:
+        data: 截图字节；失败为 None。
+
+    Returns:
+        截图结构化结果。
+    """
+
+    if data is None:
+        return CaptureOutcome(png=None, metadata={}, error=capture_error_reason())
+    return CaptureOutcome(png=data, metadata=capture_metadata(), error="")
 
 
 def _capture_bounds(hwnd: int) -> wintypes.RECT:

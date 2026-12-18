@@ -109,20 +109,6 @@ QLabel#AiBusyOverlayLabel {{
     color: {PRIMARY_HOVER};
     font-weight: 700;
 }}
-QWidget#RunBanner {{
-    background: {WARNING};
-    border: 1px solid {WARNING};
-    border-radius: 6px;
-}}
-QWidget#RunBanner[blocked="true"] {{
-    background: {DANGER};
-    border: 1px solid {DANGER};
-}}
-QLabel#RunBannerLabel {{
-    background: transparent;
-    color: #FFFFFF;
-    font-weight: 700;
-}}
 QFrame#NavPanel {{
     background: {SURFACE};
     border-right: 1px solid {BORDER};
