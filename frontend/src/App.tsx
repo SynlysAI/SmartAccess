@@ -3,7 +3,8 @@ import { AppShell } from './components/layout/AppShell'
 import { DeviceEditorPage } from './features/devices/DeviceEditorPage'
 import { DeviceListPage } from './features/devices/DeviceListPage'
 import { MonitoringPage } from './features/monitoring/MonitoringPage'
-import { PlaceholderPage } from './features/PlaceholderPage'
+import { OverviewPage } from './features/overview/OverviewPage'
+import { CollectionPage } from './features/collection/CollectionPage'
 import { SettingsPage } from './features/settings/SettingsPage'
 import { TemplatesPage } from './features/templates/TemplatesPage'
 import { WorkflowEditorPage } from './features/workflows/WorkflowEditorPage'
@@ -21,8 +22,8 @@ export function App() {
         <Route path="monitoring" element={<MonitoringPage />} />
         <Route path="monitoring/:session" element={<MonitoringPage />} />
         <Route path="templates" element={<TemplatesPage />} />
-        <Route path="overview" element={<PlaceholderPage title="运行概览" />} />
-        <Route path="collection" element={<PlaceholderPage title="数据采集" />} />
+        <Route path="overview" element={<OverviewPage />} />
+        <Route path="collection" element={<CollectionPage />} />
         <Route path="settings/:section?" element={<SettingsPage />} />
         <Route path="*" element={<Navigate to="/devices" replace />} />
       </Route>

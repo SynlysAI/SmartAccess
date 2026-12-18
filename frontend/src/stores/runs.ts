@@ -23,6 +23,17 @@ const SESSION_STATUS_BY_EVENT: Record<string, string> = {
   'run.cancelled': 'cancelled',
 }
 
+/** 会改变概览统计（最近运行、异常、模板与补传数字）的事件 */
+const OVERVIEW_EVENTS = new Set([
+  'run.completed',
+  'run.failed',
+  'run.cancelled',
+  'run.blocked',
+  'workflow.standardized',
+  'template.published',
+  'platform.sync.failed',
+])
+
 export interface StepDetail {
   precheck?: Record<string, unknown>
   precheckName?: string
@@ -39,6 +50,8 @@ interface RunsState {
   startedAt: Record<string, string>
   endedAt: Record<string, string>
   stepDetails: Record<string, Record<string, StepDetail>>
+  /** 运行结束、模板发布、同步失败时递增，运行概览据此刷新统计数字 */
+  overviewVersion: number
   applySnapshot: (sessions: RunSession[], confirmations: PendingConfirmation[], status: RuntimeStatus | null) => void
   applyConfirmation: (request: PendingConfirmation, kind: 'pending' | 'resolved') => void
   applyEvent: (event: RuntimeEvent) => void
@@ -59,6 +72,7 @@ export const useRunsStore = create<RunsState>((set, get) => ({
   startedAt: {},
   endedAt: {},
   stepDetails: {},
+  overviewVersion: 0,
   applySnapshot: (sessions, confirmations) => set({ sessions, confirmations }),
   applyConfirmation: (request, kind) =>
     set((state) => {
@@ -76,10 +90,12 @@ export const useRunsStore = create<RunsState>((set, get) => ({
     }),
   applyEvent: (event) => {
     const sessionId = event.session_id
+    const overviewChanged = OVERVIEW_EVENTS.has(event.name)
     if (!sessionId) {
       if (event.name === 'platform.sync.failed') {
         set((state) => ({
           logs: { ...state.logs, global: [...(state.logs.global ?? []), formatLog(event)].slice(-MAX_LOGS_PER_SESSION) },
+          overviewVersion: overviewChanged ? state.overviewVersion + 1 : state.overviewVersion,
         }))
       }
       return
@@ -132,6 +148,7 @@ export const useRunsStore = create<RunsState>((set, get) => ({
         endedAt,
         stepDetails: { ...state.stepDetails, [sessionId]: details },
         confirmations,
+        overviewVersion: overviewChanged ? state.overviewVersion + 1 : state.overviewVersion,
       }
     })
     // 新会话（本地新建或云端下发）在终态前不会出现在列表里：首次看到其事件时拉一次列表
