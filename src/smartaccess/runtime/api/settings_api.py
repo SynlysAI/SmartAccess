@@ -166,7 +166,9 @@ def import_env(payload: ImportEnvRequest, request: Request) -> dict:
     """
 
     source = Path(payload.path.strip()).expanduser()
-    if source.suffix.lower() != ".env" or not source.is_file():
+    # 文件名恰好是「.env」时没有扩展名，按文件名放行
+    named_env = source.name.lower() == ".env" or source.suffix.lower() == ".env"
+    if not named_env or not source.is_file():
         raise ValueError("请选择一个 .env 文件")
     imported = AppSettings._read_env_file(source)  # noqa: SLF001 - 复用 .env 解析
     if not imported:

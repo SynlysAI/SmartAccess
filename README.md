@@ -220,7 +220,7 @@ npm run dev
 
 **改完前端务必重新构建**：`npm run build --prefix frontend`，否则桌面端看到的仍是旧版。
 
-桌面端启动（`python run_desktop.py` 或安装版 `run_desktop.exe`）会先构建前端产物（打包时已内嵌），再以 `QWebEngineView` 承载 Web 界面，启动后直接进入主界面。配置了 `SPECLABOS_BASE_URL` 时，在左下角「登录」用统一门户账号登录，登录后显示用户名；未登录可以浏览和配置，但不能发布设备与工作流。界面与后端只通过本地 HTTP/WebSocket API（`src/smartaccess/runtime/api/`）通信。
+桌面端启动（`python run_desktop.py` 或安装版 `run_desktop.exe`）会先构建前端产物（打包时已内嵌），再以 `QWebEngineView` 承载 Web 界面，启动后直接进入主界面。左下角的「登录」始终显示：未配置 `SPECLABOS_BASE_URL` 时点击会提示先到系统设置配置平台地址；配置后用统一门户账号登录，登录后显示用户名。未登录可以浏览和配置，但不能发布设备与工作流。界面与后端只通过本地 HTTP/WebSocket API（`src/smartaccess/runtime/api/`）通信。
 
 Web 界面覆盖全部功能：设备接入、工作流（列表/画布双模式）、模板/平台、运行监控、运行概览、数据采集、系统设置（含检查更新、导入 .env）。
 

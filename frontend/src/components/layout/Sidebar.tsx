@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Activity, Crosshair, Database, Layers, LayoutDashboard, ListOrdered, LogIn, Minus, PanelLeft, Settings, type LucideIcon } from 'lucide-react'
+import { Activity, Crosshair, Database, Layers, LayoutDashboard, ListOrdered, LogIn, Minus, PanelLeft, Settings, UserRound, type LucideIcon } from 'lucide-react'
 import { LoginDialog } from '../../features/auth/LoginDialog'
 import { api } from '../../lib/api'
 import { cn } from '../../lib/cn'
@@ -123,22 +123,26 @@ export function Sidebar({ currentPath, onNavigate }: { currentPath: string; onNa
       </nav>
 
       <div className={cn('flex items-center gap-1 border-t border-border p-2', collapsed && 'flex-col')}>
-        {bootstrap?.login_available ? (
-          <Tooltip content={username || '登录'}>
-            <button
-              type="button"
-              aria-label={username || '登录'}
-              title={username || '登录'}
-              onClick={() => {
-                if (!username) setLoginOpen(true)
-              }}
-              className={cn('flex h-8 min-w-0 items-center gap-2 rounded-md px-2 text-sm text-fg-muted hover:bg-subtle hover:text-fg', collapsed ? 'w-8 justify-center px-0' : 'flex-1')}
-            >
-              <LogIn className="h-4 w-4 shrink-0" />
-              {collapsed ? null : <span className="truncate">{username || '登录'}</span>}
-            </button>
-          </Tooltip>
-        ) : null}
+        <Tooltip content={username || '登录'}>
+          <button
+            type="button"
+            aria-label={username || '登录'}
+            title={username || '登录'}
+            onClick={() => {
+              if (username) return
+              // 没有平台地址就没有可登录的平台，提示先去配置
+              if (!bootstrap?.login_available) {
+                notify('请先在系统设置配置平台地址', 'warning')
+                return
+              }
+              setLoginOpen(true)
+            }}
+            className={cn('flex h-8 min-w-0 items-center gap-2 rounded-md px-2 text-sm text-fg-muted hover:bg-subtle hover:text-fg', collapsed ? 'w-8 justify-center px-0' : 'flex-1')}
+          >
+            {username ? <UserRound className="h-4 w-4 shrink-0" /> : <LogIn className="h-4 w-4 shrink-0" />}
+            {collapsed ? null : <span className="truncate">{username || '登录'}</span>}
+          </button>
+        </Tooltip>
         <Tooltip content="系统设置">
           <button
             type="button"

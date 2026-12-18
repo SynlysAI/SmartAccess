@@ -1,5 +1,10 @@
 # SmartAccess 功能更新日志
 
+## 未发布
+
+- 左下角「登录」始终显示：未配置平台地址时点击提示「请先在系统设置配置平台地址」，登录后显示用户名。
+- 「导入 .env」支持文件名就是 `.env` 的配置文件。
+
 ## 2026-12-18 v2.0.0
 
 桌面端界面整体重构：Python 后端不变，界面从 PyQt6 换成 React 19 + TypeScript + Tailwind 4（源码在 `frontend/`），由 Qt 壳以 `QWebEngineView` 承载。**破坏性变更**：移除旧 PyQt 界面与 `SMARTACCESS_UI` 开关。用户数据位置不变（程序目录下的 `.env` 与 `workspace/`），覆盖安装即可升级；程序目录不可写时自动回退到 `%LOCALAPPDATA%\SmartAccess\`。
