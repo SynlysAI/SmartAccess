@@ -54,6 +54,10 @@ export function SettingsPage() {
   }
 
   const save = async () => {
+    if (!(values.SMARTACCESS_DEVICE_ID ?? '').trim()) {
+      notify('请填写执行端设备 ID：每台电脑唯一，可点「检测本机」自动生成', 'warning')
+      return
+    }
     setPending(true)
     try {
       const overrides = Object.fromEntries((data?.editable_keys ?? []).map((key) => [key, values[key] ?? '']))
@@ -150,7 +154,7 @@ export function SettingsPage() {
           ) : (
             <>
               <div className="mb-4 text-xl font-semibold">{SECTION_TITLE[section] ?? '系统设置'}</div>
-              <SettingsSection id={section} fields={fieldList} values={values} options={data?.options ?? {}} onChange={(key, value) => setValues((prev) => ({ ...prev, [key]: value }))}>
+              <SettingsSection id={section} fields={fieldList} values={values} options={data?.options ?? {}} advancedKeys={data?.advanced_keys ?? []} onChange={(key, value) => setValues((prev) => ({ ...prev, [key]: value }))}>
                 {section === 'basic' ? (
                   <div className="flex items-center justify-between gap-6 px-4 py-2.5">
                     <div>

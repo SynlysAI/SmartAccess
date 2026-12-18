@@ -12,6 +12,7 @@ export interface SettingsResponse {
   options: Record<string, string[]>
   fields: Record<string, SettingFieldMeta>
   editable_keys: string[]
+  advanced_keys: string[]
   restart_required_keys: string[]
   hot_apply_keys: string[]
   env_file: string
