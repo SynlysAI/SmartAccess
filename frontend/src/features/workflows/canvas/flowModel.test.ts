@@ -55,6 +55,16 @@ describe('画布与步骤互转', () => {
     expect(validateGraph(flow.nodes, disconnected)).not.toHaveLength(0)
   })
 
+  it('开始与结束节点可拖动但不可删除', () => {
+    const { nodes } = rowsToFlow(rows())
+    const start = nodes.find((node) => node.id === 'start')
+    const end = nodes.find((node) => node.id === 'end')
+    expect(start?.deletable).toBe(false)
+    expect(end?.deletable).toBe(false)
+    expect(start?.draggable).not.toBe(false)
+    expect(end?.draggable).not.toBe(false)
+  })
+
   it('自动布局按顺序从左到右对齐', () => {
     const flow = rowsToFlow(rows())
     const moved = flow.nodes.map((node) => ({ ...node, position: { x: 5, y: 9 } }))

@@ -10,11 +10,11 @@ export const END_ID = 'end'
 export type FlowNodeData = StepRow & { seq: number } & Record<string, unknown>
 export type FlowNode = Node<FlowNodeData, StepAction | 'start' | 'end'>
 
-const terminal = (id: typeof START_ID | typeof END_ID, x: number): FlowNode => ({ id, type: id, position: { x, y: LAYOUT_Y }, data: {} as FlowNodeData, deletable: false, draggable: false })
+const terminal = (id: typeof START_ID | typeof END_ID, x: number): FlowNode => ({ id, type: id, position: { x, y: LAYOUT_Y }, data: {} as FlowNodeData, deletable: false })
 
 const isAction = (node: FlowNode): boolean => node.type !== START_ID && node.type !== END_ID
 
-/** 步骤行铺成一条链，首尾固定为不可删除的开始与结束节点。 */
+/** 步骤行铺成一条链，首尾为不可删除的开始与结束节点（可拖动摆放）。 */
 export function rowsToFlow(rows: StepRow[]): { nodes: FlowNode[]; edges: Edge[] } {
   const actions: FlowNode[] = rows.map((row, index) => ({
     id: row.id || `step_${index + 1}`,

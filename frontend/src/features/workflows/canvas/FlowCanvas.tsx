@@ -9,6 +9,9 @@ import { END_ID, START_ID, appendNode, autoLayout, flowToRows, orderedActionNode
 const NODE_MIME = 'application/smartaccess-node'
 const DeleteNode = createContext<(id: string) => void>(() => undefined)
 
+/** 自动适应视图时最低缩到 0.6，再小节点文字就看不清了，改为靠平移查看其余节点。 */
+const FIT_MIN_ZOOM = 0.6
+
 const EDGE = { animated: true, markerEnd: { type: MarkerType.ArrowClosed, color: '#a9b4c4', width: 16, height: 16 } }
 
 /** 工作流画布：左侧节点库，点或拖入添加节点；点击节点选中，参数在页面右侧栏填写。 */
@@ -46,7 +49,7 @@ function FlowCanvasInner({ rows, defaults, selectedId, onSelect, onChange, onVal
   const initial = useMemo(() => rowsToFlow(rows), [])
   const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>(initial.nodes)
   const [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges)
-  const { screenToFlowPosition } = useReactFlow<FlowNode>()
+  const { screenToFlowPosition, fitView } = useReactFlow<FlowNode>()
   const internalRowsUpdate = useRef(false)
   const topologyKey = (items: StepRow[]) => items.map((row) => `${row.id}:${row.action}`).join('|')
   const lastTopology = useRef(topologyKey(rows))
@@ -90,6 +93,17 @@ function FlowCanvasInner({ rows, defaults, selectedId, onSelect, onChange, onVal
     lastValidation.current = key
     validationCallback.current(issues)
   }, [nodes, edges])
+
+  // 工作流异步加载，首屏 fitView 执行时画布还是空的；首次出现节点时补一次，之后不再干预用户的缩放。
+  // 链路通常比画布宽，整条适配会把首尾挤出可视区且字小到看不清，所以只适配链头几个节点，其余靠平移和小地图查看。
+  const fitted = useRef(false)
+  useEffect(() => {
+    if (fitted.current || nodes.length <= 2) return
+    fitted.current = true
+    const head = nodes.slice(0, 3).map((node) => ({ id: node.id }))
+    const timer = window.setTimeout(() => void fitView({ nodes: head, padding: 0.15, maxZoom: 1, minZoom: FIT_MIN_ZOOM }), 80)
+    return () => window.clearTimeout(timer)
+  }, [nodes.length, fitView])
 
   const publishGraph = (nextNodes: FlowNode[], nextEdges: Edge[], select = selectedId) => {
     const ordered = orderedActionNodes(nextNodes, nextEdges)
@@ -209,8 +223,8 @@ function FlowCanvasInner({ rows, defaults, selectedId, onSelect, onChange, onVal
             publishGraph(next.nodes, next.edges, selectedId && deleted.some((node) => node.id === selectedId) ? null : selectedId)
           }}
           fitView
-          fitViewOptions={{ padding: 0.3, maxZoom: 1 }}
-          minZoom={0.4}
+          fitViewOptions={{ padding: 0.15, maxZoom: 1, minZoom: FIT_MIN_ZOOM }}
+          minZoom={0.2}
           maxZoom={1.5}
           proOptions={{ hideAttribution: true }}
         >
@@ -273,13 +287,14 @@ const TERMINAL_COLOR = '#0f766e'
 
 function Terminal({ label, side }: { label: string; side: 'left' | 'right' }) {
   return (
-    <div className="flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm" style={{ background: TERMINAL_COLOR }}>
+    <div className="flex h-full w-full items-center justify-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm" style={{ background: TERMINAL_COLOR }}>
       {label}
       <HandleDot side={side} color={TERMINAL_COLOR} type={side === 'right' ? 'source' : 'target'} />
     </div>
   )
 }
 
+/** 连接点贴在卡片边缘：偏移过大时节点包围盒会被撑到圆角外，导致拖动点不中。 */
 function HandleDot({ side, color, type }: { side: 'left' | 'right'; color: string; type: 'source' | 'target' }) {
-  return <Handle type={type} position={side === 'left' ? Position.Left : Position.Right} style={{ width: 11, height: 11, background: '#fff', border: `2.5px solid ${color}`, [side]: -16 }} />
+  return <Handle type={type} position={side === 'left' ? Position.Left : Position.Right} style={{ width: 11, height: 11, background: '#fff', border: `2.5px solid ${color}`, [side]: -5 }} />
 }
