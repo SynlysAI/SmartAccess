@@ -58,7 +58,7 @@ export function StepList({
         </div>
       </div>
       <div className={`${COLUMNS} shrink-0 border-b border-border bg-subtle/60 px-4 py-1.5 text-[11px] text-fg-subtle`}>
-        <span className="text-right">#</span>
+        <span className="text-center">#</span>
         <span>动作</span>
         <span>视图</span>
         <span>锚点</span>
@@ -81,7 +81,7 @@ export function StepList({
               onClick={() => onSelect(index)}
               className={cn(`${COLUMNS} border-b border-border px-4 py-1.5 transition-colors hover:bg-subtle/60`, active && 'bg-subtle')}
             >
-              <span className="text-right text-xs text-fg-subtle tabular-nums">{index + 1}</span>
+              <span className="text-center text-xs text-fg-subtle tabular-nums">{index + 1}</span>
               <span onClick={(event) => event.stopPropagation()}>
                 <Select value={row.action} onChange={(event) => onUpdate(index, { action: event.target.value as StepAction })} className="h-7 px-1.5 text-xs">
                   {STEP_ACTIONS.map((action) => (

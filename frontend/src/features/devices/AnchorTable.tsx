@@ -78,7 +78,7 @@ export function AnchorTable({
       </div>
       {wide ? (
         <div className={`${WIDE} shrink-0 border-b border-border bg-subtle/60 py-1.5 text-[11px] text-fg-subtle`}>
-          <span className="text-right">#</span>
+          <span className="text-center">#</span>
           <span>锚点 ID</span>
           <span>目标区域</span>
           <span title="执行前校验方式">校验</span>
@@ -218,7 +218,7 @@ function AnchorRow({
   if (wide) {
     return (
       <div role="button" tabIndex={0} onClick={onSelect} className={cn(`${WIDE} border-b border-border py-1.5 transition-colors hover:bg-subtle/60`, active && 'bg-subtle')}>
-        <span className="text-right text-xs text-fg-subtle tabular-nums">{index + 1}</span>
+        <span className="text-center text-xs text-fg-subtle tabular-nums">{index + 1}</span>
         {idCell}
         <span className="truncate font-mono text-xs text-fg-muted">{roiText(target)}</span>
         {precheck}
@@ -235,7 +235,7 @@ function AnchorRow({
   return (
     <div role="button" tabIndex={0} onClick={onSelect} className={cn('rounded-md border border-border px-2.5 py-2 transition-colors hover:bg-subtle/60', active && 'border-accent bg-subtle')}>
       <div className="flex items-center gap-1.5">
-        <span className="w-4 shrink-0 text-right text-[11px] text-fg-subtle tabular-nums">{index + 1}</span>
+        <span className="w-4 shrink-0 text-center text-[11px] text-fg-subtle tabular-nums">{index + 1}</span>
         <span className="min-w-0 flex-1">{idCell}</span>
         {remove}
       </div>
