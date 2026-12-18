@@ -89,7 +89,7 @@ begin
     begin
       if MsgBox('是否同时删除用户数据（配置与工作区）？' #13#10 #13#10 +
                 '选择「否」将保留：' + DataDir,
-                mbConfirmation, MB_YESNO, IDNO) = IDYES then
+                mbConfirmation, MB_YESNO) = IDYES then
         DelTree(DataDir, True, True, True);
     end;
   end;
