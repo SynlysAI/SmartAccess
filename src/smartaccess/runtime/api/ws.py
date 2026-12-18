@@ -59,6 +59,27 @@ class EventHub:
             self._unsubscribe = subscribe(self._on_event)
         return self.stop
 
+    def resubscribe(self, subscribe: Callable[[Subscriber], Callable[[], None]]) -> None:
+        """登录后补订阅事件总线。
+
+        网页化登录时应用先于运行时启动，`start` 阶段没有可订阅的 facade；
+        登录成功后由登录端点调用本方法补上订阅。可从任意线程调用。
+
+        Args:
+            subscribe: 事件总线订阅函数（如 `facade.subscribe`）。
+        """
+        loop = self._loop
+        if loop is None:
+            return
+        done = asyncio.run_coroutine_threadsafe(self._resubscribe(subscribe), loop)
+        done.result(timeout=5)
+
+    async def _resubscribe(self, subscribe: Callable[[Subscriber], Callable[[], None]]) -> None:
+        """在事件循环线程中替换订阅。"""
+        if self._unsubscribe is not None:
+            self._unsubscribe()
+        self._unsubscribe = subscribe(self._on_event)
+
     def stop(self) -> None:
         """停止泵任务并取消订阅。"""
 

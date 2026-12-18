@@ -15,6 +15,7 @@ from starlette.responses import Response
 from smartaccess import __version__
 from smartaccess.runtime.api import errors
 from smartaccess.runtime.api.app_info import router as app_info_router
+from smartaccess.runtime.api.auth import router as auth_router
 from smartaccess.runtime.api.collection import router as collection_router
 from smartaccess.runtime.api.dashboard import router as dashboard_router
 from smartaccess.runtime.api.instruments import router as instruments_router
@@ -30,6 +31,9 @@ from smartaccess.runtime.api.ws import EventHub, register_ws_routes
 from smartaccess.shared.events.bus import Subscriber
 
 DEFAULT_TRUSTED_HOSTS = ("127.0.0.1", "localhost", "[::1]")
+# 网页化登录前放行的接口：登录本身、启动信息、WebSocket 与原生壳能力（隐藏到托盘、文件对话框等）
+_PRE_LOGIN_PATHS = frozenset({"/api/auth/login", "/api/bootstrap", "/api/ws"})
+_PRE_LOGIN_PREFIXES = ("/api/shell/",)
 _TOKEN_META = '<meta name="smartaccess-token" content="{token}">'
 _MISSING_BUILD_HTML = (
     "<!doctype html><html lang='zh-CN'><head><meta charset='utf-8'></head>"
@@ -86,6 +90,8 @@ def create_app(
     app.state.facade = None
     app.state.broker = None
     app.state.shell = None
+    app.state.runtime_builder = None
+    app.state.resubscribe = hub.resubscribe
 
     @app.middleware("http")
     async def guard(request: Request, call_next: Callable) -> Response:
@@ -97,9 +103,17 @@ def create_app(
                 return JSONResponse(
                     status_code=401, content={"detail": "未授权的本地请求"}
                 )
+            # 网页化登录：运行时未装配时只放行认证、启动信息与壳能力，其余接口等登录后再开放
+            if (
+                app.state.facade is None
+                and app.state.runtime_builder is not None
+                and not _pre_login_allowed(request.url.path)
+            ):
+                return JSONResponse(status_code=503, content={"detail": "请先登录"})
         return await call_next(request)
 
     errors.register(app)
+    app.include_router(auth_router)
     app.include_router(app_info_router)
     app.include_router(shell_router)
     app.include_router(updates_router)
@@ -134,6 +148,12 @@ def new_token() -> str:
     """生成一次性本地访问令牌。"""
 
     return secrets.token_urlsafe(24)
+
+
+def _pre_login_allowed(path: str) -> bool:
+    """判断登录前是否放行该路径。"""
+
+    return path in _PRE_LOGIN_PATHS or path.startswith(_PRE_LOGIN_PREFIXES)
 
 
 def _bearer(request: Request) -> str:

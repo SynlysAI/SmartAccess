@@ -51,16 +51,26 @@ def run_desktop(settings: AppSettings | None = None) -> int:
         return 0
     guard.start()
 
+    from smartaccess.desktop.shell.app import run_app
+
+    def _build_runtime(current: AppSettings):
+        """构造运行时门面并启动后台服务（登录成功后由装配器调用，只执行一次）。"""
+
+        runtime = build_runtime_facade(current)
+        start_remote_task_listener(current, facade=runtime)
+        start_heartbeat_reporter(current, facade=runtime)
+        return runtime
+
+    if ui_mode == "web":
+        # 网页化登录：先起只有登录页的应用，登录成功后再装配运行时。
+        # 未配置平台或已有静态凭据时无需登录，直接装配。
+        from smartaccess.shared.auth import needs_login
+
+        facade = None if needs_login(settings) else _build_runtime(settings)
+        return run_app(settings, facade, single_instance=guard, ui=ui_mode, runtime_builder=_build_runtime)
+
     from smartaccess.desktop.shell.app import show_login_dialog
 
     if not show_login_dialog(settings):
         return 0
-
-    facade = build_runtime_facade(settings)
-
-    start_remote_task_listener(settings, facade=facade)
-    start_heartbeat_reporter(settings, facade=facade)
-
-    from smartaccess.desktop.shell.app import run_app
-
-    return run_app(settings, facade, single_instance=guard, ui=ui_mode)
+    return run_app(settings, _build_runtime(settings), single_instance=guard, ui=ui_mode)

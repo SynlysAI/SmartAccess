@@ -1,5 +1,7 @@
+import { useEffect } from 'react'
 import { Navigate, Route, Routes } from 'react-router'
 import { AppShell } from './components/layout/AppShell'
+import { LoginPage } from './features/auth/LoginPage'
 import { DeviceEditorPage } from './features/devices/DeviceEditorPage'
 import { DeviceListPage } from './features/devices/DeviceListPage'
 import { MonitoringPage } from './features/monitoring/MonitoringPage'
@@ -9,8 +11,20 @@ import { SettingsPage } from './features/settings/SettingsPage'
 import { TemplatesPage } from './features/templates/TemplatesPage'
 import { WorkflowEditorPage } from './features/workflows/WorkflowEditorPage'
 import { WorkflowListPage } from './features/workflows/WorkflowListPage'
+import { useAppStore } from './stores/app'
 
+/** 应用根：先拉启动信息判断是否需要登录；需要登录时只渲染登录页，其余走带侧栏的主界面。 */
 export function App() {
+  const booting = useAppStore((state) => state.booting)
+  const authRequired = useAppStore((state) => state.bootstrap?.auth_required ?? false)
+  const loadBootstrap = useAppStore((state) => state.loadBootstrap)
+
+  useEffect(() => {
+    void loadBootstrap()
+  }, [loadBootstrap])
+
+  if (booting) return null
+  if (authRequired) return <LoginPage />
   return (
     <Routes>
       <Route element={<AppShell />}>

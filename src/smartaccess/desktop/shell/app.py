@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -459,14 +460,16 @@ def run_app(
     facade: object | None = None,
     single_instance: object | None = None,
     ui: str | None = None,
+    runtime_builder: Callable[[AppSettings], object] | None = None,
 ) -> int:
     """启动 Qt 桌面应用。
 
     Args:
         settings: 应用配置。
-        facade: 可选运行时门面。
+        facade: 可选运行时门面；网页化登录未完成时为空。
         single_instance: 可选单实例守卫，主窗口创建后注册为唤醒目标。
         ui: 界面模式（qt/web）；为空时读取 SMARTACCESS_UI。
+        runtime_builder: 可选运行时装配器；登录成功后在网页里装配运行时。
 
     Returns:
         Qt 应用退出码。
@@ -485,7 +488,7 @@ def run_app(
     apply_theme(app)
 
     if (ui or resolve_ui_mode()) == "web":
-        return _run_web_app(app, settings, facade, single_instance, icon)
+        return _run_web_app(app, settings, facade, single_instance, icon, runtime_builder)
 
     from smartaccess.desktop.shell.main_window import MainWindow
     window = MainWindow(settings, facade=facade)
@@ -501,15 +504,16 @@ def run_app(
     return app.exec()
 
 
-def _run_web_app(app: QApplication, settings: AppSettings, facade, single_instance, icon) -> int:
+def _run_web_app(app: QApplication, settings: AppSettings, facade, single_instance, icon, runtime_builder=None) -> int:
     """启动本地 API 与 Web 承载窗口。
 
     Args:
         app: Qt 应用。
         settings: 应用配置。
-        facade: 运行时门面。
+        facade: 运行时门面；网页化登录未完成时为空。
         single_instance: 可选单实例守卫。
         icon: 应用图标。
+        runtime_builder: 可选运行时装配器，登录成功后由认证端点调用。
 
     Returns:
         Qt 应用退出码。
@@ -518,6 +522,7 @@ def _run_web_app(app: QApplication, settings: AppSettings, facade, single_instan
     from smartaccess.desktop.shell_bridge import QtShellBridge
     from smartaccess.desktop.web_window import WebWindow
     from smartaccess.runtime.api import ApiServer, create_app, new_token
+    from smartaccess.runtime.api.auth import RuntimeBuilder
     from smartaccess.runtime.api.deps import attach_runtime
     from smartaccess.runtime.confirmation import ConfirmationBroker
 
@@ -533,6 +538,10 @@ def _run_web_app(app: QApplication, settings: AppSettings, facade, single_instan
     url = f"http://127.0.0.1:{port}/"
     window = WebWindow(settings, facade, broker, shell, url)
     shell.set_window(window)
+    if runtime_builder is not None:
+        builder = RuntimeBuilder()
+        builder.register(runtime_builder, on_built=window.attach_runtime)
+        application.state.runtime_builder = builder
 
     def _collecting() -> bool:
         collector = getattr(application.state, "collector", None)

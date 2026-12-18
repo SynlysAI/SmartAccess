@@ -49,7 +49,7 @@ class WebWindow(QMainWindow):
 
         Args:
             settings: 应用配置。
-            facade: 运行时门面。
+            facade: 运行时门面；网页化登录未完成时为空，登录后经 attach_runtime 补上。
             broker: 人工确认中枢。
             shell: 原生壳桥接。
             url: 前端页面地址。
@@ -74,14 +74,18 @@ class WebWindow(QMainWindow):
         self.setWindowTitle(f"{APP_NAME} {VERSION_DISPLAY}")
         self.setMinimumSize(800, 500)
         self._view = QWebEngineView(self)
+        # 隐藏内嵌浏览器的默认菜单，页面仍可处理自己的右键事件。
+        self._view.setContextMenuPolicy(Qt.ContextMenuPolicy.NoContextMenu)
         self._view.setPage(_SameOriginPage(url, self._view))
         self.setCentralWidget(self._view)
         self._restore_window_state()
         self._build_tray()
         self._run_banner = RunBanner(screen_anchor=self)
         self._run_banner.clicked.connect(self._open_run_monitor)
-        self._relay = EventRelay(facade.subscribe, self)
+        self._relay = EventRelay(self)
         self._relay.event_received.connect(self._on_runtime_event)
+        if facade is not None:
+            self._relay.attach(facade.subscribe)
         self._confirmation_requested.connect(self._ask_confirmation)
         self._unsubscribe_confirm = broker.subscribe(self._on_confirmation_change)
         self._view.load(QUrl(url))
@@ -93,6 +97,16 @@ class WebWindow(QMainWindow):
         """执行悬浮条。"""
 
         return self._run_banner
+
+    def attach_runtime(self, facade) -> None:
+        """网页化登录成功后挂上门面并订阅运行事件。
+
+        Args:
+            facade: 运行时门面。
+        """
+
+        self._facade = facade
+        self._relay.attach(facade.subscribe)
 
     def tray_available(self) -> bool:
         """托盘是否可用。"""

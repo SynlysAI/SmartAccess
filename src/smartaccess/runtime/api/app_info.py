@@ -42,6 +42,12 @@ def bootstrap(request: Request) -> dict:
             "role": settings.speclabos_user_role,
             "organization": settings.speclabos_user_organization,
         }
+    # 只有桌面壳注册了运行时装配器且运行时尚未装配时，才需要走网页登录
+    auth_required = (
+        settings is not None
+        and getattr(request.app.state, "runtime_builder", None) is not None
+        and request.app.state.facade is None
+    )
     return {
         "app_name": APP_NAME,
         "version": __version__,
@@ -49,7 +55,7 @@ def bootstrap(request: Request) -> dict:
         "release_channel": RELEASE_CHANNEL,
         "release_date": RELEASE_DATE,
         "env_file_exists": AppSettings.env_file_exists(),
-        "auth_required": False,
+        "auth_required": auth_required,
         "user": user,
         "runtime_ready": request.app.state.facade is not None,
         "tray_available": bool(shell is not None and shell.tray_available()),
