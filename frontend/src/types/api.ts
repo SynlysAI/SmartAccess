@@ -34,6 +34,16 @@ export interface UpdateCheck {
   message: string
 }
 
+/** 自动更新的后台下载进度；total 为 0 表示服务端拿不到总大小。 */
+export interface UpdateProgress {
+  state: 'idle' | 'downloading' | 'done' | 'error'
+  version: string
+  received: number
+  total: number
+  path: string | null
+  error: string | null
+}
+
 export interface RunStep {
   step_id: string
   action: string

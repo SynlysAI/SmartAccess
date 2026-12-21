@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -110,15 +111,21 @@ def fetch_latest_release(timeout: float = 20.0) -> ReleaseAsset:
     )
 
 
-def download_release(asset: ReleaseAsset, timeout: float = 120.0) -> Path:
-    """下载发布压缩包并校验摘要。
+def download_release(
+    asset: ReleaseAsset,
+    timeout: float = 120.0,
+    progress: Callable[[int, int], None] | None = None,
+) -> Path:
+    """下载发布安装包并校验摘要。
 
     Args:
-        asset: 发布压缩包信息。
+        asset: 发布安装包信息。
         timeout: 下载超时秒数。
+        progress: 进度回调，参数为已接收字节数与总字节数（总大小未知时为 0）；
+            不需要进度时传 None。
 
     Returns:
-        已校验的临时 zip 路径。
+        已校验的安装包路径。
 
     Raises:
         UpdateError: 下载失败或校验不一致。
@@ -132,14 +139,21 @@ def download_release(asset: ReleaseAsset, timeout: float = 120.0) -> Path:
         headers={"User-Agent": "SmartAccess", "Accept": "application/octet-stream"},
     )
     digest = hashlib.sha256()
+    received = 0
     try:
         with _OPENER.open(request, timeout=timeout) as response, partial.open("wb") as output:
+            total = _content_length(response) or asset.size
+            if progress is not None:
+                progress(received, total)
             while True:
                 chunk = response.read(1024 * 1024)
                 if not chunk:
                     break
                 output.write(chunk)
                 digest.update(chunk)
+                received += len(chunk)
+                if progress is not None:
+                    progress(received, total)
     except (HTTPError, URLError, TimeoutError, OSError) as exc:
         partial.unlink(missing_ok=True)
         raise UpdateError(f"下载更新失败：{exc}") from exc
@@ -187,10 +201,12 @@ def launch_update(installer_path: Path) -> None:
     install_dir = Path(sys.executable).resolve().parent
     script = _write_update_script(install_dir, installer_path)
     try:
+        # 不用 start 另开窗口：脚本在不可见的控制台里运行，用户只看到安装向导的进度条
         subprocess.Popen(  # noqa: S603 - 更新脚本路径由本程序生成
-            ["cmd", "/c", "start", "", str(script)],
+            ["cmd", "/c", str(script)],
             cwd=str(install_dir.parent),
             close_fds=True,
+            creationflags=subprocess.CREATE_NO_WINDOW,
         )
     except OSError as exc:
         raise UpdateError(f"启动更新程序失败：{exc}") from exc
@@ -247,7 +263,10 @@ def _is_preserved_path(relative: Path) -> bool:
 
 
 def _write_update_script(install_dir: Path, installer_path: Path) -> Path:
-    """生成等待主程序退出后静默运行安装包的脚本。
+    """生成等待主程序退出后运行安装包的脚本。
+
+    安装包用 /SILENT 而不是 /VERYSILENT：显示 Inno Setup 的安装向导（带进度条），
+    但跳过所有需要点击的页面，装完自动关闭，用户能看到安装进度。
 
     Args:
         install_dir: 当前安装目录。
@@ -273,7 +292,7 @@ def _write_update_script(install_dir: Path, installer_path: Path) -> Path:
         "    timeout /t 1 /nobreak >nul",
         "    goto :wait_exit",
         ")",
-        "\"%INSTALLER%\" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS",
+        "\"%INSTALLER%\" /SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS",
         "if errorlevel 1 goto :failed",
         "start \"\" \"%EXE%\"",
         "exit /b 0",
@@ -302,6 +321,23 @@ def _get_json(url: str, *, timeout: float) -> dict:
     if not isinstance(payload, dict):
         raise UpdateError("更新服务返回了无法识别的数据。")
     return payload
+
+
+def _content_length(response) -> int:
+    """读取响应的 Content-Length；缺失或无法解析时返回 0。
+
+    Args:
+        response: urllib 打开的 HTTP 响应。
+
+    Returns:
+        响应体总字节数。
+    """
+
+    raw = response.headers.get("Content-Length") if response.headers else None
+    try:
+        return max(0, int(raw)) if raw else 0
+    except (TypeError, ValueError):
+        return 0
 
 
 def _version_from_asset_name(name: str) -> str | None:

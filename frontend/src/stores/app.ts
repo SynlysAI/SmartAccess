@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { api } from '../lib/api'
-import type { Bootstrap, RuntimeStatus, UpdateCheck } from '../types/api'
+import { downloadAndInstall } from '../lib/updates'
+import type { Bootstrap, RuntimeStatus, UpdateCheck, UpdateProgress } from '../types/api'
 
 interface AppState {
   bootstrap: Bootstrap | null
@@ -12,6 +13,8 @@ interface AppState {
   update: UpdateCheck | null
   /** 用户点「稍后」关掉更新横幅；只对本次运行有效，下次启动仍会提醒 */
   updateDismissed: boolean
+  /** 自动更新的下载进度；开始下载后非 null，横幅与设置页共用；失败时停在 error 状态 */
+  updateProgress: UpdateProgress | null
   loadBootstrap: () => Promise<void>
   /** 网页化登录：成功后重新拉 bootstrap 以进入主界面；错误以消息抛出 */
   login: (username: string, password: string) => Promise<void>
@@ -20,6 +23,8 @@ interface AppState {
   /** 向后端检查最新版本并保存结果；失败以消息抛出，由调用方决定是否提示 */
   checkUpdate: () => Promise<void>
   dismissUpdate: () => void
+  /** 启动自动更新：后台下载并把进度写进 updateProgress，完成后安装并退出；失败以消息抛出 */
+  autoUpdate: (version: string) => Promise<void>
 }
 
 export const useAppStore = create<AppState>((set) => ({
@@ -29,6 +34,7 @@ export const useAppStore = create<AppState>((set) => ({
   booting: true,
   update: null,
   updateDismissed: false,
+  updateProgress: null,
   loadBootstrap: async () => {
     try {
       const bootstrap = await api.get<Bootstrap>('/api/bootstrap')
@@ -53,4 +59,7 @@ export const useAppStore = create<AppState>((set) => ({
     set({ update })
   },
   dismissUpdate: () => set({ updateDismissed: true }),
+  autoUpdate: async (version) => {
+    await downloadAndInstall(version, (progress) => set({ updateProgress: progress }))
+  },
 }))

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Request
@@ -12,6 +13,17 @@ from smartaccess.desktop.shell import updater
 from smartaccess.runtime.api.app_info import can_apply_update
 
 router = APIRouter(prefix="/api/updates")
+
+# 安装包有两百多 MB，下载放在后台线程，进度记在模块级状态里由前端轮询；同一时间只允许一个下载。
+_lock = threading.Lock()
+_progress: dict = {
+    "state": "idle",
+    "version": "",
+    "received": 0,
+    "total": 0,
+    "path": None,
+    "error": None,
+}
 
 
 class DownloadRequest(BaseModel):
@@ -35,6 +47,46 @@ def _release_dict(release: updater.ReleaseAsset | None) -> dict | None:
         "download_url": release.download_url,
         "size": release.size,
     }
+
+
+def _snapshot() -> dict:
+    """返回当前下载进度的快照。"""
+
+    with _lock:
+        return dict(_progress)
+
+
+def _set_progress(**fields) -> None:
+    """更新下载进度的部分字段。"""
+
+    with _lock:
+        _progress.update(fields)
+
+
+def _on_progress(received: int, total: int) -> None:
+    """记录已接收字节数，供 /progress 轮询。
+
+    Args:
+        received: 已接收字节数。
+        total: 安装包总字节数；未知时为 0。
+    """
+
+    _set_progress(received=received, total=total)
+
+
+def _download_worker(release: updater.ReleaseAsset) -> None:
+    """后台下载安装包并记录结果。
+
+    Args:
+        release: 要下载的发布包信息。
+    """
+
+    try:
+        path = updater.download_release(release, progress=_on_progress)
+    except Exception as exc:  # noqa: BLE001 - 任何异常都要写进进度反馈给前端
+        _set_progress(state="error", error=str(exc) or exc.__class__.__name__)
+        return
+    _set_progress(state="done", path=str(path))
 
 
 @router.post("/check")
@@ -64,13 +116,33 @@ def check() -> dict:
 
 @router.post("/download")
 def download(payload: DownloadRequest) -> dict:
-    """下载并校验指定版本的发布包。"""
+    """启动后台下载并立即返回；进度通过 /progress 轮询，完成后再调 /install。"""
 
     release = updater.fetch_latest_release()
     if release.version != payload.version:
         raise HTTPException(status_code=409, detail="最新版本已变化，请重新检查更新")
-    path = updater.download_release(release)
-    return {"ok": True, "path": str(path)}
+    with _lock:
+        if _progress["state"] == "downloading":
+            raise HTTPException(status_code=409, detail="已有更新正在下载，请等待下载完成")
+        _progress.update(
+            state="downloading",
+            version=release.version,
+            received=0,
+            total=release.size,
+            path=None,
+            error=None,
+        )
+    threading.Thread(
+        target=_download_worker, args=(release,), name="update-download", daemon=True
+    ).start()
+    return {"ok": True, "total": release.size}
+
+
+@router.get("/progress")
+def progress() -> dict:
+    """返回后台下载的当前进度。"""
+
+    return _snapshot()
 
 
 @router.post("/install")
