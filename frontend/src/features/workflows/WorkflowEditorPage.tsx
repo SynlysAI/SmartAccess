@@ -180,7 +180,7 @@ export function WorkflowEditorPage() {
         experiment_type: 'generic_automation',
         anchors: options.flatMap((view) => view.anchorIds.map((id) => ({ id, view_id: view.viewId }))),
         views: options.map((view) => ({ view_id: view.viewId, anchors: view.anchorIds })),
-        available_actions: ['click', 'double_click', 'type', 'hotkey', 'press_enter', 'ocr', 'wait'],
+        available_actions: ['click', 'double_click', 'right_click', 'type', 'hotkey', 'press_enter', 'ocr', 'wait'],
       }
       const result = await api.post<{ workflow: { metadata: Record<string, unknown>; steps: Array<Record<string, unknown>> }; reasoning: string }>('/api/workflows/ai-draft', { prompt, context })
       const contract = result.workflow

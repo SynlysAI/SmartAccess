@@ -1,5 +1,9 @@
 # SmartAccess 功能更新日志
 
+## 2026-12-21 v2.0.1
+
+- 工作流步骤动作新增「右键单击」（`right_click`）：在锚点中心执行一次右键单击，列表模式与画布节点库均可选择；执行端（Win32）与 AI 生成工作流同步支持。
+
 ## 2026-12-18 v2.0.0
 
 桌面端界面整体重构：Python 后端不变，界面从 PyQt6 换成 React 19 + TypeScript + Tailwind 4（源码在 `frontend/`），由 Qt 壳以 `QWebEngineView` 承载。**破坏性变更**：移除旧 PyQt 界面与 `SMARTACCESS_UI` 开关。用户数据位置不变（程序目录下的 `.env` 与 `workspace/`），覆盖安装即可升级；程序目录不可写时自动回退到 `%LOCALAPPDATA%\SmartAccess\`。

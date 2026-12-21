@@ -1,4 +1,4 @@
-import { Command, CornerDownLeft, Eye, Hourglass, Keyboard, MousePointer2, MousePointerClick, type LucideIcon } from 'lucide-react'
+import { Command, CornerDownLeft, Eye, Hourglass, Keyboard, MousePointer, MousePointer2, MousePointerClick, type LucideIcon } from 'lucide-react'
 import { summaryOf, type StepAction, type StepRow } from '../../../lib/workflowSteps'
 
 export interface NodeMeta {
@@ -21,6 +21,7 @@ export const NODE_GROUPS: { key: string; label: string; color: string }[] = [
 export const NODE_META: Record<StepAction, NodeMeta> = {
   click: { label: '单击', description: '点击锚点所在位置', color: '#0d4f8c', icon: MousePointerClick, group: 'mouse', hasAnchor: true },
   double_click: { label: '双击', description: '双击锚点所在位置', color: '#0d4f8c', icon: MousePointer2, group: 'mouse', hasAnchor: true },
+  right_click: { label: '右键单击', description: '右键点击锚点所在位置', color: '#0d4f8c', icon: MousePointer, group: 'mouse', hasAnchor: true },
   hotkey: { label: '快捷键', description: '发送快捷键，如 ctrl+v', color: '#0d4f8c', icon: Keyboard, group: 'mouse', hasAnchor: true },
   press_enter: { label: '回车', description: '按一次回车', color: '#0d4f8c', icon: CornerDownLeft, group: 'mouse', hasAnchor: true },
   type: { label: '输入', description: '填写文本或递增编号', color: '#c2410c', icon: Command, group: 'input', hasAnchor: true },

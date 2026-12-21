@@ -27,7 +27,7 @@ description: Translate SmartAccess workflows into UI execution plans. Use when m
 
 1. 解析工作流步骤和锚点集。
 2. 校验非 `wait` 步骤的 `anchor_id` 和 `view_id` 存在。
-3. 将 `click` 映射为点击 `action_region` 中心；双击必须由两个连续 `click` 步骤表达。
+3. 将 `click` / `double_click` / `right_click` 映射为在 `action_region` 中心左键单击 / 双击 / 右键单击。
 4. 将 `type` / `hotkey` / `press_enter` 映射为先聚焦锚点再输入或按键。
 5. 动作执行前按锚点 `precheck` 完成图像、文字或组合校验，再处理步骤人工确认。
 6. `ocr` 必须是独立步骤，使用锚点 `action_region` 轮询文字条件；默认超时 `10.0s`、轮询间隔 `0.5s`，允许按步骤配置。

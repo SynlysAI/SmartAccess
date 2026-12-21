@@ -61,6 +61,7 @@ export const STEP_STATUS_TONE: Record<string, Tone> = {
 export const ACTION_LABEL: Record<string, string> = {
   click: '单击',
   double_click: '双击',
+  right_click: '右键单击',
   type: '输入',
   hotkey: '快捷键',
   press_enter: '回车',

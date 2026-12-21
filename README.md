@@ -358,7 +358,7 @@ SmartAccess 已内嵌兼容 SmartDataHub 的设备端采集器，可在左侧底
 - ✅ 简化 `workflow.yaml`：线性步骤 + anchor_id + action + expected_text/match_mode + type 输入模式
 - ✅ `type` 步骤支持自由输入和运行内递增输入
 - ✅ OCR-only 观测链路：截图、裁剪、OCR 读取、文本匹配
-- ✅ 真实 Win32 UI 自动化（click/type/hotkey/press_enter；双击用两个连续 click 步骤表达）
+- ✅ 真实 Win32 UI 自动化（click/double_click/right_click/type/hotkey/press_enter）
 - ✅ `run_trace.jsonl` 自动记录每步 OCR 事实、截图路径、等待策略、真实输入值和错误详情
 - ✅ 运行日志 START/END 边界标识设备、作者、工作流和 session
 - ✅ 本地运行结束提醒：失败弹置顶告警、完成发托盘通知，云端远程任务不提醒

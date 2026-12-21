@@ -2,11 +2,12 @@
 
 import { stepSummary, type StepLike } from './stepSummary'
 
-export type StepAction = 'click' | 'double_click' | 'type' | 'hotkey' | 'press_enter' | 'ocr' | 'wait'
+export type StepAction = 'click' | 'double_click' | 'right_click' | 'type' | 'hotkey' | 'press_enter' | 'ocr' | 'wait'
 
 export const STEP_ACTIONS: { value: StepAction; label: string }[] = [
   { value: 'click', label: '单击' },
   { value: 'double_click', label: '双击' },
+  { value: 'right_click', label: '右键单击' },
   { value: 'type', label: '输入' },
   { value: 'hotkey', label: '快捷键' },
   { value: 'press_enter', label: '回车' },
