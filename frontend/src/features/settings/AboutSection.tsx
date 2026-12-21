@@ -3,19 +3,21 @@ import { Download, ExternalLink, FolderOpen, History, RefreshCw } from 'lucide-r
 import { Button } from '../../components/ui/Button'
 import { ConfirmDialog } from '../../components/ui/Dialog'
 import { api } from '../../lib/api'
-import { downloadAndInstall } from '../../lib/updates'
+import { describeProgress } from '../../lib/updates'
 import { useAppStore } from '../../stores/app'
 import { useUiStore } from '../../stores/ui'
 
-/** 关于与更新：版本信息、检查/自动更新/手动下载、打开配置目录、导入旧工作区。检查结果与启动横幅共用同一份状态。 */
+/** 关于与更新：版本信息、检查/自动更新/手动下载、打开配置目录、导入旧工作区。检查结果与下载进度都和启动横幅共用同一份状态。 */
 export function AboutSection({ envFileDir }: { envFileDir: string }) {
   const bootstrap = useAppStore((state) => state.bootstrap)
   const result = useAppStore((state) => state.update)
   const checkUpdate = useAppStore((state) => state.checkUpdate)
+  const startAutoUpdate = useAppStore((state) => state.autoUpdate)
+  const progress = useAppStore((state) => state.updateProgress)
   const notify = useUiStore((state) => state.notify)
   const [checking, setChecking] = useState(false)
-  const [downloading, setDownloading] = useState(false)
   const [confirmImport, setConfirmImport] = useState(false)
+  const shown = progress?.state === 'downloading' ? describeProgress(progress) : null
 
   const check = async () => {
     setChecking(true)
@@ -30,13 +32,10 @@ export function AboutSection({ envFileDir }: { envFileDir: string }) {
 
   const autoUpdate = async () => {
     if (!result?.latest) return
-    setDownloading(true)
     try {
-      await downloadAndInstall(result.latest.version)
+      await startAutoUpdate(result.latest.version)
     } catch (error) {
       notify(error instanceof Error ? error.message : String(error), 'danger')
-    } finally {
-      setDownloading(false)
     }
   }
 
@@ -87,20 +86,29 @@ export function AboutSection({ envFileDir }: { envFileDir: string }) {
 
       <div className="divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface">
         <div className="flex items-center justify-between gap-4 px-4 py-3">
-          <div>
+          <div className="min-w-0">
             <div className="text-sm text-fg">检查更新</div>
-            {result ? <div className="text-xs text-fg-muted">{result.message}</div> : null}
+            {shown ? (
+              <div className="mt-1 flex items-center gap-2 text-xs text-fg-muted">
+                <span className="shrink-0">正在下载安装包：{shown.text}（{shown.percent}%），完成后自动安装并重新打开</span>
+                <span className="h-1 w-40 shrink-0 overflow-hidden rounded-full bg-subtle">
+                  <span className="block h-full rounded-full bg-accent transition-[width] duration-300" style={{ width: `${shown.percent}%` }} />
+                </span>
+              </div>
+            ) : result ? (
+              <div className="text-xs text-fg-muted">{result.message}</div>
+            ) : null}
           </div>
           <div className="flex shrink-0 gap-2">
             {result && !result.up_to_date && result.latest ? (
               <>
                 {result.can_apply ? (
-                  <Button variant="primary" size="sm" disabled={downloading} onClick={() => void autoUpdate()}>
+                  <Button variant="primary" size="sm" disabled={shown !== null} onClick={() => void autoUpdate()}>
                     <Download className="h-3.5 w-3.5" />
-                    {downloading ? '下载中' : '自动更新'}
+                    {shown ? `下载中 ${shown.percent}%` : '自动更新'}
                   </Button>
                 ) : null}
-                <Button size="sm" onClick={() => void openPath(result.latest?.download_url ?? '')}>
+                <Button size="sm" disabled={shown !== null} onClick={() => void openPath(result.latest?.download_url ?? '')}>
                   <ExternalLink className="h-3.5 w-3.5" />
                   手动下载
                 </Button>

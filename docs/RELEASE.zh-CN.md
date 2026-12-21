@@ -175,9 +175,9 @@ python -c "from smartaccess.desktop.shell.updater import fetch_latest_release, i
 
 1. 程序启动后在后台请求 `https://api.github.com/repos/SynlysAI/SmartAccess/releases/latest`，取第一个名字匹配 `SmartAccess-Setup-v*.exe` 的附件（设置页「检查更新」也可手动触发）；检查失败静默跳过；
 2. 附件版本高于当前 `__version__` 时顶部横幅提醒（设置入口带红点），提供「自动更新」和「手动下载」；
-3. 下载到 `%TEMP%\SmartAccessUpdates\`，边下边算 sha256，与 GitHub 给出的附件摘要不一致就取消；
+3. 下载到 `%TEMP%\SmartAccessUpdates\`，边下边算 sha256，与 GitHub 给出的附件摘要不一致就取消；下载在后台线程进行，顶部横幅与「关于与更新」页通过 `/api/updates/progress` 轮询显示百分比、已下载/总大小与进度条；
 4. 自动更新只在 Inno Setup 安装版可用——程序目录名为 `SmartAccess`，且里面有 `run_desktop.exe` 和卸载器 `unins000.exe`。便携 zip 解压出来的目录同名但没有卸载器，和源码运行一样只提供手动下载；
-5. 生成 `%TEMP%\SmartAccessUpdates\apply-update.bat`，等主程序退出后以 `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS` 运行新安装包，由 Inno Setup 沿用原安装目录覆盖升级（`.env` 与 `workspace` 不在安装器文件清单里，原样保留），完成后重新启动程序。
+5. 生成 `%TEMP%\SmartAccessUpdates\apply-update.bat`，以无窗口方式运行（不弹黑色命令行窗口），等主程序退出后以 `/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS` 运行新安装包：显示 Inno Setup 安装向导的进度条但不需要任何点击，装完自动关闭；由 Inno Setup 沿用原安装目录覆盖升级（`.env` 与 `workspace` 不在安装器文件清单里，原样保留），完成后重新启动程序。
 
 由此带来的几件事：
 
@@ -216,7 +216,7 @@ python -c "from smartaccess.desktop.shell.updater import fetch_latest_release, i
 - [ ] SmartAccess 已关闭
 - [ ] `build.bat` 成功，`dist/SmartAccess-vX.Y.Z.zip` 与 `dist/SmartAccess-Setup-vX.Y.Z.exe` 已生成
 - [ ] zip 自检通过、顶层是 `SmartAccess/`、必需文件齐全、与上一版对比无意外缺失
-- [ ] 解压后启动冒烟通过，本次改动在产物上点过；安装包静默升级（`/VERYSILENT`）在产物上验过
+- [ ] 解压后启动冒烟通过，本次改动在产物上点过；安装包升级（`/SILENT`，显示进度条、无需点击）在产物上验过
 - [ ] `git switch main` → `git merge --no-ff develop -m "Merge branch 'develop'"` → 推送 main
 - [ ] 在 main 的合并提交上 `git tag -a vX.Y.Z` → 推送 tag
 - [ ] `gh release create vX.Y.Z <Setup exe> <zip> ... --notes-file ... --verify-tag`
