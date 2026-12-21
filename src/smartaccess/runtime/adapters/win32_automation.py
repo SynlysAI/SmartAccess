@@ -23,6 +23,13 @@ from .window_scanner import (
 SW_RESTORE = 9
 MOUSEEVENTF_LEFTDOWN = 0x0002
 MOUSEEVENTF_LEFTUP = 0x0004
+MOUSEEVENTF_RIGHTDOWN = 0x0008
+MOUSEEVENTF_RIGHTUP = 0x0010
+# 鼠标按键对应的按下/抬起事件：left 为左键，right 为右键。
+MOUSE_BUTTON_EVENTS = {
+    "left": (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
+    "right": (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
+}
 VK_CONTROL = 0x11
 VK_MENU = 0x12
 VK_SHIFT = 0x10
@@ -384,6 +391,8 @@ class Win32AutomationProvider:
             self._click_anchor(anchor)
         elif action == "double_click" and anchor is not None:
             self._double_click_anchor(anchor)
+        elif action == "right_click" and anchor is not None:
+            self._right_click_anchor(anchor)
         elif action == "type":
             self._type_text(str(value or ""))
         elif action == "hotkey":
@@ -405,12 +414,24 @@ class Win32AutomationProvider:
 
         self._click_anchor_times(anchor, count=2)
 
-    def _click_anchor_times(self, anchor: AnchorDefinition, *, count: int) -> None:
+    def _right_click_anchor(self, anchor: AnchorDefinition) -> None:
+        """右键单击锚点中心位置。"""
+
+        self._click_anchor_times(anchor, count=1, button="right")
+
+    def _click_anchor_times(
+        self,
+        anchor: AnchorDefinition,
+        *,
+        count: int,
+        button: str = "left",
+    ) -> None:
         """按指定次数点击锚点中心位置。
 
         Args:
             anchor: 待点击的锚点定义。
             count: 点击次数。
+            button: 使用的鼠标按键，left 为左键，right 为右键。
         """
 
         if self._uses_screen_canvas():
@@ -419,7 +440,7 @@ class Win32AutomationProvider:
             screen_x = int(left + roi.x + roi.width / 2)
             screen_y = int(top + roi.y + roi.height / 2)
             self._user32.SetCursorPos(screen_x, screen_y)
-            self._click_current_position(count)
+            self._click_current_position(count, button)
             return
         width, height = self._capture_reference_size()
         roi = resolve_anchor_roi(
@@ -439,18 +460,20 @@ class Win32AutomationProvider:
             rel_y = min(max(rel_y, 0), max(height - 1, 0))
         offset_x, offset_y = self._capture_origin_offset()
         self._user32.SetCursorPos(int(left + rel_x - offset_x), int(top + rel_y - offset_y))
-        self._click_current_position(count)
+        self._click_current_position(count, button)
 
-    def _click_current_position(self, count: int) -> None:
+    def _click_current_position(self, count: int, button: str = "left") -> None:
         """在当前鼠标位置点击指定次数。
 
         Args:
             count: 点击次数。
+            button: 使用的鼠标按键，left 为左键，right 为右键。
         """
 
+        down, up = MOUSE_BUTTON_EVENTS[button]
         for _ in range(max(1, count)):
-            self._user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, None)
-            self._user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, None)
+            self._user32.mouse_event(down, 0, 0, 0, None)
+            self._user32.mouse_event(up, 0, 0, 0, None)
             time.sleep(0.05)
 
     def _capture_reference_size(self) -> tuple[int, int]:

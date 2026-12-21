@@ -114,7 +114,7 @@ MVP 页面：
 
 动作原语：
 
-- `click`：定位到 `action_region` 中心单击；`double_click`：在同一位置执行双击。
+- `click`：定位到 `action_region` 中心单击；`double_click`：在同一位置执行双击；`right_click`：在同一位置执行右键单击。
 - `type`：先聚焦目标锚点，再输入 `value`。
 - `hotkey`：先聚焦目标锚点，再发送组合键。
 - `press_enter`：先聚焦目标锚点，再发送回车。
@@ -296,7 +296,7 @@ MVP 通过标准：
 
 - 至少完成 1 到 3 类典型仪器的单窗口接入样例。
 - 能生成并编辑 `anchors.yaml`、`workflow.yaml`、`platform_adapter.yaml`。
-- 能执行点击、双击、输入、快捷键、回车和默认等待。
+- 能执行点击、双击、右键单击、输入、快捷键、回车和默认等待。
 - 能完成 OCR 命中成功、OCR 超时失败、无观测区域默认等待三类运行路径。
 - 能发布标准工作流到 SpecLabOS 模板中心，并按模板 ID + 版本回拉执行。
 - 能通过设备侧四个 FastAPI 基线接口完成健康检查、触发、执行和状态查询。

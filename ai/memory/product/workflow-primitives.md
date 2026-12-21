@@ -2,12 +2,14 @@
 
 - `scope`: SmartAccess 运行时允许使用的基础工作流动作和等待语义。
 - `source_of_truth`: `docs/PRD.zh-CN.md`, `docs/contracts/interfaces.md`
-- `last_reviewed`: 2026-07-21
+- `last_reviewed`: 2026-12-21
 - `related_contracts`: `workflow.yaml`, `anchors.yaml`, `run_trace.jsonl`
 
 ## 原语集合
 
 - `click`
+- `double_click`
+- `right_click`
 - `type`
 - `hotkey`
 - `press_enter`
@@ -16,7 +18,7 @@
 
 ## 动作语义
 
-- `click` 点击目标锚点 `action_region` 中心；双击用两个连续 `click` 步骤表达。
+- `click` / `double_click` / `right_click` 在目标锚点 `action_region` 中心左键单击 / 双击 / 右键单击。
 - `type` / `hotkey` / `press_enter` 必须先聚焦目标锚点，再输入或按键。
 - `type` 步骤的 `input_mode` 默认为 `free`，直接使用 `value`。
 - `type` 步骤可声明 `input_mode: incrementing` 和 `increment_rule`，运行时解析为真实输入值，不修改原始 workflow。

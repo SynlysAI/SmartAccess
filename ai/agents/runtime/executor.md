@@ -30,6 +30,6 @@
 
 ## v2 动作语义
 
-- `click`：点击 `action_region` 中心；双击由两个连续 `click` 步骤表达。
+- `click` / `double_click` / `right_click`：在 `action_region` 中心左键单击 / 双击 / 右键单击。
 - `type` / `hotkey` / `press_enter`：先聚焦目标锚点，再输入或按键。
 - 所有动作都必须记录 `session_id`、`workflow_id`、`step_id`、`anchor_id`、动作类型、输入摘要和截图引用。

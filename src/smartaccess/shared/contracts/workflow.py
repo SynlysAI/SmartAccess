@@ -11,6 +11,7 @@ from .base import ContractModel, FlexibleContractModel, NonEmptyStr
 SIMPLIFIED_WORKFLOW_ACTIONS: tuple[str, ...] = (
     "click",
     "double_click",
+    "right_click",
     "type",
     "hotkey",
     "press_enter",
@@ -23,6 +24,7 @@ DEFAULT_OCR_POLL_INTERVAL_SECONDS = 0.5
 EXECUTABLE_WORKFLOW_ACTIONS: tuple[str, ...] = (
     "click",
     "double_click",
+    "right_click",
     "type",
     "hotkey",
     "press_enter",
@@ -99,6 +101,7 @@ class WorkflowStep(FlexibleContractModel):
     action: Literal[
         "click",
         "double_click",
+        "right_click",
         "type",
         "hotkey",
         "press_enter",
