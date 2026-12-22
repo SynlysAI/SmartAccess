@@ -369,6 +369,8 @@ def _build_platform(settings: AppSettings):
         return SpecLabOSPlatformClient(
             base_url=settings.speclabos_base_url,
             api_key=settings.speclabos_api_key,
+            # 登录成功后 token 写进同一个 settings 对象，provider 保证每次请求取最新值
+            api_key_provider=lambda: settings.speclabos_api_key,
             timeout_seconds=settings.speclabos_timeout_seconds,
         )
     return StubPlatformClient()

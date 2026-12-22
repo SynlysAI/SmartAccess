@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -30,11 +31,14 @@ class SpecLabOSPlatformClient:
         *,
         base_url: str,
         api_key: str | None = None,
+        api_key_provider: Callable[[], str | None] | None = None,
         timeout_seconds: float = 20.0,
         endpoints: dict[str, str] | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/") + "/"
         self._api_key = api_key
+        # 登录 token 在客户端建好之后才写进 settings，provider 让每次请求都取最新值
+        self._api_key_provider = api_key_provider
         self._timeout = timeout_seconds
         # SpecLabOS 是内网服务，强制直连，避免 Windows 系统代理把
         # 内网请求绕到代理软件（如 Clash）导致每个请求多出数秒延迟
@@ -353,6 +357,22 @@ class SpecLabOSPlatformClient:
         parts.append(f"\r\n--{boundary}--\r\n".encode("utf-8"))
         return b"".join(parts), f"multipart/form-data; boundary={boundary}"
 
+    def _current_api_key(self) -> str | None:
+        """取本次请求要用的令牌。
+
+        静态 api_key 优先（与 apply_login 保留静态令牌的语义一致）；
+        没有静态令牌时才向 provider 取最新值（登录后写进 settings 的 token）。
+
+        Returns:
+            令牌字符串；两者都没有时返回 None。
+        """
+
+        if self._api_key:
+            return self._api_key
+        if self._api_key_provider is None:
+            return None
+        return self._api_key_provider()
+
     def _request(self, method: str, path: str, payload: dict[str, Any] | None = None) -> Any:
         """发送 JSON 请求并解析响应。
 
@@ -394,8 +414,9 @@ class SpecLabOSPlatformClient:
         headers = {"Accept": "application/json"}
         if content_type:
             headers["Content-Type"] = content_type
-        if self._api_key:
-            headers["Authorization"] = f"Bearer {self._api_key}"
+        api_key = self._current_api_key()
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
         req = Request(url, data=body, headers=headers, method=method)
         try:
             with self._opener.open(req, timeout=self._timeout) as resp:  # noqa: S310 - user-configured local/API endpoint
