@@ -11,9 +11,9 @@ __all__ = [
 ]
 
 APP_NAME = "SmartAccess"
-__version__ = "2.0.2"
+__version__ = "2.0.3"
 RELEASE_CHANNEL = "正式版"
-RELEASE_DATE = "2026年12月22日"
+RELEASE_DATE = "2026年12月23日"
 
 
 def _format_version(version: str) -> str:
