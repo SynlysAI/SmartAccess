@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any, BinaryIO, Iterator
 from uuid import uuid4
 
@@ -213,25 +214,80 @@ def _build_multipart_stream(
 class DataHubClient:
     """将本地采集文件上传到 SmartDataHub 中心服务。"""
 
-    def __init__(self, config: ServerConfig) -> None:
+    def __init__(
+        self,
+        config: ServerConfig,
+        *,
+        api_token_provider: Callable[[], str] | None = None,
+        reauthenticate: Callable[[str | None], str | None] | None = None,
+    ) -> None:
         """初始化中心服务客户端。
 
         Args:
             config: 中心服务连接配置。
+            api_token_provider: 每次上传时取最新令牌的回调；为空时沿用配置里的令牌。
+            reauthenticate: 上传遇到 401 时换取新令牌的回调；为空时不重试。
         """
 
         self._config = config
         self._session = requests.Session()
-        self._session.headers.update({"Authorization": f"Bearer {config.api_token}"})
+        self._api_token_provider = api_token_provider
+        self._reauthenticate = reauthenticate
+
+    def _current_token(self) -> str:
+        """取本次上传要用的令牌。
+
+        Returns:
+            provider 取到的最新令牌；provider 为空或没取到令牌时返回配置里的令牌。
+        """
+
+        if self._api_token_provider is not None:
+            token = str(self._api_token_provider() or "").strip()
+            if token:
+                return token
+        return self._config.api_token.strip()
 
     def upload_file(self, item: UploadQueueItem) -> dict[str, Any]:
         """上传单个队列文件，并返回中心服务响应。
+
+        每次上传都现取最新令牌；遇到 401 时换取新令牌并重试一次，重试仍失败按原有
+        失败语义抛出（由上传工作器记一次失败并按最大重试次数决定是否终止）。
 
         Args:
             item: 待上传文件队列条目。
 
         Returns:
             中心服务返回的 JSON 数据。
+        """
+
+        token = self._current_token()
+        try:
+            response = self._post(item, token)
+        except requests.HTTPError as exc:
+            if (
+                self._reauthenticate is None
+                or exc.response is None
+                or exc.response.status_code != 401
+            ):
+                raise
+            refreshed = self._reauthenticate(token)
+            if not refreshed:
+                raise
+            response = self._post(item, refreshed)
+        return response.json() if response.content else {}
+
+    def _post(self, item: UploadQueueItem, token: str) -> requests.Response:
+        """用指定令牌把队列文件流式上传到中心服务。
+
+        Args:
+            item: 待上传文件队列条目。
+            token: 本次上传使用的令牌。
+
+        Returns:
+            中心服务的响应对象（已校验状态码）。
+
+        Raises:
+            requests.HTTPError: 中心服务返回了非 2xx 状态码。
         """
 
         endpoint = f"{self._config.base_url}/api/data/ingest/files"
@@ -246,11 +302,14 @@ class DataHubClient:
             response = self._session.post(
                 endpoint,
                 data=body,
-                headers={"Content-Type": content_type},
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Content-Type": content_type,
+                },
                 timeout=self._config.timeout_seconds,
             )
         response.raise_for_status()
-        return response.json() if response.content else {}
+        return response
 
     @staticmethod
     def _build_metadata(item: UploadQueueItem) -> dict[str, Any]:

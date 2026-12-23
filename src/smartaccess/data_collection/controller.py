@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -66,6 +67,8 @@ class CollectionController:
         upload_existing: bool,
         force_upload_existing: bool,
         operator: str = "",
+        api_token_provider: Callable[[], str] | None = None,
+        reauthenticate: Callable[[str | None], str | None] | None = None,
     ) -> None:
         """启动监听器和上传工作器。
 
@@ -74,6 +77,8 @@ class CollectionController:
             upload_existing: 是否先扫描当前已有的数据。
             force_upload_existing: 是否强制重置历史数据的上传状态。
             operator: 启动采集时 SmartAccess 的登录用户名，随数据上报平台。
+            api_token_provider: 每次上传时取最新令牌的回调；为空时沿用配置里的令牌。
+            reauthenticate: 上传遇到 401 时换取新令牌的回调；为空时不重试。
 
         Raises:
             RuntimeError: 采集器已经运行。
@@ -109,7 +114,11 @@ class CollectionController:
             ]
             uploader = UploadWorker(
                 queue=queue,
-                client=DataHubClient(config.server),
+                client=DataHubClient(
+                    config.server,
+                    api_token_provider=api_token_provider,
+                    reauthenticate=reauthenticate,
+                ),
                 retry_interval_seconds=config.queue.retry_interval_seconds,
                 max_retry_count=config.queue.max_retry_count,
             )

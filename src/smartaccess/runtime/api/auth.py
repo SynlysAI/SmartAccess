@@ -6,7 +6,12 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
 from smartaccess.runtime.api.deps import attach_runtime
-from smartaccess.shared.auth import AuthError, apply_login, login
+from smartaccess.shared.auth import (
+    AuthError,
+    apply_login,
+    login,
+    remember_login_credentials,
+)
 from smartaccess.shared.platform_auth import platform_auth_state
 
 router = APIRouter(prefix="/api/auth")
@@ -76,6 +81,8 @@ def login_endpoint(payload: LoginRequest, request: Request) -> dict:
     except AuthError as exc:
         raise HTTPException(status_code=exc.status if exc.status >= 400 else 400, detail=str(exc)) from exc
     apply_login(settings, result)
+    # 账号密码加密保存到本机，平台令牌过期（401）时用它自动重新登录；保存失败不影响本次登录
+    remember_login_credentials(username, payload.password)
 
     builder: RuntimeBuilder | None = getattr(request.app.state, "runtime_builder", None)
     if builder is None:

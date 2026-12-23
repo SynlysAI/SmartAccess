@@ -3,15 +3,28 @@
 from __future__ import annotations
 
 import json
+import threading
+import time
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
+from smartaccess.shared.config.credentials import load_credentials, save_credentials
 from smartaccess.shared.config.settings import AppSettings
 from smartaccess.shared.logging import get_logger
 from smartaccess.shared.platform_auth import platform_auth_state
 
 REGISTER_URL = "/api/smartaccess/nodes/register"
 LOGIN_URL = "/api/v1/auth/login"
+
+# 自动重新登录的冷却时间：同一进程内两次重新登录尝试至少间隔这么多秒，
+# 避免令牌失效期间多个后台任务反复刷平台的登录接口
+RELOGIN_COOLDOWN_SECONDS = 60.0
+
+# 自动重新登录的进程内状态；锁保证同一时刻只有一个线程去重新登录，其余线程等它换好令牌
+RELOGIN_LOCK = threading.Lock()
+LAST_RELOGIN_ATTEMPT: float | None = None
+# 保存的账号密码已被平台明确拒绝（密码改了或账号被禁），直到用户手动重新登录前不再重试
+CREDENTIALS_REJECTED = False
 
 
 class AuthError(Exception):
@@ -173,3 +186,76 @@ def apply_login(settings: AppSettings, result: dict) -> None:
     settings.platform_provider = "real"
     platform_auth_state.clear()
     get_logger().info("用户 %s 登录成功", settings.speclabos_username)
+
+
+def remember_login_credentials(username: str, password: str) -> None:
+    """手动登录成功后加密保存账号密码，并重置自动重新登录的冷却与拒绝状态。
+
+    保存失败不影响登录本身：此时平台令牌过期后仍按原行为提示用户重新登录。
+
+    Args:
+        username: 门户用户名。
+        password: 门户密码。
+    """
+
+    global LAST_RELOGIN_ATTEMPT, CREDENTIALS_REJECTED
+    with RELOGIN_LOCK:
+        LAST_RELOGIN_ATTEMPT = None
+        CREDENTIALS_REJECTED = False
+    save_credentials(username, password)
+
+
+def relogin_after_unauthorized(
+    settings: AppSettings,
+    failed_token: str | None = None,
+) -> str | None:
+    """平台返回 401 后，用本机保存的账号密码自动重新登录换取新令牌。
+
+    只在配置了平台地址、没有静态 API Key 且本机存有账号密码时才会重新登录。
+    同一进程内两次尝试至少间隔 RELOGIN_COOLDOWN_SECONDS 秒；账号密码被平台明确
+    拒绝（401/403）后不再重试，直到用户手动重新登录。
+
+    Args:
+        settings: 应用配置。
+        failed_token: 被平台拒绝的令牌；用于识别其他线程已经换好的新令牌。
+
+    Returns:
+        可用于重试的新令牌；不需要或无法重新登录时返回 None。
+    """
+
+    global LAST_RELOGIN_ATTEMPT, CREDENTIALS_REJECTED
+    if (settings.speclabos_api_key or "").strip():
+        # 静态 Key 永不过期且优先级最高，401 只能说明它被平台拒绝，重新登录无济于事
+        return None
+    if not (settings.speclabos_base_url or "").strip():
+        return None
+
+    with RELOGIN_LOCK:
+        current = settings.platform_api_key()
+        if failed_token and current and current != failed_token:
+            # 等锁期间别的线程已经重新登录，本次请求直接改用新令牌
+            return current
+        if CREDENTIALS_REJECTED:
+            return None
+        now = time.monotonic()
+        if (
+            LAST_RELOGIN_ATTEMPT is not None
+            and now - LAST_RELOGIN_ATTEMPT < RELOGIN_COOLDOWN_SECONDS
+        ):
+            return None
+        saved = load_credentials()
+        if saved is None:
+            return None
+        username, password = saved
+        LAST_RELOGIN_ATTEMPT = now
+        try:
+            result = login(settings, username, password)
+        except AuthError as exc:
+            if exc.status in (401, 403):
+                CREDENTIALS_REJECTED = True
+            get_logger().warning("平台 401 后自动重新登录失败: %s", exc)
+            platform_auth_state.mark_unauthorized(source="自动重新登录", detail=str(exc))
+            return None
+        apply_login(settings, result)
+        get_logger().info("平台 401 后已自动重新登录并换取新令牌")
+        return settings.platform_api_key() or None

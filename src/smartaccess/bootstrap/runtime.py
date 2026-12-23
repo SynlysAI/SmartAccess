@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from functools import partial
 
 import pika
 
@@ -39,6 +40,7 @@ from smartaccess.runtime.orchestration import (
     Orchestrator,
     RecoveryEngine,
 )
+from smartaccess.shared.auth import relogin_after_unauthorized
 from smartaccess.shared.config import paths
 from smartaccess.shared.config.settings import AppSettings
 from smartaccess.shared.events.bus import EventBus
@@ -381,6 +383,8 @@ def _build_platform(settings: AppSettings):
             # 登录 token 在客户端建好之后才写进 settings，provider 保证每次请求取最新值
             # （静态 Key 优先，其次最近一次登录的 token）
             api_key_provider=settings.platform_api_key,
+            # 平台返回 401 时用本机保存的账号密码自动重新登录，成功后重试这一次请求
+            reauthenticate=partial(relogin_after_unauthorized, settings),
             timeout_seconds=settings.speclabos_timeout_seconds,
         )
     return StubPlatformClient()

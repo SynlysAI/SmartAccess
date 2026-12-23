@@ -19,6 +19,8 @@ from smartaccess.data_collection.config import (
 )
 from smartaccess.data_collection.controller import CollectionController
 from smartaccess.runtime.api.deps import get_facade
+from smartaccess.shared.auth import relogin_after_unauthorized
+from smartaccess.shared.config.settings import AppSettings
 
 router = APIRouter(prefix="/api/collection")
 
@@ -50,7 +52,7 @@ def _with_environment(
     base_url = (settings.speclabos_base_url or "").strip().rstrip("/")
     # DataHub 接口同时接受专用 Key 与用户登录 token；优先专用 Key，没有就用平台令牌
     # （静态 Key 优先，其次最近一次登录的 token），这样普通用户只需账号密码登录即可上传数据
-    api_token = (settings.speclabos_datahub_key or settings.platform_api_key()).strip()
+    api_token = _current_api_token(settings)
     if require_values and not device_id:
         raise ValueError("请先在系统设置中填写执行端设备 ID")
     if require_values and not base_url:
@@ -62,6 +64,39 @@ def _with_environment(
         collector=replace(config.collector, device_id=device_id),
         server=replace(config.server, base_url=base_url, api_token=api_token),
     )
+
+
+def _current_api_token(settings: AppSettings) -> str:
+    """取采集上传当前应使用的令牌。
+
+    Args:
+        settings: 应用配置。
+
+    Returns:
+        DataHub 专用 Key 优先，其次平台令牌（静态 Key 优先，再其次最近一次登录的 token）。
+    """
+
+    return (settings.speclabos_datahub_key or settings.platform_api_key()).strip()
+
+
+def _make_reauthenticate(settings: AppSettings):
+    """构造采集上传遇到 401 时换取新令牌的回调。
+
+    Args:
+        settings: 应用配置。
+
+    Returns:
+        接收被拒绝的令牌、返回新令牌的回调；无法刷新时返回 None。
+    """
+
+    def _reauthenticate(failed_token: str | None) -> str | None:
+        datahub_key = (settings.speclabos_datahub_key or "").strip()
+        if datahub_key and failed_token == datahub_key:
+            # 被拒绝的是静态 DataHub Key，重新登录换不了它
+            return None
+        return relogin_after_unauthorized(settings, failed_token)
+
+    return _reauthenticate
 
 
 def _config_to_dict(config: CollectionConfig) -> dict:
@@ -173,11 +208,15 @@ def start(payload: CollectionStartRequest, request: Request) -> dict:
         else default_config(get_facade(request).workspace_dir(), "")
     )
     config = _with_environment(request, config, require_values=True)
+    settings = get_facade(request).settings()
     _controller(request).start(
         config,
         upload_existing=payload.upload_existing,
         force_upload_existing=payload.force_upload_existing,
-        operator=get_facade(request).settings().speclabos_username,
+        operator=settings.speclabos_username,
+        # 每次上传现取最新令牌；遇到 401 时自动重新登录并重试一次
+        api_token_provider=lambda: _current_api_token(settings),
+        reauthenticate=_make_reauthenticate(settings),
     )
     return {"ok": True}
 
