@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Play, Plus, Square } from 'lucide-react'
+import { FolderOpen, Play, Plus, Square } from 'lucide-react'
 import { Badge, StatusDot } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Card, CardHeader } from '../../components/ui/Card'
@@ -63,6 +63,7 @@ function WatcherDialog({
   const [form, setForm] = useState<WatcherDraft | null>(null)
   const [patternsTouched, setPatternsTouched] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [picking, setPicking] = useState(false)
   useEffect(() => {
     setForm(draft)
     setPatternsTouched(false)
@@ -70,6 +71,20 @@ function WatcherDialog({
   }, [draft])
 
   const patch = (next: Partial<WatcherDraft>) => setForm((current) => (current ? { ...current, ...next } : current))
+
+  /** 打开系统目录选择框，把选中的目录回填到「目录」输入框；取消时保留原值，手动输入不受影响。 */
+  const browse = async () => {
+    setPicking(true)
+    setError(null)
+    try {
+      const result = await api.post<{ path: string | null }>('/api/shell/pick-path', { kind: 'dir', title: '选择监听目录' })
+      if (result.path) patch({ path: result.path })
+    } catch (error) {
+      setError(error instanceof Error ? error.message : String(error))
+    } finally {
+      setPicking(false)
+    }
+  }
 
   return (
     <Dialog
@@ -116,8 +131,21 @@ function WatcherDialog({
               </Select>
             </Field>
           </div>
-          <Field label="目录">
-            <Input value={form.path} onChange={(event) => patch({ path: event.target.value })} placeholder="要监听的文件或目录" />
+          <Field label="目录" hint="可手动输入路径，也可点「浏览…」在文件浏览器中选择目录">
+            <div className="flex gap-2">
+              <Input
+                value={form.path}
+                onChange={(event) => {
+                  setError(null)
+                  patch({ path: event.target.value })
+                }}
+                placeholder="要监听的文件或目录"
+              />
+              <Button variant="default" className="shrink-0" disabled={picking} onClick={() => void browse()}>
+                <FolderOpen className="h-4 w-4" />
+                浏览…
+              </Button>
+            </div>
           </Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="类型">
