@@ -8,7 +8,13 @@ import time
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
 
-from smartaccess.shared.config.credentials import load_credentials, save_credentials
+from smartaccess.shared.config.credentials import (
+    LOGIN_METHOD_OPENEVA,
+    LOGIN_METHOD_PORTAL,
+    load_active_method,
+    load_credentials,
+    save_credentials,
+)
 from smartaccess.shared.config.settings import AppSettings
 from smartaccess.shared.logging import get_logger
 from smartaccess.shared.platform_auth import platform_auth_state
@@ -26,9 +32,11 @@ RELOGIN_COOLDOWN_SECONDS = 60.0
 # 自动重新登录的进程内状态；锁保证同一时刻只有一个线程去重新登录，其余线程等它换好令牌
 RELOGIN_LOCK = threading.Lock()
 LAST_RELOGIN_ATTEMPT: float | None = None
-# 保存的账号密码已被平台明确拒绝（密码改了或账号被禁），或当前登录身份不是门户账号
+# 保存的账号密码已被平台明确拒绝（密码改了或账号被禁），或本次登录的密码没能保存
 # （见 disable_auto_relogin），直到用户手动重新登录前不再重试
 CREDENTIALS_REJECTED = False
+# 本进程内最近一次成功登录的方式；为空时以凭据文件里记录的方式为准
+CURRENT_LOGIN_METHOD: str | None = None
 
 
 class AuthError(Exception):
@@ -283,30 +291,41 @@ def apply_login(settings: AppSettings, result: dict) -> None:
     get_logger().info("用户 %s 登录成功", settings.speclabos_username)
 
 
-def remember_login_credentials(username: str, password: str) -> None:
-    """手动登录成功后加密保存账号密码，并重置自动重新登录的冷却与拒绝状态。
+def remember_login_credentials(
+    account: str,
+    password: str,
+    method: str = LOGIN_METHOD_PORTAL,
+) -> bool:
+    """手动登录成功后按登录方式加密保存账号密码，并重置自动重新登录的冷却与拒绝状态。
 
-    保存失败不影响登录本身：此时平台令牌过期后仍按原行为提示用户重新登录。
+    保存失败不影响登录本身：此时停用自动重新登录，平台令牌过期后提示用户手动重新登录，
+    不会用旧密码或别的账号悄悄换掉当前身份。
 
     Args:
-        username: 门户用户名。
-        password: 门户密码。
+        account: 门户用户名或 OpenEVA 邮箱。
+        password: 登录密码。
+        method: 登录方式，门户账号或 OpenEVA 账号。
+
+    Returns:
+        凭据保存成功返回 True；保存失败返回 False。
     """
 
-    global LAST_RELOGIN_ATTEMPT, CREDENTIALS_REJECTED
+    global LAST_RELOGIN_ATTEMPT, CREDENTIALS_REJECTED, CURRENT_LOGIN_METHOD
     with RELOGIN_LOCK:
         LAST_RELOGIN_ATTEMPT = None
         CREDENTIALS_REJECTED = False
-    save_credentials(username, password)
+        CURRENT_LOGIN_METHOD = method
+    if save_credentials(account, password, method):
+        return True
+    # 这次登录的密码没落盘：停用自动重新登录，退回提示用户手动重新登录
+    disable_auto_relogin()
+    return False
 
 
 def disable_auto_relogin() -> None:
     """停用基于本机保存账号密码的自动重新登录。
 
-    自动重新登录只会用「用户名 + 密码」调统一门户登录接口，而 OpenEVA 登录用的是邮箱，
-    保存下来也无法用于自动续期；若保留此前保存的门户账号，OpenEVA 登录的令牌过期后
-    会自动换回上一个门户账号，与当前登录身份不符。这里只停用、不删除已保存的凭据，
-    下次用门户账号手动登录时会重新启用。
+    只停用、不删除已保存的凭据；下次手动登录成功后会重新启用。
     """
     global LAST_RELOGIN_ATTEMPT, CREDENTIALS_REJECTED
     with RELOGIN_LOCK:
@@ -314,15 +333,31 @@ def disable_auto_relogin() -> None:
         CREDENTIALS_REJECTED = True
 
 
+def current_login_method() -> str:
+    """返回当前登录方式：进程内最近一次成功登录优先，其次凭据文件里记录的方式。
+
+    凭据会跨重启保留，但当前身份由最近一次成功登录决定，所以进程内记录优先于
+    凭据文件；进程刚启动、还没登录过时以凭据文件里记录的方式为准。
+
+    Returns:
+        登录方式标识（门户账号或 OpenEVA 账号）。
+    """
+
+    if CURRENT_LOGIN_METHOD:
+        return CURRENT_LOGIN_METHOD
+    return load_active_method()
+
+
 def relogin_after_unauthorized(
     settings: AppSettings,
     failed_token: str | None = None,
 ) -> str | None:
-    """平台返回 401 后，用本机保存的账号密码自动重新登录换取新令牌。
+    """平台返回 401 后，用本机保存的账号密码按当前登录方式自动重新登录换取新令牌。
 
-    只在配置了平台地址、没有静态 API Key 且本机存有账号密码时才会重新登录。
-    同一进程内两次尝试至少间隔 RELOGIN_COOLDOWN_SECONDS 秒；账号密码被平台明确
-    拒绝（401/403）后不再重试，直到用户手动重新登录。
+    只在配置了平台地址、没有静态 API Key 且本机存有当前登录方式的账号密码时才会重新登录：
+    门户账号走 login()，OpenEVA 账号走 plane_login()。同一进程内两次尝试至少间隔
+    RELOGIN_COOLDOWN_SECONDS 秒（plane 侧按每分钟每 IP 限流，自动重登必须受这个冷却保护）；
+    账号密码被平台明确拒绝（401/403）后不再重试，直到用户手动重新登录。
 
     Args:
         settings: 应用配置。
@@ -332,7 +367,7 @@ def relogin_after_unauthorized(
         可用于重试的新令牌；不需要或无法重新登录时返回 None。
     """
 
-    global LAST_RELOGIN_ATTEMPT, CREDENTIALS_REJECTED
+    global LAST_RELOGIN_ATTEMPT, CREDENTIALS_REJECTED, CURRENT_LOGIN_METHOD
     if (settings.speclabos_api_key or "").strip():
         # 静态 Key 永不过期且优先级最高，401 只能说明它被平台拒绝，重新登录无济于事
         return None
@@ -352,13 +387,17 @@ def relogin_after_unauthorized(
             and now - LAST_RELOGIN_ATTEMPT < RELOGIN_COOLDOWN_SECONDS
         ):
             return None
-        saved = load_credentials()
+        method = current_login_method()
+        saved = load_credentials(method)
         if saved is None:
             return None
-        username, password = saved
+        account, password = saved
         LAST_RELOGIN_ATTEMPT = now
         try:
-            result = login(settings, username, password)
+            if method == LOGIN_METHOD_OPENEVA:
+                result = plane_login(settings, account, password)
+            else:
+                result = login(settings, account, password)
         except AuthError as exc:
             if exc.status in (401, 403):
                 CREDENTIALS_REJECTED = True
@@ -366,5 +405,6 @@ def relogin_after_unauthorized(
             platform_auth_state.mark_unauthorized(source="自动重新登录", detail=str(exc))
             return None
         apply_login(settings, result)
+        CURRENT_LOGIN_METHOD = method
         get_logger().info("平台 401 后已自动重新登录并换取新令牌")
         return settings.platform_api_key() or None

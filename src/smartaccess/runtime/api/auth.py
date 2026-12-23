@@ -9,10 +9,13 @@ from smartaccess.runtime.api.deps import attach_runtime
 from smartaccess.shared.auth import (
     AuthError,
     apply_login,
-    disable_auto_relogin,
     login,
     plane_login,
     remember_login_credentials,
+)
+from smartaccess.shared.config.credentials import (
+    LOGIN_METHOD_OPENEVA,
+    LOGIN_METHOD_PORTAL,
 )
 from smartaccess.shared.platform_auth import platform_auth_state
 
@@ -129,7 +132,7 @@ def login_endpoint(payload: LoginRequest, request: Request) -> dict:
         raise HTTPException(status_code=exc.status if exc.status >= 400 else 400, detail=str(exc)) from exc
     apply_login(settings, result)
     # 账号密码加密保存到本机，平台令牌过期（401）时用它自动重新登录；保存失败不影响本次登录
-    remember_login_credentials(username, payload.password)
+    remember_login_credentials(username, payload.password, LOGIN_METHOD_PORTAL)
 
     return _attach_runtime_after_login(request, settings)
 
@@ -164,9 +167,9 @@ def plane_login_endpoint(payload: PlaneLoginRequest, request: Request) -> dict:
     except AuthError as exc:
         raise HTTPException(status_code=exc.status if exc.status >= 400 else 400, detail=str(exc)) from exc
     apply_login(settings, result)
-    # OpenEVA 用邮箱登录，保存下来也无法用于自动重新登录（那个接口只认用户名），
-    # 这里停用自动重新登录，避免令牌过期后悄悄换回此前保存的门户账号
-    disable_auto_relogin()
+    # OpenEVA 凭据单独存一条（邮箱 + 密码），平台令牌过期（401）时按当前登录方式走
+    # plane-login 自动重新登录；保存失败不影响本次登录，只是退回提示手动重新登录
+    remember_login_credentials(email, payload.password, LOGIN_METHOD_OPENEVA)
 
     return _attach_runtime_after_login(request, settings)
 
