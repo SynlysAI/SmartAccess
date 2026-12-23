@@ -9,6 +9,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, Field
 
 from smartaccess.shared.config import paths
+from smartaccess.shared.device_id import detect_machine_device_id
 
 DEFAULT_AI_USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -212,7 +213,10 @@ class AppSettings(BaseModel):
             process_executor_provider=(
                 _get("SMARTACCESS_PROCESS_EXECUTOR_PROVIDER", "stub") or "stub"
             ),
-            device_id=_get("SMARTACCESS_DEVICE_ID", "") or "",
+            # 未配置执行端设备 ID 时默认取本机检测值（pc-用户名-机器名）：
+            # 首次启动不用先手工填写就能登录，已配置的值原样保留
+            device_id=(_get("SMARTACCESS_DEVICE_ID", "") or "").strip()
+            or detect_machine_device_id(),
             rabbitmq_host=(
                 _get("SMARTACCESS_RABBITMQ_HOST", "127.0.0.1") or "127.0.0.1"
             ),

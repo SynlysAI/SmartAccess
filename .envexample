@@ -10,7 +10,8 @@ SMARTACCESS_LOG_LEVEL=INFO
 SMARTACCESS_WORKSPACE_DIR=
 # 自动化提供者：real 真实操作窗口；stub 模拟模式（不截图、不执行真实操作，仅用于测试）
 SMARTACCESS_AUTOMATION_PROVIDER=real
-# 每台电脑唯一的执行端设备 ID，必填；可在「系统设置」页点「检测本机」自动生成
+# 每台电脑唯一的执行端设备 ID；留空则自动使用本机检测值（pc-用户名-机器名），
+# 也可在「系统设置」页点「检测本机」自动生成
 SMARTACCESS_DEVICE_ID=
 
 # ---- OCR 模式：local / paddleocr-vl / paddlex ----

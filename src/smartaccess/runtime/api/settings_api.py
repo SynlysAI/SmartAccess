@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import getpass
-import re
-import socket
 import time
 from pathlib import Path
 
@@ -13,6 +10,7 @@ from pydantic import BaseModel
 
 from smartaccess.runtime.api.deps import get_facade
 from smartaccess.shared.config.settings import AppSettings
+from smartaccess.shared.device_id import detect_machine_device_id
 
 router = APIRouter(prefix="/api/settings")
 
@@ -191,22 +189,11 @@ def reset_settings(request: Request) -> dict:
     return {"ok": True}
 
 
-def _suggest_device_id() -> str:
-    """按「pc-用户名-机器名」生成执行端设备 ID 建议。
-
-    Returns:
-        只含字母、数字、点、下划线与连字符的建议值。
-    """
-
-    raw = f"pc-{getpass.getuser()}-{socket.gethostname()}"
-    return re.sub(r"[^A-Za-z0-9._-]+", "-", raw).lower()
-
-
 @router.get("/suggest-device-id")
 def suggest_device_id() -> dict:
-    """返回执行端设备 ID 建议。"""
+    """返回执行端设备 ID 建议：与未配置时的默认值同一套本机检测规则。"""
 
-    return {"device_id": _suggest_device_id()}
+    return {"device_id": detect_machine_device_id()}
 
 
 class AiTestRequest(BaseModel):
