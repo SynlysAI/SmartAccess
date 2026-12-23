@@ -14,10 +14,14 @@ export function AboutSection({ envFileDir }: { envFileDir: string }) {
   const checkUpdate = useAppStore((state) => state.checkUpdate)
   const startAutoUpdate = useAppStore((state) => state.autoUpdate)
   const progress = useAppStore((state) => state.updateProgress)
+  const starting = useAppStore((state) => state.updateStarting)
   const notify = useUiStore((state) => state.notify)
   const [checking, setChecking] = useState(false)
   const [confirmImport, setConfirmImport] = useState(false)
   const shown = progress?.state === 'downloading' ? describeProgress(progress) : null
+  const done = progress?.state === 'done'
+  // 准备、下载、启动安装三个阶段都不允许再点，避免重复触发
+  const busy = starting || shown !== null || done
 
   const check = async () => {
     setChecking(true)
@@ -95,6 +99,10 @@ export function AboutSection({ envFileDir }: { envFileDir: string }) {
                   <span className="block h-full rounded-full bg-accent transition-[width] duration-300" style={{ width: `${shown.percent}%` }} />
                 </span>
               </div>
+            ) : done ? (
+              <div className="mt-1 text-xs text-fg-muted">安装包下载完成，正在启动安装程序…</div>
+            ) : starting ? (
+              <div className="mt-1 text-xs text-fg-muted">正在准备下载安装包…</div>
             ) : result ? (
               <div className="text-xs text-fg-muted">{result.message}</div>
             ) : null}
@@ -103,18 +111,18 @@ export function AboutSection({ envFileDir }: { envFileDir: string }) {
             {result && !result.up_to_date && result.latest ? (
               <>
                 {result.can_apply ? (
-                  <Button variant="primary" size="sm" disabled={shown !== null} onClick={() => void autoUpdate()}>
+                  <Button variant="primary" size="sm" disabled={busy} onClick={() => void autoUpdate()}>
                     <Download className="h-3.5 w-3.5" />
-                    {shown ? `下载中 ${shown.percent}%` : '自动更新'}
+                    {shown ? `下载中 ${shown.percent}%` : done ? '正在启动安装' : starting ? '准备中' : '自动更新'}
                   </Button>
                 ) : null}
-                <Button size="sm" disabled={shown !== null} onClick={() => void openPath(result.latest?.download_url ?? '')}>
+                <Button size="sm" disabled={busy} onClick={() => void openPath(result.latest?.download_url ?? '')}>
                   <ExternalLink className="h-3.5 w-3.5" />
                   手动下载
                 </Button>
               </>
             ) : null}
-            <Button size="sm" disabled={checking} onClick={() => void check()}>
+            <Button size="sm" disabled={checking || busy} onClick={() => void check()}>
               <RefreshCw className={checking ? 'h-3.5 w-3.5 animate-spin' : 'h-3.5 w-3.5'} />
               {checking ? '检查中' : '检查更新'}
             </Button>

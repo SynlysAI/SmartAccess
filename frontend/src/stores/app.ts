@@ -17,8 +17,10 @@ interface AppState {
   update: UpdateCheck | null
   /** 用户点「稍后」关掉更新横幅；只对本次运行有效，下次启动仍会提醒 */
   updateDismissed: boolean
-  /** 自动更新的下载进度；开始下载后非 null，横幅与设置页共用；失败时停在 error 状态 */
+  /** 自动更新的下载进度；开始下载后非 null，横幅与设置页共用；失败时清空，界面回到可重试状态 */
   updateProgress: UpdateProgress | null
+  /** 已点「自动更新」、后端还在查发布信息并起下载线程；界面据此立刻给出反馈并禁用按钮 */
+  updateStarting: boolean
   loadBootstrap: () => Promise<void>
   /** 网页化登录：成功后重新拉 bootstrap 以进入主界面；错误以消息抛出 */
   login: (username: string, password: string) => Promise<void>
@@ -45,6 +47,7 @@ export const useAppStore = create<AppState>((set) => ({
   update: null,
   updateDismissed: false,
   updateProgress: null,
+  updateStarting: false,
   loadBootstrap: async () => {
     try {
       const bootstrap = await api.get<Bootstrap>('/api/bootstrap')
@@ -82,6 +85,15 @@ export const useAppStore = create<AppState>((set) => ({
   },
   dismissUpdate: () => set({ updateDismissed: true }),
   autoUpdate: async (version) => {
-    await downloadAndInstall(version, (progress) => set({ updateProgress: progress }))
+    set({ updateStarting: true })
+    try {
+      await downloadAndInstall(version, (progress) => set({ updateProgress: progress }))
+    } catch (error) {
+      // 失败（含下载完成后启动安装失败）后清掉进度，界面回到可重试状态，错误信息由调用方提示
+      set({ updateProgress: null })
+      throw error
+    } finally {
+      set({ updateStarting: false })
+    }
   },
 }))
