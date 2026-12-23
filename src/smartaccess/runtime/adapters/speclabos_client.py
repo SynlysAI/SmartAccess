@@ -18,9 +18,11 @@ from uuid import uuid4
 
 from smartaccess.runtime.application.ports import (
     PlatformOffline,
+    PlatformUnauthorized,
     TemplateVersionExists,
     TemplateVersionMissing,
 )
+from smartaccess.shared.platform_auth import platform_auth_state
 
 
 class SpecLabOSPlatformClient:
@@ -423,6 +425,23 @@ class SpecLabOSPlatformClient:
                 raw = resp.read()
         except HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")
+            if exc.code == 401:
+                # 401 是「凭据不被接受」，不是「连不上」：单独抛出，让本地 API 提示重新登录。
+                # 请求发出后令牌已被重新登录替换时，这次 401 属于旧令牌，不记入状态
+                stale = bool(api_key) and api_key != self._current_api_key()
+                newly_detected = (
+                    False
+                    if stale
+                    else platform_auth_state.mark_unauthorized(
+                        source=f"{method} {path}",
+                        detail=detail,
+                    )
+                )
+                raise PlatformUnauthorized(
+                    f"{method} {url} failed: HTTP 401 {detail}",
+                    authenticated=bool(api_key),
+                    newly_detected=newly_detected,
+                ) from exc
             raise PlatformOffline(f"{method} {url} failed: HTTP {exc.code} {detail}") from exc
         except URLError as exc:
             raise PlatformOffline(f"{method} {url} failed: {exc.reason}") from exc

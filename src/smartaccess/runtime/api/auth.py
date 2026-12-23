@@ -7,6 +7,7 @@ from pydantic import BaseModel
 
 from smartaccess.runtime.api.deps import attach_runtime
 from smartaccess.shared.auth import AuthError, apply_login, login
+from smartaccess.shared.platform_auth import platform_auth_state
 
 router = APIRouter(prefix="/api/auth")
 
@@ -99,3 +100,29 @@ def login_endpoint(payload: LoginRequest, request: Request) -> dict:
         "organization": settings.speclabos_user_organization,
     }
     return {"ok": True, "user": user}
+
+
+@router.get("/status")
+def auth_status(request: Request) -> dict:
+    """返回登录状态，以及平台最近是否以 401 拒绝过认证。
+
+    供前端轮询：后台任务（心跳、模板同步等）遇到平台 401 时会记入共享状态，
+    前端据此提示重新登录。
+
+    Args:
+        request: 当前请求。
+
+    Returns:
+        含 logged_in、login_available、platform_unauthorized 与最近一次 401 详情的字典。
+    """
+
+    settings = request.app.state.settings
+    snapshot = platform_auth_state.snapshot()
+    return {
+        "logged_in": bool(settings is not None and settings.speclabos_username),
+        "login_available": bool(settings is not None and settings.speclabos_base_url),
+        "platform_unauthorized": snapshot.unauthorized,
+        "detail": snapshot.detail,
+        "source": snapshot.source,
+        "detected_at": snapshot.detected_at,
+    }

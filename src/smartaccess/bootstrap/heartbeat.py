@@ -15,7 +15,11 @@ import threading
 import uuid
 from typing import Any
 
-from smartaccess.runtime.application.ports import PlatformClient, PlatformOffline
+from smartaccess.runtime.application.ports import (
+    PlatformClient,
+    PlatformOffline,
+    PlatformUnauthorized,
+)
 from smartaccess.shared.config.settings import AppSettings
 
 logger = logging.getLogger(__name__)
@@ -141,6 +145,14 @@ class HeartbeatReporter:
         }
         try:
             ok = bool(self._platform.report_heartbeat(payload))
+        except PlatformUnauthorized as exc:
+            # 平台返回 401：登录 token 已过期或尚未登录。状态由平台客户端记入共享状态，
+            # 前端据此提示重新登录；这里只在首次发现时告警，避免每 30 秒刷一条
+            if exc.newly_detected:
+                logger.warning("心跳上报被平台拒绝（HTTP 401），请重新登录: %s", exc)
+            else:
+                logger.debug("心跳上报仍被平台拒绝（HTTP 401）: %s", exc)
+            return False
         except PlatformOffline as exc:
             logger.debug("心跳上报失败,平台离线: %s", exc)
             return False

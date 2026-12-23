@@ -8,6 +8,8 @@ export interface Bootstrap {
   auth_required: boolean
   login_available: boolean
   logged_in: boolean
+  /** 平台最近一次请求是否被 401 拒绝（登录已过期或尚未登录）；重新登录后清除 */
+  platform_unauthorized: boolean
   user: { username: string; role: string; organization: string } | null
   runtime_ready: boolean
   tray_available: boolean
@@ -15,6 +17,16 @@ export interface Bootstrap {
   host: 'qt' | 'browser'
   workspace_dir: string
   device_id: string
+}
+
+/** /api/auth/status 的响应：登录状态与后台任务记下的平台 401。 */
+export interface AuthStatus {
+  logged_in: boolean
+  login_available: boolean
+  platform_unauthorized: boolean
+  detail: string
+  source: string
+  detected_at: string
 }
 
 export interface RuntimeStatus {

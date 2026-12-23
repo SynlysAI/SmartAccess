@@ -48,9 +48,9 @@ def _with_environment(
     settings = get_facade(request).settings()
     device_id = settings.device_id.strip()
     base_url = (settings.speclabos_base_url or "").strip().rstrip("/")
-    # DataHub 接口同时接受专用 Key 与用户登录 token；优先专用 Key，没有就用登录 token，
-    # 这样普通用户只需账号密码登录即可上传数据
-    api_token = (settings.speclabos_datahub_key or settings.speclabos_api_key or "").strip()
+    # DataHub 接口同时接受专用 Key 与用户登录 token；优先专用 Key，没有就用平台令牌
+    # （静态 Key 优先，其次最近一次登录的 token），这样普通用户只需账号密码登录即可上传数据
+    api_token = (settings.speclabos_datahub_key or settings.platform_api_key()).strip()
     if require_values and not device_id:
         raise ValueError("请先在系统设置中填写执行端设备 ID")
     if require_values and not base_url:

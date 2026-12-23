@@ -14,6 +14,7 @@ from smartaccess import (
 from smartaccess.runtime.api.deps import get_facade
 from smartaccess.runtime.api.schemas import status_to_dict
 from smartaccess.shared.config.settings import AppSettings
+from smartaccess.shared.platform_auth import platform_auth_state
 
 router = APIRouter(prefix="/api")
 
@@ -58,6 +59,7 @@ def bootstrap(request: Request) -> dict:
         "auth_required": auth_required,
         "login_available": bool(settings is not None and settings.speclabos_base_url),
         "logged_in": bool(settings is not None and settings.speclabos_username),
+        "platform_unauthorized": platform_auth_state.snapshot().unauthorized,
         "user": user,
         "runtime_ready": request.app.state.facade is not None,
         "tray_available": bool(shell is not None and shell.tray_available()),

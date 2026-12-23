@@ -9,6 +9,10 @@ interface AppState {
   error: string | null
   /** 首次 bootstrap 尚未返回；为 true 时不要渲染登录页，避免闪一下 */
   booting: boolean
+  /** 平台最近一次请求被 401 拒绝（登录已过期或尚未登录）；只由重新登录成功清除 */
+  platformAuthExpired: boolean
+  /** 登录对话框是否打开；侧栏按钮与「重新登录」提示共用 */
+  loginDialogOpen: boolean
   /** 最近一次检查更新的结果；为 null 表示本次启动还没检查成功 */
   update: UpdateCheck | null
   /** 用户点「稍后」关掉更新横幅；只对本次运行有效，下次启动仍会提醒 */
@@ -18,6 +22,10 @@ interface AppState {
   loadBootstrap: () => Promise<void>
   /** 网页化登录：成功后重新拉 bootstrap 以进入主界面；错误以消息抛出 */
   login: (username: string, password: string) => Promise<void>
+  /** 标记平台登录已过期（API 返回平台 401，或后台心跳/模板同步发现） */
+  setPlatformAuthExpired: (expired: boolean) => void
+  openLoginDialog: () => void
+  closeLoginDialog: () => void
   refreshStatus: () => Promise<void>
   setStatus: (status: RuntimeStatus) => void
   /** 向后端检查最新版本并保存结果；失败以消息抛出，由调用方决定是否提示 */
@@ -32,6 +40,8 @@ export const useAppStore = create<AppState>((set) => ({
   status: null,
   error: null,
   booting: true,
+  platformAuthExpired: false,
+  loginDialogOpen: false,
   update: null,
   updateDismissed: false,
   updateProgress: null,
@@ -40,15 +50,27 @@ export const useAppStore = create<AppState>((set) => ({
       const bootstrap = await api.get<Bootstrap>('/api/bootstrap')
       // 运行时未装配时 /api/status 返回 503，属正常情况
       const status = bootstrap.runtime_ready ? await api.get<RuntimeStatus>('/api/status').catch(() => null) : null
-      set({ bootstrap, status, error: null, booting: false })
+      // 平台 401 一旦出现就保持提示，直到重新登录成功，避免轮询与请求交错时提示闪掉
+      set((state) => ({
+        bootstrap,
+        status,
+        error: null,
+        booting: false,
+        platformAuthExpired: state.platformAuthExpired || bootstrap.platform_unauthorized,
+      }))
     } catch (error) {
       set({ error: error instanceof Error ? error.message : String(error), booting: false })
     }
   },
   login: async (username, password) => {
     await api.post('/api/auth/login', { username, password })
+    // 重新登录成功：后端已换上新 token 并清除过期状态，这里同步关掉提示与登录框
+    set({ platformAuthExpired: false, loginDialogOpen: false })
     await useAppStore.getState().loadBootstrap()
   },
+  setPlatformAuthExpired: (expired) => set({ platformAuthExpired: expired }),
+  openLoginDialog: () => set({ loginDialogOpen: true }),
+  closeLoginDialog: () => set({ loginDialogOpen: false }),
   refreshStatus: async () => {
     const status = await api.get<RuntimeStatus>('/api/status').catch(() => null)
     if (status) set({ status })

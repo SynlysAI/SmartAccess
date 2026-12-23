@@ -18,6 +18,7 @@ from smartaccess.runtime.application.ports import (
     CaptureOutcome,
     OcrReading,
     PlatformClient,
+    PlatformUnauthorized,
     VisionProvider,
     WindowInfo,
     InstrumentProfileDraftGenerator,
@@ -367,6 +368,9 @@ class RuntimeFacade:
                     data,
                     anchors_revision=revision,
                 )
+            except PlatformUnauthorized:
+                # 登录已过期：继续上传只会全部失败，直接交给上层提示重新登录
+                raise
             except Exception as exc:  # noqa: BLE001 - 单个视图截图失败不应中断发布
                 self._logger.warning(
                     "视图截图上传失败: device_id=%s view_id=%s error=%s",
@@ -622,10 +626,19 @@ class RuntimeFacade:
             query=query, status=status, source=source
         )
 
-    def refresh_cloud_templates(self) -> TemplateStats:
-        """刷新云端模板索引。"""
+    def refresh_cloud_templates(self, *, raise_unauthorized: bool = False) -> TemplateStats:
+        """刷新云端模板索引。
 
-        return self._templates.refresh_cloud_index()
+        Args:
+            raise_unauthorized: 平台以 401 拒绝认证时是否向上抛出，供用户主动同步时提示重新登录。
+
+        Returns:
+            刷新后的模板统计。
+        """
+
+        return self._templates.refresh_cloud_index(
+            raise_unauthorized=raise_unauthorized
+        )
 
     def publish_template(self, workflow: WorkflowContract) -> TemplateRecord:
         """发布模板。"""

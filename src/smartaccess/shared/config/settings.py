@@ -53,7 +53,10 @@ class AppSettings(BaseModel):
     deepseek_model: str = Field(default="deepseek-chat")
     deepseek_timeout_seconds: float = Field(default=30.0, gt=0)
     speclabos_base_url: str | None = Field(default=None)
+    # 静态平台 API Key：来自 .env 或设置页高级选项，永不过期，优先级高于登录 token
     speclabos_api_key: str | None = Field(default=None)
+    # 登录后写入的访问 token：只存在内存里，每次登录覆盖旧值，不从环境变量读取
+    speclabos_login_token: str | None = Field(default=None)
     speclabos_datahub_key: str | None = Field(default=None)
     speclabos_username: str = Field(default="")
     speclabos_user_role: str = Field(default="")
@@ -432,4 +435,16 @@ class AppSettings(BaseModel):
         """SpecLabOS 平台配置是否可用。"""
 
         return bool(self.speclabos_base_url)
+
+    def platform_api_key(self) -> str:
+        """返回平台请求实际使用的令牌。
+
+        静态 SPECLABOS_API_KEY 优先（永不过期）；没有静态 Key 时用最近一次登录得到的 token，
+        重新登录后这里立刻是新 token。
+
+        Returns:
+            令牌字符串；静态 Key 与登录 token 都没有时返回空字符串。
+        """
+
+        return (self.speclabos_api_key or self.speclabos_login_token or "").strip()
 

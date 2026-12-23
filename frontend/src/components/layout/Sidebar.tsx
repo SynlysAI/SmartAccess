@@ -1,6 +1,4 @@
-import { useState } from 'react'
 import { Activity, Crosshair, Database, Layers, LayoutDashboard, ListOrdered, LogIn, Minus, PanelLeft, Settings, UserRound, type LucideIcon } from 'lucide-react'
-import { LoginDialog } from '../../features/auth/LoginDialog'
 import { api } from '../../lib/api'
 import { cn } from '../../lib/cn'
 import { useAppStore } from '../../stores/app'
@@ -43,7 +41,7 @@ export function Sidebar({ currentPath, onNavigate }: { currentPath: string; onNa
   const toggleSidebar = useUiStore((state) => state.toggleSidebar)
   const bootstrap = useAppStore((state) => state.bootstrap)
   const notify = useUiStore((state) => state.notify)
-  const [loginOpen, setLoginOpen] = useState(false)
+  const openLoginDialog = useAppStore((state) => state.openLoginDialog)
   const username = bootstrap?.logged_in ? bootstrap.user?.username : ''
   const updateAvailable = useAppStore((state) => state.update?.up_to_date === false)
   const isActive = (path: string) => currentPath === path || currentPath.startsWith(`${path}/`)
@@ -123,19 +121,19 @@ export function Sidebar({ currentPath, onNavigate }: { currentPath: string; onNa
       </nav>
 
       <div className={cn('flex items-center gap-1 border-t border-border p-2', collapsed && 'flex-col')}>
-        <Tooltip content={username || '登录'}>
+        <Tooltip content={username ? `${username}（重新登录 / 切换账号）` : '登录'}>
           <button
             type="button"
             aria-label={username || '登录'}
-            title={username || '登录'}
+            title={username ? `${username}（重新登录 / 切换账号）` : '登录'}
             onClick={() => {
-              if (username) return
               // 没有平台地址就没有可登录的平台，提示先去配置
               if (!bootstrap?.login_available) {
                 notify('请先在系统设置配置平台地址', 'warning')
                 return
               }
-              setLoginOpen(true)
+              // 已登录时也能打开：登录 token 过期后需要重新登录，或换另一个账号
+              openLoginDialog()
             }}
             className={cn('flex h-8 min-w-0 items-center gap-2 rounded-md px-2 text-sm text-fg-muted hover:bg-subtle hover:text-fg', collapsed ? 'w-8 justify-center px-0' : 'flex-1')}
           >
@@ -163,7 +161,6 @@ export function Sidebar({ currentPath, onNavigate }: { currentPath: string; onNa
           </Tooltip>
         ) : null}
       </div>
-      <LoginDialog open={loginOpen} onOpenChange={setLoginOpen} />
     </aside>
   )
 }

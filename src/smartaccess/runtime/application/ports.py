@@ -379,6 +379,33 @@ class PlatformOffline(Exception):
         super().__init__(detail)
 
 
+class PlatformUnauthorized(Exception):
+    """平台以 401 拒绝认证：登录 token 过期或无效，或请求没有带认证信息。
+
+    与 PlatformOffline 分开：401 说明平台是通的，只是凭据不被接受，需要（重新）登录。
+    """
+
+    def __init__(
+        self,
+        detail: str = "platform unauthorized",
+        *,
+        authenticated: bool = True,
+        newly_detected: bool = True,
+    ) -> None:
+        """初始化异常。
+
+        Args:
+            detail: 异常详情（平台返回的原始信息）。
+            authenticated: 请求是否带了认证信息；False 表示压根没带令牌。
+            newly_detected: 这次 401 是否是本进程首次发现平台拒绝认证。
+        """
+
+        self.detail = detail
+        self.authenticated = authenticated
+        self.newly_detected = newly_detected
+        super().__init__(detail)
+
+
 @dataclass(slots=True)
 class WorkflowListEntry:
     """工作流列表 UI 投影。"""

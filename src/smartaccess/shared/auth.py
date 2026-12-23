@@ -8,6 +8,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 from smartaccess.shared.config.settings import AppSettings
 from smartaccess.shared.logging import get_logger
+from smartaccess.shared.platform_auth import platform_auth_state
 
 REGISTER_URL = "/api/smartaccess/nodes/register"
 LOGIN_URL = "/api/v1/auth/login"
@@ -158,17 +159,17 @@ def register_node(settings: AppSettings, token: str) -> None:
 def apply_login(settings: AppSettings, result: dict) -> None:
     """把登录结果写入配置。
 
-    配置了静态 SPECLABOS_API_KEY 时保留静态令牌（永不过期）；
-    登录 token 有有效期，覆盖静态令牌会导致心跳与发布在过期后 401。
+    静态 SPECLABOS_API_KEY 保留（永不过期）且优先于登录 token；
+    登录 token 写进独立字段，每次登录都覆盖旧值，这样过期后重新登录能立刻生效。
 
     Args:
         settings: 应用配置。
         result: login() 的返回值。
     """
-    if not settings.speclabos_api_key:
-        settings.speclabos_api_key = str(result["token"])
+    settings.speclabos_login_token = str(result["token"])
     settings.speclabos_username = str(result["username"])
     settings.speclabos_user_role = str(result.get("role") or "")
     settings.speclabos_user_organization = str(result.get("organization") or "")
     settings.platform_provider = "real"
+    platform_auth_state.clear()
     get_logger().info("用户 %s 登录成功", settings.speclabos_username)

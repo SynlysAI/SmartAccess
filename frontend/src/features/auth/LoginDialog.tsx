@@ -4,12 +4,15 @@ import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { Field, Input } from '../../components/ui/fields'
 import { useAppStore } from '../../stores/app'
+import { useUiStore } from '../../stores/ui'
 
 const REGISTER_URL = 'https://speclabos.xmuzc.com/register'
 
-/** 侧栏触发的账号登录对话框。 */
+/** 账号登录对话框：由侧栏按钮与「重新登录」提示触发，已登录时用于重新登录或切换账号。 */
 export function LoginDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const login = useAppStore((state) => state.login)
+  const loggedIn = useAppStore((state) => state.bootstrap?.logged_in ?? false)
+  const notify = useUiStore((state) => state.notify)
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -29,9 +32,11 @@ export function LoginDialog({ open, onOpenChange }: { open: boolean; onOpenChang
     }
     setBusy(true)
     setError('')
+    const wasExpired = useAppStore.getState().platformAuthExpired
     try {
       await login(name, password)
       setPassword('')
+      if (wasExpired) notify('已重新登录，平台访问已恢复', 'success')
       onOpenChange(false)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -46,7 +51,11 @@ export function LoginDialog({ open, onOpenChange }: { open: boolean; onOpenChang
       open={open}
       onOpenChange={onOpenChange}
       title="登录 SpecLabOS"
-      description="使用统一门户账号登录后，才能发布设备和工作流。"
+      description={
+        loggedIn
+          ? '重新登录或切换账号：登录成功后会用新令牌替换旧的登录令牌。'
+          : '使用统一门户账号登录后，才能发布设备和工作流。'
+      }
       width="max-w-sm"
       footer={
         <>

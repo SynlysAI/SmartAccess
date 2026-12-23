@@ -70,9 +70,11 @@ def publish(payload: PublishTemplateRequest, request: Request) -> dict:
 
 @router.post("/sync-cloud")
 def sync_cloud(request: Request) -> dict:
-    """同步云端模板索引。"""
+    """同步云端模板索引；平台以 401 拒绝认证时由统一错误处理返回「登录已过期」。"""
 
-    return stats_to_dict(get_facade(request).refresh_cloud_templates())
+    return stats_to_dict(
+        get_facade(request).refresh_cloud_templates(raise_unauthorized=True)
+    )
 
 
 @router.delete("/{template_id}/{version}")

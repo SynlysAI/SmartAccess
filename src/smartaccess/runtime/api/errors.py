@@ -9,10 +9,15 @@ from smartaccess.desktop.shell.updater import UpdateError
 from smartaccess.runtime.api.shell_bridge import ShellUnavailable
 from smartaccess.runtime.application.ports import (
     PlatformOffline,
+    PlatformUnauthorized,
     TemplateVersionExists,
     TemplateVersionMissing,
 )
 from smartaccess.shared.logging import get_logger
+from smartaccess.shared.platform_auth import (
+    PLATFORM_UNAUTHORIZED_CODE,
+    unauthorized_message,
+)
 
 
 def register(app: FastAPI) -> None:
@@ -50,8 +55,27 @@ def register(app: FastAPI) -> None:
     async def _version_exists(request: Request, exc: TemplateVersionExists) -> JSONResponse:
         return JSONResponse(status_code=409, content={"detail": str(exc)})
 
+    @app.exception_handler(PlatformUnauthorized)
+    async def _unauthorized(request: Request, exc: PlatformUnauthorized) -> JSONResponse:
+        get_logger().warning(
+            "平台拒绝认证（HTTP 401），需要重新登录: %s %s | %s",
+            request.method,
+            request.url.path,
+            exc,
+        )
+        return JSONResponse(
+            status_code=401,
+            content={
+                "detail": unauthorized_message(exc.authenticated),
+                "code": PLATFORM_UNAUTHORIZED_CODE,
+            },
+        )
+
     @app.exception_handler(PlatformOffline)
     async def _offline(request: Request, exc: PlatformOffline) -> JSONResponse:
+        get_logger().warning(
+            "平台请求失败: %s %s | %s", request.method, request.url.path, exc
+        )
         return JSONResponse(status_code=502, content={"detail": str(exc)})
 
     @app.exception_handler(Exception)

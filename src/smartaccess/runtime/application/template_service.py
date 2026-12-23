@@ -12,6 +12,7 @@ from typing import Callable
 from smartaccess.runtime.application.device_publish import compute_anchors_revision
 from smartaccess.runtime.application.ports import (
     PlatformClient,
+    PlatformUnauthorized,
     TemplateVersionExists,
     TemplateVersionMissing,
 )
@@ -131,13 +132,34 @@ class TemplateService:
         if loaded_count:
             self._logger.info("已加载 %d 个本地模板", loaded_count)
 
-    def refresh_cloud_index(self) -> TemplateStats:
-        """刷新平台模板索引，并自动拉取新增或有更新的云端模板内容。"""
+    def refresh_cloud_index(self, *, raise_unauthorized: bool = False) -> TemplateStats:
+        """刷新平台模板索引，并自动拉取新增或有更新的云端模板内容。
+
+        Args:
+            raise_unauthorized: 平台以 401 拒绝认证时是否向上抛出。用户主动点「同步云端」时传 True，
+                让界面明确提示重新登录；启动时保持 False，只记日志、不影响本地模板。
+
+        Returns:
+            刷新后的模板统计。
+
+        Raises:
+            PlatformUnauthorized: 平台返回 401 且 raise_unauthorized 为 True。
+        """
 
         try:
             cloud_templates = self._platform.list_templates(
                 source_device_id=self._source_device_id or None,
             )
+        except PlatformUnauthorized as exc:
+            # 平台返回 401：登录 token 已过期或尚未登录。状态由平台客户端记入共享状态，前端据此提示重新登录
+            self._cloud_available = False
+            if raise_unauthorized or exc.newly_detected:
+                self._logger.warning("云端模板同步被平台拒绝（HTTP 401），请重新登录: %s", exc)
+            else:
+                self._logger.debug("云端模板同步仍被平台拒绝（HTTP 401）: %s", exc)
+            if raise_unauthorized:
+                raise
+            return self.stats()
         except Exception:  # noqa: BLE001 - 平台不可用不影响本地模板
             self._cloud_available = False
             return self.stats()
