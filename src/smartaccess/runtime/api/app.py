@@ -33,7 +33,13 @@ from smartaccess.shared.events.bus import Subscriber
 DEFAULT_TRUSTED_HOSTS = ("127.0.0.1", "localhost", "[::1]")
 # 网页化登录前放行的接口：登录本身、启动信息、WebSocket 与原生壳能力（隐藏到托盘、文件对话框等）
 _PRE_LOGIN_PATHS = frozenset(
-    {"/api/auth/login", "/api/auth/status", "/api/bootstrap", "/api/ws"}
+    {
+        "/api/auth/login",
+        "/api/auth/plane-login",
+        "/api/auth/status",
+        "/api/bootstrap",
+        "/api/ws",
+    }
 )
 _PRE_LOGIN_PREFIXES = ("/api/shell/",)
 _TOKEN_META = '<meta name="smartaccess-token" content="{token}">'

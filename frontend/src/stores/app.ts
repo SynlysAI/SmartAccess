@@ -24,6 +24,8 @@ interface AppState {
   loadBootstrap: () => Promise<void>
   /** 网页化登录：成功后重新拉 bootstrap 以进入主界面；错误以消息抛出 */
   login: (username: string, password: string) => Promise<void>
+  /** 用 OpenEVA（plane）账号登录：邮箱 + 密码，成功后与普通登录一样进入主界面；错误以消息抛出 */
+  planeLogin: (email: string, password: string) => Promise<void>
   /** 标记平台登录已过期（API 返回平台 401，或后台心跳/模板同步发现） */
   setPlatformAuthExpired: (expired: boolean) => void
   openLoginDialog: () => void
@@ -35,6 +37,16 @@ interface AppState {
   dismissUpdate: () => void
   /** 启动自动更新：后台下载并把进度写进 updateProgress，完成后安装并退出；失败以消息抛出 */
   autoUpdate: (version: string) => Promise<void>
+}
+
+/**
+ * 登录成功后的统一收尾：清掉平台过期提示、关闭登录框并重新拉 bootstrap 进入主界面。
+ * 统一门户账号与 OpenEVA 账号两种登录方式共用，避免两处收尾逻辑走偏。
+ */
+async function finishLogin(set: (partial: Partial<AppState>) => void): Promise<void> {
+  // 重新登录成功：后端已换上新 token 并清除过期状态，这里同步关掉提示与登录框
+  set({ platformAuthExpired: false, loginDialogOpen: false })
+  await useAppStore.getState().loadBootstrap()
 }
 
 export const useAppStore = create<AppState>((set) => ({
@@ -67,9 +79,11 @@ export const useAppStore = create<AppState>((set) => ({
   },
   login: async (username, password) => {
     await api.post('/api/auth/login', { username, password })
-    // 重新登录成功：后端已换上新 token 并清除过期状态，这里同步关掉提示与登录框
-    set({ platformAuthExpired: false, loginDialogOpen: false })
-    await useAppStore.getState().loadBootstrap()
+    await finishLogin(set)
+  },
+  planeLogin: async (email, password) => {
+    await api.post('/api/auth/plane-login', { email, password })
+    await finishLogin(set)
   },
   setPlatformAuthExpired: (expired) => set({ platformAuthExpired: expired }),
   openLoginDialog: () => set({ loginDialogOpen: true }),

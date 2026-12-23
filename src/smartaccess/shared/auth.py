@@ -15,6 +15,9 @@ from smartaccess.shared.platform_auth import platform_auth_state
 
 REGISTER_URL = "/api/smartaccess/nodes/register"
 LOGIN_URL = "/api/v1/auth/login"
+# OpenEVA（plane）账号登录：凭据校验与临时账号创建都在 SpecLabOS 侧完成，
+# 这里的 plane 地址只在 SpecLabOS 配（PLANE_BASE_URL），本端不持有也不需要
+PLANE_LOGIN_URL = "/api/v1/auth/plane-login"
 
 # 自动重新登录的冷却时间：同一进程内两次重新登录尝试至少间隔这么多秒，
 # 避免令牌失效期间多个后台任务反复刷平台的登录接口
@@ -23,16 +26,47 @@ RELOGIN_COOLDOWN_SECONDS = 60.0
 # 自动重新登录的进程内状态；锁保证同一时刻只有一个线程去重新登录，其余线程等它换好令牌
 RELOGIN_LOCK = threading.Lock()
 LAST_RELOGIN_ATTEMPT: float | None = None
-# 保存的账号密码已被平台明确拒绝（密码改了或账号被禁），直到用户手动重新登录前不再重试
+# 保存的账号密码已被平台明确拒绝（密码改了或账号被禁），或当前登录身份不是门户账号
+# （见 disable_auto_relogin），直到用户手动重新登录前不再重试
 CREDENTIALS_REJECTED = False
 
 
 class AuthError(Exception):
     """登录或注册失败；message 已是面向用户的说明。"""
 
-    def __init__(self, message: str, *, status: int = 400) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        status: int = 400,
+        server_detail: str = "",
+    ) -> None:
         super().__init__(message)
         self.status = status
+        # 平台在错误响应里给出的说明（如「邮箱或密码错误」）；取不到时为空字符串
+        self.server_detail = server_detail
+
+
+def extract_error_detail(body: str) -> str:
+    """从平台错误响应体里取出面向用户的说明文字。
+
+    Args:
+        body: 平台错误响应的原始文本。
+
+    Returns:
+        响应里 detail（其次 message）字段的文本；响应不是 JSON 或两个字段都没有时返回空字符串。
+    """
+    try:
+        parsed = json.loads(body)
+    except (json.JSONDecodeError, ValueError):
+        return ""
+    if not isinstance(parsed, dict):
+        return ""
+    for key in ("detail", "message"):
+        value = parsed.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
 
 
 def http_post_json(
@@ -69,7 +103,11 @@ def http_post_json(
             return json.loads(resp.read().decode("utf-8"))
     except HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace")
-        raise AuthError(f"HTTP {exc.code}: {detail[:300]}", status=exc.code) from exc
+        raise AuthError(
+            f"HTTP {exc.code}: {detail[:300]}",
+            status=exc.code,
+            server_detail=extract_error_detail(detail),
+        ) from exc
     except URLError as exc:
         raise AuthError(f"无法连接: {exc.reason}") from exc
     except json.JSONDecodeError as exc:
@@ -82,6 +120,40 @@ def needs_login(settings: AppSettings) -> bool:
     if not settings.speclabos_base_url:
         return False
     return not (settings.speclabos_api_key or settings.speclabos_username)
+
+
+def _complete_login(settings: AppSettings, resp: object, fallback_name: str) -> dict:
+    """校验登录响应、注册当前执行端并整理登录结果。
+
+    统一门户登录与 OpenEVA 登录拿到的响应结构完全一致，收尾流程也完全一致，
+    所以两种登录方式共用这一段。
+
+    Args:
+        settings: 应用配置。
+        resp: 平台返回的 JSON 响应。
+        fallback_name: 响应里没有用户名时使用的兜底名称。
+
+    Returns:
+        含 token、username、role、organization 的字典。
+
+    Raises:
+        AuthError: 响应格式不合法或执行端注册失败。
+    """
+    data = resp.get("data") if isinstance(resp, dict) else None
+    if not isinstance(data, dict):
+        raise AuthError("登录响应格式不合法，请稍后重试")
+    token = str(data.get("token") or "").strip()
+    user = data.get("user")
+    if not token or not isinstance(user, dict):
+        raise AuthError("登录响应缺少必要信息，请稍后重试")
+
+    register_node(settings, token)
+    return {
+        "token": token,
+        "username": str(user.get("username") or fallback_name),
+        "role": str(user.get("role") or ""),
+        "organization": str(user.get("organization") or ""),
+    }
 
 
 def login(settings: AppSettings, username: str, password: str) -> dict:
@@ -111,21 +183,44 @@ def login(settings: AppSettings, username: str, password: str) -> dict:
         get_logger().warning("SmartAccess 登录请求失败: %s", exc)
         raise AuthError("登录请求失败，请检查网络或服务配置后重试") from exc
 
-    data = resp.get("data") if isinstance(resp, dict) else None
-    if not isinstance(data, dict):
-        raise AuthError("登录响应格式不合法，请稍后重试")
-    token = str(data.get("token") or "").strip()
-    user = data.get("user")
-    if not token or not isinstance(user, dict):
-        raise AuthError("登录响应缺少必要信息，请稍后重试")
+    return _complete_login(settings, resp, username)
 
-    register_node(settings, token)
-    return {
-        "token": token,
-        "username": str(user.get("username") or username),
-        "role": str(user.get("role") or ""),
-        "organization": str(user.get("organization") or ""),
-    }
+
+def plane_login(settings: AppSettings, email: str, password: str) -> dict:
+    """用 OpenEVA（plane）账号登录统一门户并注册当前执行端。
+
+    与 login() 只在凭据类型上不同：这里送邮箱而不是用户名，OpenEVA 账号的校验与
+    临时账号创建都由 SpecLabOS 完成；拿到令牌后的执行端注册与结果整理完全一致。
+
+    Args:
+        settings: 应用配置。
+        email: OpenEVA 账号邮箱。
+        password: OpenEVA 账号密码。
+
+    Returns:
+        含 token、username、role、organization 的字典。
+
+    Raises:
+        AuthError: 登录或注册失败；平台给出的说明（如「邮箱或密码错误」「尝试过于频繁，请稍后再试」）
+            原样透出，状态码与平台一致（401/403/429/502/503），409 为设备 ID 冲突。
+    """
+    base_url = (settings.speclabos_base_url or "").rstrip("/")
+    try:
+        resp = http_post_json(
+            f"{base_url}{PLANE_LOGIN_URL}",
+            {"email": email, "password": password},
+            timeout=settings.speclabos_timeout_seconds,
+        )
+    except AuthError as exc:
+        if exc.server_detail:
+            # 平台已经给出面向用户的说明，原样透出，不改写文案也不改状态码
+            raise AuthError(exc.server_detail, status=exc.status) from exc
+        get_logger().warning("OpenEVA 登录请求失败: %s", exc)
+        raise AuthError(
+            "登录请求失败，请检查网络或服务配置后重试", status=exc.status
+        ) from exc
+
+    return _complete_login(settings, resp, email)
 
 
 def register_node(settings: AppSettings, token: str) -> None:
@@ -203,6 +298,20 @@ def remember_login_credentials(username: str, password: str) -> None:
         LAST_RELOGIN_ATTEMPT = None
         CREDENTIALS_REJECTED = False
     save_credentials(username, password)
+
+
+def disable_auto_relogin() -> None:
+    """停用基于本机保存账号密码的自动重新登录。
+
+    自动重新登录只会用「用户名 + 密码」调统一门户登录接口，而 OpenEVA 登录用的是邮箱，
+    保存下来也无法用于自动续期；若保留此前保存的门户账号，OpenEVA 登录的令牌过期后
+    会自动换回上一个门户账号，与当前登录身份不符。这里只停用、不删除已保存的凭据，
+    下次用门户账号手动登录时会重新启用。
+    """
+    global LAST_RELOGIN_ATTEMPT, CREDENTIALS_REJECTED
+    with RELOGIN_LOCK:
+        LAST_RELOGIN_ATTEMPT = None
+        CREDENTIALS_REJECTED = True
 
 
 def relogin_after_unauthorized(
