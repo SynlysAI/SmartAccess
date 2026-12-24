@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from functools import partial
 
 import pika
 
@@ -39,6 +40,8 @@ from smartaccess.runtime.orchestration import (
     Orchestrator,
     RecoveryEngine,
 )
+from smartaccess.shared.auth import relogin_after_unauthorized
+from smartaccess.shared.config import paths
 from smartaccess.shared.config.settings import AppSettings
 from smartaccess.shared.events.bus import EventBus
 from smartaccess.shared.logging import configure_logging, get_logger
@@ -343,10 +346,18 @@ def _build_vision(settings: AppSettings):
     ocr_mode = settings.ocr_mode.lower().strip()
     vision_provider = settings.vision_provider.lower().strip()
     if ocr_mode == "local" or vision_provider == "local":
-        try:
-            return LocalVisionProvider(workspace_dir=settings.workspace_dir)
-        except Exception:  # noqa: BLE001 - 可选 OCR 依赖缺失时回退 stub
-            get_logger().exception("本地视觉初始化失败，已回退 Stub")
+        if paths.is_packaged():
+            # 打包版不含 cv2/paddle，构造必然失败并留下一条误导性的 ERROR，直接跳到远程 / Stub 分支。
+            get_logger().info(
+                "打包版不包含本地视觉，已跳过加载（当前 OCR 模式: %s）；"
+                "OCR 模式为 local 时使用 Stub，请改用远程 OCR 模式",
+                ocr_mode,
+            )
+        else:
+            try:
+                return LocalVisionProvider(workspace_dir=settings.workspace_dir)
+            except Exception:  # noqa: BLE001 - 可选 OCR 依赖缺失时回退 stub
+                get_logger().exception("本地视觉初始化失败，已回退 Stub")
     if ocr_mode in REMOTE_OCR_MODES or vision_provider == "api":
         try:
             return ApiVisionProvider(
@@ -372,6 +383,8 @@ def _build_platform(settings: AppSettings):
             # 登录 token 在客户端建好之后才写进 settings，provider 保证每次请求取最新值
             # （静态 Key 优先，其次最近一次登录的 token）
             api_key_provider=settings.platform_api_key,
+            # 平台返回 401 时用本机保存的账号密码自动重新登录，成功后重试这一次请求
+            reauthenticate=partial(relogin_after_unauthorized, settings),
             timeout_seconds=settings.speclabos_timeout_seconds,
         )
     return StubPlatformClient()

@@ -41,6 +41,30 @@ def list_instruments(request: Request) -> list[dict]:
     return [instrument_summary(p) for p in get_facade(request).list_instruments()]
 
 
+# 静态路径必须声明在 /{device_id} 之前，否则会被它当成设备 ID 吞掉。
+@router.get("/image-preview")
+def preview_image(path: str) -> FileResponse:
+    """按本地路径返回图片文件，供保存前的预览使用。
+
+    Args:
+        path: 用户在文件对话框里选中的本地图片路径。
+
+    Returns:
+        图片文件响应。
+
+    Raises:
+        HTTPException: 后缀不是受支持的图片格式（415），或路径不是已有文件（404）。
+    """
+
+    source = Path(path)
+    media_type = _IMAGE_MEDIA_TYPES.get(source.suffix.lower())
+    if media_type is None:
+        raise HTTPException(status_code=415, detail="不支持的图片格式")
+    if not source.is_file():
+        raise HTTPException(status_code=404, detail="图片文件不存在")
+    return FileResponse(source, media_type=media_type)
+
+
 @router.get("/ai-label")
 def ai_label(request: Request) -> dict:
     """返回当前多模态模型标签。"""

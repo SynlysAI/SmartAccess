@@ -189,7 +189,7 @@ pip install -e ".[desktop,serve,dev]"
 copy .envexample .env
 ```
 
-一般只需修改 `SMARTACCESS_DEVICE_ID`，并把示例中标注「向管理员获取」的密钥填上。首次启动若未找到 `.env`，程序会自动从 `.envexample` 创建，并在顶部提示到「系统设置」页填写后重启。统一分发配置时，可在设置页底部点「导入 .env」选中现成的 `.env`，覆盖当前配置并清除设置页保存的覆盖值，重启生效。自动化提供者打包版默认 `real`（真实窗口），源码运行默认 `stub`：设备接入页的窗口列表为模拟数据、无法截图，页面上会有提示。
+一般只需修改 `SMARTACCESS_DEVICE_ID`，并把示例中标注「向管理员获取」的密钥填上。`SMARTACCESS_DEVICE_ID` 留空（或环境变量、设置页覆盖值和 `.env` 都没配）时自动使用本机检测值（`pc-用户名-机器名`），设置页的「检测本机」用同一套规则；已配置的值原样保留。首次启动若未找到 `.env`，程序会自动从 `.envexample` 创建，并在顶部提示到「系统设置」页填写后重启。统一分发配置时，可在设置页底部点「导入 .env」选中现成的 `.env`，覆盖当前配置并清除设置页保存的覆盖值，重启生效。自动化提供者打包版默认 `real`（真实窗口），源码运行默认 `stub`：设备接入页的窗口列表为模拟数据、无法截图，页面上会有提示。
 
 关键变量：
 
@@ -220,7 +220,11 @@ npm run dev
 
 **改完前端务必重新构建**：`npm run build --prefix frontend`，否则桌面端看到的仍是旧版。
 
-桌面端启动（`python run_desktop.py` 或安装版 `run_desktop.exe`）会先构建前端产物（打包时已内嵌），再以 `QWebEngineView` 承载 Web 界面，启动后直接进入主界面。左下角的「登录」始终显示：未配置 `SPECLABOS_BASE_URL` 时点击会提示先到系统设置配置平台地址；配置后用统一门户账号登录，登录后显示用户名。未登录可以浏览和配置，但不能发布设备与工作流。界面与后端只通过本地 HTTP/WebSocket API（`src/smartaccess/runtime/api/`）通信。
+桌面端启动（`python run_desktop.py` 或安装版 `run_desktop.exe`）会先构建前端产物（打包时已内嵌），再以 `QWebEngineView` 承载 Web 界面，启动后直接进入主界面。左下角的「登录」始终显示：未配置 `SPECLABOS_BASE_URL` 时点击会提示先到系统设置配置平台地址；配置后登录，登录后显示用户名。未登录可以浏览和配置，但不能发布设备与工作流。界面与后端只通过本地 HTTP/WebSocket API（`src/smartaccess/runtime/api/`）通信。
+
+登录弹窗提供两种登录方式：「统一门户账户」用用户名 + 密码，「OpenEVA 账户」用邮箱 + 密码。OpenEVA 账号的校验与临时账号创建都在 SpecLabOS 侧完成，SmartAccess 只把邮箱和密码送到 SpecLabOS 的 `/api/v1/auth/plane-login`，plane 地址只在 SpecLabOS 配置（`PLANE_BASE_URL`）；平台返回的提示（如「邮箱或密码错误」「尝试过于频繁，请稍后再试」）原样显示。两种方式登录成功后都会注册当前执行端并进入同一个主界面。
+
+登录令牌过期（平台返回 401）时会用本机保存的凭据自动重新登录：凭据按登录方式分条目保存（门户账号一条、OpenEVA 账号一条），都用 Windows DPAPI 加密，只存在当前 Windows 用户可解密的数据目录里；自动重登按最近一次成功登录的方式走对应接口，60 秒内最多尝试一次，密码被平台拒绝后不再重试并提示重新登录。已登录时用户名旁有「退出登录」按钮：退出后清空登录态、删除本机保存的凭据（重启软件不会自动登录）、停掉正在运行的采集监听并回到登录弹窗；静态 API Key 与 DataHub Key 不受影响。
 
 Web 界面覆盖全部功能：设备接入、工作流（列表/画布双模式）、模板/平台、运行监控、运行概览、数据采集、系统设置（含检查更新、导入 .env）。
 
@@ -243,7 +247,7 @@ Web 界面覆盖全部功能：设备接入、工作流（列表/画布双模式
 1. 在 `.env` 中配置 `SMARTACCESS_PLATFORM_PROVIDER=real`、`SPECLABOS_BASE_URL` 和 `SPECLABOS_API_KEY`。
 2. 在 SmartAccess workflow 的 `metadata` 中填写 `template_id` 与 `template_version`，用于平台侧保存模板版本。
 3. 在“模板/平台”页点击发布，SmartAccess 会调用 SpecLabOS 的 `/api/smartaccess/templates/publish`，并保留本地模板副本。
-4. 在设备接入页为每台设备选择图片，点「同步到平台」后上传到 SpecLabOS。同一台电脑可以同步多台设备，在线状态跟随这台执行端的心跳。
+4. 在设备接入页为每台设备选择图片，选择后立即按本地路径预览（文件不存在或不是图片时显示「无法预览」），点「同步到平台」后上传到 SpecLabOS。同一台电脑可以同步多台设备，在线状态跟随这台执行端的心跳。
 5. 配置 `SMARTACCESS_DEVICE_ID` 和 `SMARTACCESS_RABBITMQ_*` 后，启动远程任务 worker：
 
 ```powershell
@@ -252,7 +256,7 @@ smartaccess-worker
 
 worker 会消费 SpecLabOS 下发给 `SMARTACCESS_DEVICE_ID` 的任务，启动本地 workflow，并通过 `/api/smartaccess/runs/{run_id}/events` 回传接受、拒绝和运行事件。第一版回传保存本地 trace 摘要和截图路径，不上传截图二进制。
 
-`SMARTACCESS_DEVICE_ID` 表示当前安装 SmartAccess 的执行端电脑 ID，例如 `lab-pc-01`；它决定哪台 SmartAccess worker 消费平台任务。`vpn软件`、`weixin` 这类值属于目标设备/目标软件或锚点配置，不应作为 `SMARTACCESS_DEVICE_ID`。
+`SMARTACCESS_DEVICE_ID` 表示当前安装 SmartAccess 的执行端电脑 ID，例如 `lab-pc-01`；它决定哪台 SmartAccess worker 消费平台任务。未配置或留空时默认使用本机检测值（`pc-用户名-机器名`）。`vpn软件`、`weixin` 这类值属于目标设备/目标软件或锚点配置，不应作为 `SMARTACCESS_DEVICE_ID`。
 
 - 设备接入页「发布」会把锚点配置、设备信息和各视图的校准截图一起发布到 SpecLabOS，平台上的画布编排据此提供视图与锚点选项，并能在截图上查看、点选锚点位置。
 - 云端在画布上创建的模板会自动拉取到本站（`workspace/templates_cloud/`），与本机锚点配置校验通过后，可在「模板/平台」页选中后点「运行」直接执行。
@@ -396,7 +400,7 @@ SmartAccess 已内嵌兼容 SmartDataHub 的设备端采集器，可在左侧底
 
 安装版的用户数据（`.env` 与 `workspace/`）在安装目录下，与便携版一致；首次启动自动从模板创建 `.env`，升级覆盖只替换程序文件不会丢数据；卸载时询问是否一并删除。安装目录不可写时自动回退到 `%LOCALAPPDATA%\SmartAccess\`。验证产物、合并 main、打 tag、发布 Release 的完整步骤见 [docs/RELEASE.zh-CN.md](docs/RELEASE.zh-CN.md)。
 
-应用启动后在后台「检查更新」，也可在「关于与更新」里手动检查，读取 GitHub 最新正式 Release。发现新版本时顶部横幅提醒；安装版可自动更新：下载安装包，退出后静默覆盖安装并重新打开，`.env` 和 `workspace` 保留。便携版与源码运行只提供手动下载。
+应用启动后在后台「检查更新」，也可在「关于与更新」里手动检查，读取 GitHub 最新正式 Release。发现新版本时顶部横幅提醒；安装版可自动更新：下载安装包，退出后静默覆盖安装并重新打开，`.env` 和 `workspace` 保留。点「自动更新」后横幅依次显示「正在准备下载」、下载进度百分比和「安装包下载完成，正在启动安装程序」，准备、下载、启动安装三个阶段内按钮禁用；失败时清空下载进度、回到可重试状态并弹出错误提示。便携版与源码运行只提供手动下载。
 
 ## 验证
 

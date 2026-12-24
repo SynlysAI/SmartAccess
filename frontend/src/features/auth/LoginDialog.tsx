@@ -3,27 +3,42 @@ import { Loader2 } from 'lucide-react'
 import { Button } from '../../components/ui/Button'
 import { Dialog } from '../../components/ui/Dialog'
 import { Field, Input } from '../../components/ui/fields'
+import { Tabs } from '../../components/ui/Tabs'
 import { useAppStore } from '../../stores/app'
 import { useUiStore } from '../../stores/ui'
 
 const REGISTER_URL = 'https://speclabos.xmuzc.com/register'
 
+/** 登录方式：统一门户账号用用户名，OpenEVA（plane）账号用邮箱。 */
+type LoginMode = 'portal' | 'openeva'
+
 /** 账号登录对话框：由侧栏按钮与「重新登录」提示触发，已登录时用于重新登录或切换账号。 */
 export function LoginDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const login = useAppStore((state) => state.login)
+  const planeLogin = useAppStore((state) => state.planeLogin)
   const loggedIn = useAppStore((state) => state.bootstrap?.logged_in ?? false)
   const notify = useUiStore((state) => state.notify)
+  const [mode, setMode] = useState<LoginMode>('portal')
   const [username, setUsername] = useState('')
+  const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
+  const isPortal = mode === 'portal'
+
+  /** 切换登录方式：两种方式各自保留已填的账号，清掉上一次的错误提示。 */
+  const switchMode = (next: LoginMode) => {
+    setMode(next)
+    setError('')
+  }
+
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (busy) return
-    const name = username.trim()
-    if (!name) {
-      setError('请输入用户名')
+    const account = isPortal ? username.trim() : email.trim()
+    if (!account) {
+      setError(isPortal ? '请输入用户名' : '请输入邮箱')
       return
     }
     if (!password) {
@@ -34,7 +49,7 @@ export function LoginDialog({ open, onOpenChange }: { open: boolean; onOpenChang
     setError('')
     const wasExpired = useAppStore.getState().platformAuthExpired
     try {
-      await login(name, password)
+      await (isPortal ? login(account, password) : planeLogin(account, password))
       setPassword('')
       if (wasExpired) notify('已重新登录，平台访问已恢复', 'success')
       onOpenChange(false)
@@ -54,7 +69,9 @@ export function LoginDialog({ open, onOpenChange }: { open: boolean; onOpenChang
       description={
         loggedIn
           ? '重新登录或切换账号：登录成功后会用新令牌替换旧的登录令牌。'
-          : '使用统一门户账号登录后，才能发布设备和工作流。'
+          : isPortal
+            ? '使用统一门户账号登录后，才能发布设备和工作流。'
+            : '使用 OpenEVA 账号（邮箱 + 密码）登录，登录成功后与门户账号进入同一个主界面。'
       }
       width="max-w-sm"
       footer={
@@ -70,15 +87,33 @@ export function LoginDialog({ open, onOpenChange }: { open: boolean; onOpenChang
       }
     >
       <form id="sidebar-login" onSubmit={(event) => void submit(event)} className="space-y-3">
-        <Field label="用户名">
-          <Input value={username} autoFocus autoComplete="username" disabled={busy} onChange={(event) => setUsername(event.target.value)} placeholder="请输入统一门户用户名" />
-        </Field>
+        <Tabs
+          value={mode}
+          onChange={switchMode}
+          className="w-full"
+          itemClassName="flex-1 text-center"
+          items={[
+            { value: 'portal', label: '统一门户账户' },
+            { value: 'openeva', label: 'OpenEVA 账户' },
+          ]}
+        />
+        {isPortal ? (
+          <Field label="用户名">
+            <Input value={username} autoFocus autoComplete="username" disabled={busy} onChange={(event) => setUsername(event.target.value)} placeholder="请输入统一门户用户名" />
+          </Field>
+        ) : (
+          <Field label="邮箱">
+            <Input value={email} autoFocus autoComplete="email" disabled={busy} onChange={(event) => setEmail(event.target.value)} placeholder="请输入 OpenEVA 账号邮箱" />
+          </Field>
+        )}
         <Field label="密码">
           <Input type="password" value={password} autoComplete="current-password" disabled={busy} onChange={(event) => setPassword(event.target.value)} placeholder="请输入密码" />
         </Field>
-        <a href={REGISTER_URL} target="_blank" rel="noreferrer" className="inline-block text-xs text-accent hover:underline">
-          没有账号？点击注册
-        </a>
+        {isPortal ? (
+          <a href={REGISTER_URL} target="_blank" rel="noreferrer" className="inline-block text-xs text-accent hover:underline">
+            没有账号？点击注册
+          </a>
+        ) : null}
         <div className="h-5 text-xs leading-5 text-danger" role="alert">
           {error}
         </div>

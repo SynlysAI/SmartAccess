@@ -58,6 +58,8 @@ export function DeviceEditorPage() {
 
   const [deviceId, setDeviceId] = useState('')
   const [imagePreview, setImagePreview] = useState<string | null>(null)
+  /** 预览图加载失败（文件不存在或不是图片）：显示「无法预览」而不是浏览器的破损图标 */
+  const [imageBroken, setImageBroken] = useState(false)
   const [imagePath, setImagePath] = useState('')
   const [views, setViews] = useState<ViewDraft[]>([{ ...newView('main') }])
   const [currentViewId, setCurrentViewId] = useState('main')
@@ -308,7 +310,10 @@ export function DeviceEditorPage() {
       const result = await api.post<{ path: string | null }>('/api/shell/pick-path', { kind: 'file', title: '选择设备图片', file_filter: IMAGE_FILTER })
       if (result.path) {
         setImagePath(result.path)
-        setImagePreview(result.path)
+        // 保存前后端还没有这个设备的图片地址，本地路径又不能直接当图片地址用，
+        // 所以走按路径取图的预览接口；保存后重新进入页面仍用 /{device_id}/image
+        setImageBroken(false)
+        setImagePreview(imageUrl(`/api/instruments/image-preview?path=${encodeURIComponent(result.path)}`))
       }
     } catch (error) {
       notify(error instanceof Error ? error.message : String(error), 'warning')
@@ -436,7 +441,11 @@ export function DeviceEditorPage() {
             </label>
             <div className="mt-3 flex items-center gap-3">
               <div className="flex h-14 w-20 shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface ring-1 ring-border">
-                {imagePreview ? <img src={imagePreview} alt="" className="h-full w-full object-cover" /> : <span className="text-xs font-bold text-fg-subtle">图片</span>}
+                {imagePreview && !imageBroken ? (
+                  <img src={imagePreview} alt="" className="h-full w-full object-cover" onError={() => setImageBroken(true)} />
+                ) : (
+                  <span className="text-xs font-bold text-fg-subtle">{imageBroken ? '无法预览' : '图片'}</span>
+                )}
               </div>
               <div className="min-w-0 flex-1">
                 <div className="text-xs text-fg-muted">设备展示图片（发布时上传）</div>
@@ -445,7 +454,7 @@ export function DeviceEditorPage() {
                     <ImagePlus className="h-3.5 w-3.5" />
                     选择
                   </Button>
-                  <Button size="sm" variant="ghost" onClick={() => { setImagePath(''); setImagePreview(null) }}>
+                  <Button size="sm" variant="ghost" onClick={() => { setImagePath(''); setImagePreview(null); setImageBroken(false) }}>
                     清除
                   </Button>
                 </div>

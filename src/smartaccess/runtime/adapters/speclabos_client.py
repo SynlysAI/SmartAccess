@@ -10,7 +10,7 @@ import json
 import mimetypes
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urljoin
 from urllib.request import ProxyHandler, Request, build_opener
@@ -25,6 +25,15 @@ from smartaccess.runtime.application.ports import (
 from smartaccess.shared.platform_auth import platform_auth_state
 
 
+class _HttpStatusError(Exception):
+    """平台返回了非 2xx 状态码（内部使用，交给 _send 区分 401 与其他错误）。"""
+
+    def __init__(self, code: int, detail: str) -> None:
+        super().__init__(f"HTTP {code}")
+        self.code = code
+        self.detail = detail
+
+
 class SpecLabOSPlatformClient:
     """HTTP implementation of the PlatformClient port."""
 
@@ -34,6 +43,7 @@ class SpecLabOSPlatformClient:
         base_url: str,
         api_key: str | None = None,
         api_key_provider: Callable[[], str | None] | None = None,
+        reauthenticate: Callable[[str | None], str | None] | None = None,
         timeout_seconds: float = 20.0,
         endpoints: dict[str, str] | None = None,
     ) -> None:
@@ -41,6 +51,8 @@ class SpecLabOSPlatformClient:
         self._api_key = api_key
         # 登录 token 在客户端建好之后才写进 settings，provider 让每次请求都取最新值
         self._api_key_provider = api_key_provider
+        # 收到 401 时换取新令牌的回调：传入被拒绝的令牌，返回新令牌或 None
+        self._reauthenticate = reauthenticate
         self._timeout = timeout_seconds
         # SpecLabOS 是内网服务，强制直连，避免 Windows 系统代理把
         # 内网请求绕到代理软件（如 Clash）导致每个请求多出数秒延迟
@@ -401,7 +413,7 @@ class SpecLabOSPlatformClient:
         *,
         content_type: str | None = None,
     ) -> Any:
-        """发送 HTTP 请求并解析 JSON 响应。
+        """发送 HTTP 请求并解析 JSON 响应；遇到 401 时自动重新登录并重试一次。
 
         Args:
             method: HTTP 方法。
@@ -411,6 +423,10 @@ class SpecLabOSPlatformClient:
 
         Returns:
             平台响应。
+
+        Raises:
+            PlatformUnauthorized: 平台以 401 拒绝了令牌，且没能换到新令牌（重试也只重试一次）。
+            PlatformOffline: 连接失败或平台返回了其他错误状态码。
         """
         url = urljoin(self._base_url, path.lstrip("/"))
         headers = {"Accept": "application/json"}
@@ -419,36 +435,104 @@ class SpecLabOSPlatformClient:
         api_key = self._current_api_key()
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
-        req = Request(url, data=body, headers=headers, method=method)
         try:
-            with self._opener.open(req, timeout=self._timeout) as resp:  # noqa: S310 - user-configured local/API endpoint
-                raw = resp.read()
-        except HTTPError as exc:
-            detail = exc.read().decode("utf-8", errors="replace")
-            if exc.code == 401:
-                # 401 是「凭据不被接受」，不是「连不上」：单独抛出，让本地 API 提示重新登录。
-                # 请求发出后令牌已被重新登录替换时，这次 401 属于旧令牌，不记入状态
-                stale = bool(api_key) and api_key != self._current_api_key()
-                newly_detected = (
-                    False
-                    if stale
-                    else platform_auth_state.mark_unauthorized(
-                        source=f"{method} {path}",
-                        detail=detail,
-                    )
-                )
-                raise PlatformUnauthorized(
-                    f"{method} {url} failed: HTTP 401 {detail}",
-                    authenticated=bool(api_key),
-                    newly_detected=newly_detected,
+            raw = self._open(url, method, body, headers)
+        except _HttpStatusError as exc:
+            if exc.code != 401:
+                raise PlatformOffline(
+                    f"{method} {url} failed: HTTP {exc.code} {exc.detail}"
                 ) from exc
-            raise PlatformOffline(f"{method} {url} failed: HTTP {exc.code} {detail}") from exc
-        except URLError as exc:
-            raise PlatformOffline(f"{method} {url} failed: {exc.reason}") from exc
+            # 令牌过期：用本机保存的账号密码重新登录换新令牌，成功后只重试这一次请求
+            refreshed = (
+                self._reauthenticate(api_key) if self._reauthenticate is not None else None
+            )
+            if not refreshed:
+                self._raise_unauthorized(method, url, path, exc.detail, api_key)
+            headers["Authorization"] = f"Bearer {refreshed}"
+            try:
+                raw = self._open(url, method, body, headers)
+            except _HttpStatusError as retry_exc:
+                if retry_exc.code != 401:
+                    raise PlatformOffline(
+                        f"{method} {url} failed: HTTP {retry_exc.code} {retry_exc.detail}"
+                    ) from retry_exc
+                self._raise_unauthorized(method, url, path, retry_exc.detail, refreshed)
         if not raw:
             return {}
         try:
             return json.loads(raw.decode("utf-8"))
         except json.JSONDecodeError:
             return {"raw": raw.decode("utf-8", errors="replace")}
+
+    def _open(
+        self,
+        url: str,
+        method: str,
+        body: bytes | None,
+        headers: dict[str, str],
+    ) -> bytes:
+        """发送一次 HTTP 请求并返回响应体字节。
+
+        Args:
+            url: 完整请求地址。
+            method: HTTP 方法。
+            body: 请求体字节；没有请求体时为 None。
+            headers: 请求头。
+
+        Returns:
+            响应体字节。
+
+        Raises:
+            _HttpStatusError: 平台返回了非 2xx 状态码。
+            PlatformOffline: 连接失败。
+        """
+        req = Request(url, data=body, headers=headers, method=method)
+        try:
+            with self._opener.open(req, timeout=self._timeout) as resp:  # noqa: S310 - user-configured local/API endpoint
+                return resp.read()
+        except HTTPError as exc:
+            raise _HttpStatusError(
+                exc.code,
+                exc.read().decode("utf-8", errors="replace"),
+            ) from exc
+        except URLError as exc:
+            raise PlatformOffline(f"{method} {url} failed: {exc.reason}") from exc
+
+    def _raise_unauthorized(
+        self,
+        method: str,
+        url: str,
+        path: str,
+        detail: str,
+        api_key: str | None,
+    ) -> NoReturn:
+        """记录平台 401 并抛出 PlatformUnauthorized。
+
+        401 是「凭据不被接受」，不是「连不上」：单独抛出，让本地 API 提示重新登录。
+
+        Args:
+            method: HTTP 方法。
+            url: 完整请求地址。
+            path: 请求路径。
+            detail: 平台返回的原始错误信息。
+            api_key: 本次请求实际使用的令牌。
+
+        Raises:
+            PlatformUnauthorized: 始终抛出。
+        """
+        # 请求发出后令牌已被重新登录替换时，这次 401 属于旧令牌，不记入状态
+        stale = bool(api_key) and api_key != self._current_api_key()
+        newly_detected = (
+            False
+            if stale
+            else platform_auth_state.mark_unauthorized(
+                source=f"{method} {path}",
+                detail=detail,
+            )
+        )
+        raise PlatformUnauthorized(
+            f"{method} {url} failed: HTTP 401 {detail}",
+            authenticated=bool(api_key),
+            newly_detected=newly_detected,
+        )
 

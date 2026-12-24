@@ -1,4 +1,5 @@
-import { Activity, Crosshair, Database, Layers, LayoutDashboard, ListOrdered, LogIn, Minus, PanelLeft, Settings, UserRound, type LucideIcon } from 'lucide-react'
+import { useState } from 'react'
+import { Activity, Crosshair, Database, Layers, LayoutDashboard, ListOrdered, LogIn, LogOut, Minus, PanelLeft, Settings, UserRound, type LucideIcon } from 'lucide-react'
 import { api } from '../../lib/api'
 import { cn } from '../../lib/cn'
 import { useAppStore } from '../../stores/app'
@@ -42,6 +43,8 @@ export function Sidebar({ currentPath, onNavigate }: { currentPath: string; onNa
   const bootstrap = useAppStore((state) => state.bootstrap)
   const notify = useUiStore((state) => state.notify)
   const openLoginDialog = useAppStore((state) => state.openLoginDialog)
+  const logout = useAppStore((state) => state.logout)
+  const [loggingOut, setLoggingOut] = useState(false)
   const username = bootstrap?.logged_in ? bootstrap.user?.username : ''
   const updateAvailable = useAppStore((state) => state.update?.up_to_date === false)
   const isActive = (path: string) => currentPath === path || currentPath.startsWith(`${path}/`)
@@ -53,6 +56,19 @@ export function Sidebar({ currentPath, onNavigate }: { currentPath: string; onNa
       await api.post('/api/shell/hide-to-tray')
     } catch (error) {
       notify(error instanceof Error ? error.message : String(error), 'warning')
+    }
+  }
+
+  /** 退出登录：成功后 store 会刷新启动信息并打开登录框；失败只提示，不动当前登录态。 */
+  const handleLogout = async () => {
+    if (loggingOut) return
+    setLoggingOut(true)
+    try {
+      await logout()
+    } catch (error) {
+      notify(error instanceof Error ? error.message : String(error), 'danger')
+    } finally {
+      setLoggingOut(false)
     }
   }
 
@@ -141,6 +157,20 @@ export function Sidebar({ currentPath, onNavigate }: { currentPath: string; onNa
             {collapsed ? null : <span className="truncate">{username || '登录'}</span>}
           </button>
         </Tooltip>
+        {username ? (
+          <Tooltip content="退出登录">
+            <button
+              type="button"
+              aria-label="退出登录"
+              title="退出登录"
+              disabled={loggingOut}
+              onClick={() => void handleLogout()}
+              className={iconButton}
+            >
+              <LogOut className="h-4 w-4" strokeWidth={1.75} />
+            </button>
+          </Tooltip>
+        ) : null}
         <Tooltip content="系统设置">
           <button
             type="button"
