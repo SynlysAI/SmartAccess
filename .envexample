@@ -41,6 +41,8 @@ SMARTACCESS_AI_VISION_TIMEOUT_SECONDS=120
 SMARTACCESS_AI_VISION_ENABLE_THINKING=false
 
 # ---- SpecLabOS 平台 ----
+# 平台连接模式：real 真实连接平台；stub 本地模拟（发布、心跳只在本地记账，不会发到平台，仅用于测试）
+SMARTACCESS_PLATFORM_PROVIDER=real
 # 平台地址，留空则不连接平台；填了地址后首次启动会显示登录页，用统一门户账号登录
 SPECLABOS_BASE_URL=http://10.26.15.93:8010
 # 平台请求超时（秒）
