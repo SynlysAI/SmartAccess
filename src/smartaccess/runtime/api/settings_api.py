@@ -40,6 +40,7 @@ SETTING_FIELDS: dict[str, tuple[str, str, str, list[str], str]] = {
     "SMARTACCESS_AI_VISION_API_KEY": ("ai", "多模态模型 API Key", "password", [], "ai_vision_api_key"),
     "SMARTACCESS_AI_VISION_TIMEOUT_SECONDS": ("ai", "多模态模型请求超时（秒）", "number", [], "ai_vision_timeout_seconds"),
     "SMARTACCESS_AI_VISION_ENABLE_THINKING": ("ai", "启用模型思考模式", "switch", [], "ai_vision_enable_thinking"),
+    "SMARTACCESS_PLATFORM_PROVIDER": ("platform", "启用 SpecLabOS 平台连接", "switch", [], "platform_provider"),
     "SPECLABOS_BASE_URL": ("platform", "平台地址", "text", [], "speclabos_base_url"),
     "SPECLABOS_API_KEY": ("platform", "平台 API Key", "password", [], "speclabos_api_key"),
     "SPECLABOS_DATAHUB_KEY": ("platform", "DataHub Key", "password", [], "speclabos_datahub_key"),
