@@ -18,7 +18,7 @@ SMARTACCESS_DEVICE_ID=
 #   local        - 本地 PaddleOCR（默认，不需要服务地址）
 #   paddleocr-vl - 远程 PaddleOCR-VL 服务接口（/layout-parsing）
 #   paddlex      - 远程 PaddleX OCR 服务接口（/ocr）
-SMARTACCESS_OCR_MODE=local
+SMARTACCESS_OCR_MODE=paddlex
 # 远程 OCR 服务地址，选 local 时留空
 SMARTACCESS_OCR_API_URL=
 
@@ -42,7 +42,7 @@ SMARTACCESS_AI_VISION_ENABLE_THINKING=false
 
 # ---- SpecLabOS 平台 ----
 # 平台地址，留空则不连接平台；填了地址后首次启动会显示登录页，用统一门户账号登录
-SPECLABOS_BASE_URL=
+SPECLABOS_BASE_URL=http://10.26.15.93:8010
 # 平台请求超时（秒）
 SPECLABOS_TIMEOUT_SECONDS=20
 # ---- 高级：以下两项仅在无人值守（不登录）的执行端上需要，普通用户走账号密码登录即可 ----
