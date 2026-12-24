@@ -36,6 +36,7 @@ _PRE_LOGIN_PATHS = frozenset(
     {
         "/api/auth/login",
         "/api/auth/plane-login",
+        "/api/auth/logout",
         "/api/auth/status",
         "/api/bootstrap",
         "/api/ws",

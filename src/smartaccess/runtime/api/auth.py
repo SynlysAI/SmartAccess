@@ -10,6 +10,7 @@ from smartaccess.shared.auth import (
     AuthError,
     apply_login,
     login,
+    logout,
     plane_login,
     remember_login_credentials,
 )
@@ -17,6 +18,7 @@ from smartaccess.shared.config.credentials import (
     LOGIN_METHOD_OPENEVA,
     LOGIN_METHOD_PORTAL,
 )
+from smartaccess.shared.logging import get_logger
 from smartaccess.shared.platform_auth import platform_auth_state
 
 router = APIRouter(prefix="/api/auth")
@@ -172,6 +174,48 @@ def plane_login_endpoint(payload: PlaneLoginRequest, request: Request) -> dict:
     remember_login_credentials(email, payload.password, LOGIN_METHOD_OPENEVA)
 
     return _attach_runtime_after_login(request, settings)
+
+
+def _stop_collection(request: Request) -> None:
+    """停掉正在运行的采集监听。
+
+    复用采集器自身的停止逻辑，不另写一套；没有采集器或没在运行时什么都不做。
+
+    Args:
+        request: 当前请求，用于读取应用状态里的采集器。
+    """
+
+    collector = getattr(request.app.state, "collector", None)
+    if collector is None or not getattr(collector, "is_running", False):
+        return
+    try:
+        collector.stop()
+    except Exception as exc:  # noqa: BLE001 - 采集器停不掉不应阻断退出登录
+        get_logger().warning("退出登录时停止采集器失败: %s", exc)
+
+
+@router.post("/logout")
+def logout_endpoint(request: Request) -> dict:
+    """退出登录：停掉采集监听，清掉登录态、删除本机凭据并复位平台认证状态。
+
+    未登录时调用也返回 ok，不抛错；静态 API Key 与 DataHub Key 是配置项，不动。
+
+    Args:
+        request: 当前请求，用于读写应用状态。
+
+    Returns:
+        {"ok": True}。
+
+    Raises:
+        HTTPException: 503 应用尚未初始化完成。
+    """
+
+    settings = request.app.state.settings
+    if settings is None:
+        raise HTTPException(status_code=503, detail="应用尚未初始化完成")
+    _stop_collection(request)
+    logout(settings)
+    return {"ok": True}
 
 
 @router.get("/status")

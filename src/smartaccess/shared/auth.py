@@ -11,6 +11,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 from smartaccess.shared.config.credentials import (
     LOGIN_METHOD_OPENEVA,
     LOGIN_METHOD_PORTAL,
+    clear_credentials,
     load_active_method,
     load_credentials,
     save_credentials,
@@ -331,6 +332,31 @@ def disable_auto_relogin() -> None:
     with RELOGIN_LOCK:
         LAST_RELOGIN_ATTEMPT = None
         CREDENTIALS_REJECTED = True
+
+
+def logout(settings: AppSettings) -> None:
+    """退出登录：清掉内存里的登录态、删除本机保存的凭据并复位自动续期状态。
+
+    静态 API Key 与 DataHub Key 是配置项，不动。删除凭据后重启软件不会自动登录，
+    下次需要重新输入密码；自动续期的冷却、拒绝标记与当前登录方式一并复位，
+    避免退出后立刻又用残留状态去重登。
+
+    Args:
+        settings: 应用配置。
+    """
+
+    global LAST_RELOGIN_ATTEMPT, CREDENTIALS_REJECTED, CURRENT_LOGIN_METHOD
+    settings.speclabos_login_token = None
+    settings.speclabos_username = ""
+    settings.speclabos_user_role = ""
+    settings.speclabos_user_organization = ""
+    clear_credentials()
+    with RELOGIN_LOCK:
+        LAST_RELOGIN_ATTEMPT = None
+        CREDENTIALS_REJECTED = False
+        CURRENT_LOGIN_METHOD = None
+    platform_auth_state.clear()
+    get_logger().info("用户已退出登录")
 
 
 def current_login_method() -> str:
