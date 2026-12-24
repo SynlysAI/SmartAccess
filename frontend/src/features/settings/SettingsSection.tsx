@@ -35,6 +35,11 @@ const HINTS: Record<string, string> = {
   SPECLABOS_DATAHUB_KEY: '无人值守执行端上传数据使用；普通用户登录 token 即可',
 }
 
+/** 开关型字段的取值映射：[开启值, 关闭值]；未列出的开关沿用 true / false。 */
+const SWITCH_VALUES: Record<string, [string, string]> = {
+  SMARTACCESS_PLATFORM_PROVIDER: ['real', 'stub'],
+}
+
 function Row({ label, hint, error, actions, children }: { label: ReactNode; hint?: ReactNode; error?: string | null; actions?: ReactNode; children: ReactNode }) {
   return (
     <div className="flex items-start justify-between gap-6 px-4 py-2.5">
@@ -107,14 +112,15 @@ export function SettingsSection({
 
 function FieldControl({ field, values, options, onChange }: { field: SettingFieldMeta; values: Values; options: Record<string, string[]>; onChange: (key: string, value: string) => void }) {
   if (field.kind === 'select' || field.kind === 'switch') {
+    const [onValue, offValue] = SWITCH_VALUES[field.key] ?? ['true', 'false']
     return (
-      <Select value={field.kind === 'switch' ? (values[field.key] === 'true' ? 'true' : 'false') : (values[field.key] ?? '')} onChange={(event) => onChange(field.key, event.target.value)}>
+      <Select value={field.kind === 'switch' ? (values[field.key] === onValue ? onValue : offValue) : (values[field.key] ?? '')} onChange={(event) => onChange(field.key, event.target.value)}>
         {field.kind === 'switch'
           ? [
-              <option key="false" value="false">
+              <option key={offValue} value={offValue}>
                 关闭
               </option>,
-              <option key="true" value="true">
+              <option key={onValue} value={onValue}>
                 开启
               </option>,
             ]

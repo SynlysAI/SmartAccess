@@ -21,13 +21,14 @@ def _isolated_env_file(tmp_path, monkeypatch) -> None:
 
 def test_get_settings_lists_all_keys(auth: TestClient) -> None:
     data = auth.get("/api/settings").json()
-    # 去掉 3 个 Provider 选项与 OCR stub 后的可编辑键数
-    assert len(data["editable_keys"]) == 33
+    # 去掉 2 个 Provider 选项与 OCR stub 后的可编辑键数（平台连接开关可在设置页切换）
+    assert len(data["editable_keys"]) == 34
     assert data["options"]["SMARTACCESS_OCR_MODE"] == ["local", "paddleocr-vl", "paddlex"]
     # Provider 不再由用户选择，不应出现在可编辑键与选项里
     assert "SMARTACCESS_AUTOMATION_PROVIDER" not in data["editable_keys"]
     assert "SMARTACCESS_AI_TEXT_PROVIDER" not in data["editable_keys"]
-    assert "SMARTACCESS_PLATFORM_PROVIDER" not in data["editable_keys"]
+    assert "SMARTACCESS_PLATFORM_PROVIDER" in data["editable_keys"]
+    assert data["fields"]["SMARTACCESS_PLATFORM_PROVIDER"]["kind"] == "switch"
     assert data["advanced_keys"] == ["SPECLABOS_API_KEY", "SPECLABOS_DATAHUB_KEY"]
     assert isinstance(data["env_file"], str)
     assert data["fields"]["SMARTACCESS_DEVICE_ID"]["section"] == "basic"
