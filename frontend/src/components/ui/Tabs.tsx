@@ -8,11 +8,14 @@ export function Tabs<T extends string>({
   onChange,
   items,
   className,
+  itemClassName,
 }: {
   value: T
   onChange: (next: T) => void
   items: { value: T; label: ReactNode }[]
   className?: string
+  /** 追加到每个页签按钮上的样式；需要页签平分容器宽度时传 "flex-1 text-center"。 */
+  itemClassName?: string
 }) {
   return (
     <div role="tablist" className={cn('flex items-center gap-0.5 rounded-md bg-subtle p-0.5', className)}>
@@ -26,6 +29,7 @@ export function Tabs<T extends string>({
           className={cn(
             'h-7 rounded-[6px] px-3 text-sm text-fg-muted transition-colors hover:text-fg',
             value === item.value && 'bg-surface text-fg shadow-xs',
+            itemClassName,
           )}
         >
           {item.label}
