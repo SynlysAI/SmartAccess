@@ -90,9 +90,10 @@ export function LoginDialog({ open, onOpenChange }: { open: boolean; onOpenChang
         <Tabs
           value={mode}
           onChange={switchMode}
+          className="w-fit"
           items={[
-            { value: 'portal', label: '统一门户账号' },
-            { value: 'openeva', label: '用 OpenEVA 账号登录' },
+            { value: 'portal', label: '统一门户账户' },
+            { value: 'openeva', label: 'OpenEVA 账户' },
           ]}
         />
         {isPortal ? (
