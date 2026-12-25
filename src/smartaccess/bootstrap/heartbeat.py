@@ -15,6 +15,7 @@ import threading
 import uuid
 from typing import Any
 
+from smartaccess import __version__
 from smartaccess.runtime.application.ports import (
     PlatformClient,
     PlatformOffline,
@@ -49,6 +50,7 @@ def build_device_info(settings: AppSettings) -> dict[str, Any]:
         "edge_api_host": settings.edge_api_host,
         "edge_api_port": settings.edge_api_port,
         "speclabos_base_url": settings.speclabos_base_url or "",
+        "app_version": __version__,
     }
 
 
