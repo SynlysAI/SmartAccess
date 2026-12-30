@@ -305,6 +305,13 @@ class PlatformClient(Protocol):
             平台响应。
         """
 
+    def list_devices(self) -> list[dict[str, Any]]:
+        """列出平台上已接入的全部仪器档案。
+
+        Returns:
+            设备档案字典列表；平台上没有设备时为空列表。
+        """
+
 
 class ArtifactStore(Protocol):
     """运行产物存储协议。"""

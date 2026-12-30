@@ -72,6 +72,7 @@ class SpecLabOSPlatformClient:
             "upload_device_image": "/api/smartaccess/device-images",
             "upload_view_image": "/api/smartaccess/devices/{device_id}/view-images",
             "sync_device": "/api/smartaccess/devices/sync",
+            "list_devices": "/api/smartaccess/devices",
             **(endpoints or {}),
         }
 
@@ -264,6 +265,36 @@ class SpecLabOSPlatformClient:
             平台响应。
         """
         return self._request("POST", self._endpoints["sync_device"], payload)
+
+    def list_devices(self) -> list[dict[str, Any]]:
+        """列出平台上已接入的全部仪器档案。
+
+        平台按 device_id 唯一保存设备档案，接口不做权限过滤，返回的是全部已接入设备。
+
+        Returns:
+            设备档案字典列表；平台上没有设备时为空列表。
+        """
+        payload = self._request("GET", self._endpoints["list_devices"])
+        return self._extract_device_items(payload)
+
+    @staticmethod
+    def _extract_device_items(payload: Any) -> list[dict[str, Any]]:
+        """从 SpecLabOS 响应中提取设备列表。
+
+        Args:
+            payload: SpecLabOS 设备列表接口响应。
+
+        Returns:
+            设备字典列表。
+        """
+
+        if isinstance(payload, list):
+            return [item for item in payload if isinstance(item, dict)]
+        if isinstance(payload, dict):
+            items = payload.get("items")
+            if isinstance(items, list):
+                return [item for item in items if isinstance(item, dict)]
+        return []
 
     def upload_device_image(
         self,

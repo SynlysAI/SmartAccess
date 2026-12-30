@@ -59,7 +59,7 @@ export function Sidebar({ currentPath, onNavigate }: { currentPath: string; onNa
     }
   }
 
-  /** 退出登录：成功后 store 会刷新启动信息并打开登录框；失败只提示，不动当前登录态。 */
+  /** 退出登录：成功后 store 只刷新启动信息（不弹登录框）；失败只提示，不动当前登录态。 */
   const handleLogout = async () => {
     if (loggingOut) return
     setLoggingOut(true)

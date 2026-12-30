@@ -231,6 +231,18 @@ class StubPlatformClient:
         self.uploads.append(("sync_device", dict(payload)))
         return {"ok": True, "device_id": payload.get("device_id", "")}
 
+    def list_devices(self) -> list[dict[str, Any]]:
+        """列出平台上已接入的仪器档案。
+
+        Stub 不接云端，永远没有已接入设备，发布前查不到冲突。
+
+        Returns:
+            空列表。
+        """
+
+        self._raise_if_offline("list_devices")
+        return []
+
     def _upload(self, kind: str, payload: dict[str, Any]) -> bool:
         """记录一次上传。"""
 

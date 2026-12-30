@@ -65,6 +65,64 @@ class RuntimeBuilder:
         return facade
 
 
+def _heartbeat_reporter(request: Request):
+    """取出心跳上报器：优先应用状态，状态里没有时回落到进程内登记的那一个。
+
+    Args:
+        request: 当前请求，用于读写应用状态。
+
+    Returns:
+        心跳上报器；本进程没有启动心跳时返回 None。
+    """
+
+    from smartaccess.bootstrap.heartbeat import get_active_reporter
+
+    reporter = getattr(request.app.state, "heartbeat", None)
+    if reporter is None:
+        reporter = get_active_reporter()
+        if reporter is not None:
+            request.app.state.heartbeat = reporter
+    return reporter
+
+
+def _ensure_heartbeat_running(request: Request) -> None:
+    """登录成功后确保心跳在跑：已暂停或已停就恢复。
+
+    Args:
+        request: 当前请求，用于读取应用状态里的心跳上报器。
+    """
+
+    reporter = _heartbeat_reporter(request)
+    if reporter is None:
+        return
+    try:
+        reporter.resume()
+    except Exception as exc:  # noqa: BLE001 - 心跳恢复失败不应阻断登录
+        get_logger().warning("登录后恢复心跳失败: %s", exc)
+
+
+def _stop_heartbeat(request: Request) -> None:
+    """退出登录时停掉心跳上报。
+
+    配置了静态 SPECLABOS_API_KEY 的机器不靠登录态鉴权，退出登录后心跳照常上报，不能停。
+
+    Args:
+        request: 当前请求，用于读取应用状态与配置。
+    """
+
+    settings = request.app.state.settings
+    if (getattr(settings, "speclabos_api_key", "") or "").strip():
+        get_logger().info("已配置静态 SPECLABOS_API_KEY，退出登录后心跳继续上报")
+        return
+    reporter = _heartbeat_reporter(request)
+    if reporter is None:
+        return
+    try:
+        reporter.stop()
+    except Exception as exc:  # noqa: BLE001 - 心跳停不掉不应阻断退出登录
+        get_logger().warning("退出登录时停止心跳失败: %s", exc)
+
+
 def _attach_runtime_after_login(request: Request, settings) -> dict:
     """登录成功后装配运行时并返回登录用户信息。
 
@@ -102,6 +160,8 @@ def _attach_runtime_after_login(request: Request, settings) -> dict:
         "role": settings.speclabos_user_role,
         "organization": settings.speclabos_user_organization,
     }
+    # 登录后凭证就位：心跳若因无凭证暂停或已停，这里恢复（退出 401 退避并立即上报一拍）
+    _ensure_heartbeat_running(request)
     return {"ok": True, "user": user}
 
 
@@ -196,9 +256,10 @@ def _stop_collection(request: Request) -> None:
 
 @router.post("/logout")
 def logout_endpoint(request: Request) -> dict:
-    """退出登录：停掉采集监听，清掉登录态、删除本机凭据并复位平台认证状态。
+    """退出登录：停掉采集监听与心跳上报，清掉登录态、删除本机凭据并复位平台认证状态。
 
-    未登录时调用也返回 ok，不抛错；静态 API Key 与 DataHub Key 是配置项，不动。
+    未登录时调用也返回 ok，不抛错；静态 API Key 与 DataHub Key 是配置项，不动，
+    配置了静态 API Key 的机器退出登录后心跳照常上报。
 
     Args:
         request: 当前请求，用于读写应用状态。
@@ -214,6 +275,7 @@ def logout_endpoint(request: Request) -> dict:
     if settings is None:
         raise HTTPException(status_code=503, detail="应用尚未初始化完成")
     _stop_collection(request)
+    _stop_heartbeat(request)
     logout(settings)
     return {"ok": True}
 

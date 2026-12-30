@@ -20,10 +20,15 @@ def attach_runtime(app, *, settings, facade, broker, shell: ShellBridge) -> None
         shell: 原生壳桥接。
     """
 
+    # 延迟导入：启动装配模块会反过来导入本包，顶层导入会成环
+    from smartaccess.bootstrap.heartbeat import get_active_reporter
+
     app.state.settings = settings
     app.state.facade = facade
     app.state.broker = broker
     app.state.shell = shell
+    # 心跳上报器由启动装配登记，登录/退出登录流程从应用状态取它
+    app.state.heartbeat = get_active_reporter()
     if facade is not None and broker is not None:
         facade.set_confirm_handler(broker.handler)
     if broker is not None:

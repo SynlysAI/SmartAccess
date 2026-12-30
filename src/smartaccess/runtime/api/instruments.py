@@ -22,6 +22,7 @@ from smartaccess.runtime.api.schemas import (
     instrument_summary,
 )
 from smartaccess.shared.contracts.anchors import AnchorsContract
+from smartaccess.shared.logging import get_logger
 
 router = APIRouter(prefix="/api/instruments")
 
@@ -193,6 +194,63 @@ def get_image(device_id: str, request: Request) -> FileResponse:
         path,
         media_type=_IMAGE_MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream"),
     )
+
+
+@router.get("/{device_id}/platform-device")
+def get_platform_device(device_id: str, request: Request) -> dict:
+    """查询平台上是否已存在同 ID 的设备档案，供发布前判断要不要提示覆盖风险。
+
+    平台按 device_id 唯一保存设备档案，重名发布会覆盖原记录且无法回滚。
+    判定只看平台记录里的 ``node_id`` 是否等于本机执行端 ID（不比较机器指纹）：
+    相同说明就是本机之前发布的，当作更新；不同才需要用户确认覆盖。
+    查询失败时返回 ``checked=False`` 并带上原因，由前端弹「无法确认」确认框。
+
+    Args:
+        device_id: 仪器设备 ID。
+        request: 当前请求，用于读取运行时门面与本机配置。
+
+    Returns:
+        含 checked、exists、same_node、device 与 detail 的字典。
+    """
+
+    facade = get_facade(request)
+    try:
+        record = facade.find_platform_device(device_id)
+    except Exception as exc:  # noqa: BLE001 - 查不到时把原因交给前端，由用户决定是否继续
+        get_logger().warning(
+            "发布前查询平台设备 %s 失败，无法判断是否与已有设备冲突: %s", device_id, exc
+        )
+        return {
+            "checked": False,
+            "exists": False,
+            "same_node": False,
+            "device": None,
+            "detail": str(exc),
+        }
+    if record is None:
+        return {
+            "checked": True,
+            "exists": False,
+            "same_node": False,
+            "device": None,
+            "detail": "",
+        }
+    local_node_id = (getattr(facade.settings(), "device_id", "") or "").strip()
+    # 本机没配执行端 ID 时无从判断，一律按「不同」处理，宁可多弹一次确认也不误判成更新
+    same_node = bool(local_node_id) and str(record.get("node_id") or "").strip() == local_node_id
+    if same_node:
+        get_logger().info(
+            "平台已有同 ID 设备 %s 且属于本执行端（node_id=%s），视为更新，直接发布",
+            device_id,
+            local_node_id,
+        )
+    return {
+        "checked": True,
+        "exists": True,
+        "same_node": same_node,
+        "device": record,
+        "detail": "",
+    }
 
 
 @router.post("/{device_id}/publish")

@@ -40,6 +40,27 @@ const LEFT_WIDTH = 300
 const TABLE_WIDTH = 340
 const LAYOUT_KEY = 'smartaccess.deviceEditorLayout'
 
+/** 平台上已接入的设备档案（发布前查冲突用，只取展示需要的字段）。 */
+interface PlatformDevice {
+  device_id: string
+  node_id: string
+  name: string
+  window_title: string
+  published_by: string
+  updated_at: string
+  anchors_updated_at: string
+}
+
+/** 发布前查平台设备的响应：checked=false 表示没查到（网络错误、无权限等），不能判断是否冲突。 */
+interface PlatformDeviceCheck {
+  checked: boolean
+  exists: boolean
+  /** 平台记录里的 node_id 是否等于本机执行端 ID；相同即本机之前发布的，当作更新 */
+  same_node: boolean
+  device: PlatformDevice | null
+  detail: string
+}
+
 function readDock(): AnchorDock {
   try {
     const raw = JSON.parse(window.localStorage.getItem(LAYOUT_KEY) ?? '{}') as { dock?: string }
@@ -72,6 +93,10 @@ export function DeviceEditorPage() {
   const [prompt, setPrompt] = useState<{ kind: 'anchor' | 'view' } | null>(null)
   const [confirmDeleteView, setConfirmDeleteView] = useState(false)
   const [confirmDeleteDevice, setConfirmDeleteDevice] = useState(false)
+  /** 平台上已有同 ID 设备时暂存它，等用户在确认框里选「覆盖发布」；为空表示没有冲突 */
+  const [pendingOverwrite, setPendingOverwrite] = useState<PlatformDevice | null>(null)
+  /** 发布前没查到平台设备时暂存原因，等用户在确认框里选「仍然发布」；空串表示查询正常 */
+  const [pendingUnknown, setPendingUnknown] = useState('')
   const [stub, setStub] = useState(false)
   const [ready, setReady] = useState(isNew)
   const areaRef = useRef<HTMLElement>(null)
@@ -351,7 +376,7 @@ export function DeviceEditorPage() {
     }
   }
 
-  const publish = async () => {
+  const doPublish = async () => {
     const main = views.find((view) => view.viewId === 'main')
     try {
       const result = await api.post<{ ok: boolean; failed_views: string[] }>(`/api/instruments/${encodeURIComponent(deviceId)}/publish`, {
@@ -363,6 +388,32 @@ export function DeviceEditorPage() {
     } catch (error) {
       notify(error instanceof Error ? error.message : String(error), 'danger')
     }
+  }
+
+  /**
+   * 发布到平台：先只读查平台上的同 ID 设备，按结果分四种处理。
+   * 平台上没有 → 直接发布；已有且属于本执行端 → 当作更新直接发布（后端记 info）；
+   * 已有但属于别的执行端 → 弹覆盖确认；查询失败 → 弹「无法确认」确认框。
+   */
+  const publish = async () => {
+    let conflict: PlatformDevice | null = null
+    let unknownReason = ''
+    try {
+      const check = await api.get<PlatformDeviceCheck>(`/api/instruments/${encodeURIComponent(deviceId)}/platform-device`)
+      if (!check.checked) unknownReason = check.detail || '查询平台设备失败'
+      else if (check.exists && !check.same_node) conflict = check.device
+    } catch (error) {
+      unknownReason = error instanceof Error ? error.message : String(error)
+    }
+    if (unknownReason) {
+      setPendingUnknown(unknownReason)
+      return
+    }
+    if (conflict) {
+      setPendingOverwrite(conflict)
+      return
+    }
+    await doPublish()
   }
 
   const removeDevice = async () => {
@@ -574,6 +625,44 @@ export function DeviceEditorPage() {
         confirmLabel="删除"
         danger
         onConfirm={() => void removeDevice()}
+      />
+      <ConfirmDialog
+        open={pendingOverwrite !== null}
+        onOpenChange={(open) => !open && setPendingOverwrite(null)}
+        title="平台上已有同名设备"
+        message={
+          <div className="space-y-2">
+            <p>平台上已有设备 ID 为「{pendingOverwrite?.device_id ?? deviceId}」的设备：</p>
+            <ul className="list-inside list-disc">
+              <li>名称：{pendingOverwrite?.name || '（无）'}</li>
+              <li>所属执行端：{pendingOverwrite?.node_id || '（无）'}</li>
+              <li>发布人：{pendingOverwrite?.published_by || '（无）'}</li>
+              <li>最近更新时间：{pendingOverwrite?.updated_at || pendingOverwrite?.anchors_updated_at || '（无）'}</li>
+            </ul>
+            <p>继续发布将覆盖它的锚点配置、设备图和视图截图（新配置里没有的旧截图会被删除），且平台无法回滚。</p>
+          </div>
+        }
+        confirmLabel="覆盖发布"
+        cancelLabel="取消"
+        danger
+        onConfirm={() => void doPublish()}
+      />
+      <ConfirmDialog
+        open={pendingUnknown !== ''}
+        onOpenChange={(open) => !open && setPendingUnknown('')}
+        title="无法确认平台上是否已有同名设备"
+        message={
+          <div className="space-y-2">
+            <p>
+              无法确认平台上是否已有设备 ID 为「{deviceId}」的设备（原因：{pendingUnknown}）。
+            </p>
+            <p>继续发布可能覆盖已有设备，且平台无法回滚。</p>
+          </div>
+        }
+        confirmLabel="仍然发布"
+        cancelLabel="取消"
+        danger
+        onConfirm={() => void doPublish()}
       />
     </div>
   )
