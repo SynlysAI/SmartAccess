@@ -305,6 +305,29 @@ class RuntimeFacade:
         """
         return self._anchors.save_device_image_path(device_id, image_path)
 
+    def find_platform_device(self, device_id: str) -> dict[str, Any] | None:
+        """查平台上是否已存在同 ID 的仪器档案。
+
+        平台按 device_id 唯一保存设备档案，重名即覆盖，所以发布前先只读查一次。
+
+        Args:
+            device_id: 仪器设备 ID。
+
+        Returns:
+            平台上的设备档案字典；平台上没有这台设备时返回 None。
+
+        Raises:
+            Exception: 平台不可达、未登录或令牌被拒时原样抛出，由调用方决定是否阻断发布。
+        """
+
+        target = (device_id or "").strip()
+        if not target:
+            return None
+        for item in self._platform.list_devices():
+            if str(item.get("device_id") or "").strip() == target:
+                return item
+        return None
+
     def sync_instrument_to_platform(
         self,
         device_id: str,

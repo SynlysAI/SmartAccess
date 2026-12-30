@@ -22,6 +22,7 @@ from smartaccess.runtime.api.schemas import (
     instrument_summary,
 )
 from smartaccess.shared.contracts.anchors import AnchorsContract
+from smartaccess.shared.logging import get_logger
 
 router = APIRouter(prefix="/api/instruments")
 
@@ -193,6 +194,32 @@ def get_image(device_id: str, request: Request) -> FileResponse:
         path,
         media_type=_IMAGE_MEDIA_TYPES.get(path.suffix.lower(), "application/octet-stream"),
     )
+
+
+@router.get("/{device_id}/platform-device")
+def get_platform_device(device_id: str, request: Request) -> dict:
+    """查询平台上是否已存在同 ID 的设备档案，供发布前提示覆盖风险。
+
+    平台按 device_id 唯一保存设备档案，重名发布会覆盖原记录且无法回滚。
+    查询失败（未登录、网络错误、权限不足等）不阻断发布：只记一条 warning，
+    返回 checked=False，由前端照常发布。
+
+    Args:
+        device_id: 仪器设备 ID。
+        request: 当前请求，用于读取运行时门面。
+
+    Returns:
+        含 checked、exists、device 与 detail 的字典。
+    """
+
+    try:
+        record = get_facade(request).find_platform_device(device_id)
+    except Exception as exc:  # noqa: BLE001 - 查不到不能阻断发布
+        get_logger().warning(
+            "发布前查询平台设备 %s 失败，无法判断是否与已有设备冲突: %s", device_id, exc
+        )
+        return {"checked": False, "exists": False, "device": None, "detail": str(exc)}
+    return {"checked": True, "exists": record is not None, "device": record, "detail": ""}
 
 
 @router.post("/{device_id}/publish")
