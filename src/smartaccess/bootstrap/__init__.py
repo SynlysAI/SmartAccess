@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from smartaccess.bootstrap.heartbeat import (
     HeartbeatReporter,
+    set_active_reporter,
     start_heartbeat_reporter,
 )
 from smartaccess.bootstrap.runtime import (
@@ -54,7 +55,9 @@ def run_desktop(settings: AppSettings | None = None) -> int:
 
         runtime = build_runtime_facade(current)
         start_remote_task_listener(current, facade=runtime)
-        start_heartbeat_reporter(current, facade=runtime)
+        # 心跳上报器必须留下引用：登录成功要恢复、退出登录要停，丢弃返回值就没法控制它
+        reporter = start_heartbeat_reporter(current, facade=runtime)
+        set_active_reporter(reporter)
         return runtime
 
     # 登录改为软件内按需进行，启动时直接装配运行时，不再用登录页挡住主界面。

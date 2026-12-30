@@ -100,6 +100,7 @@ def create_app(
     app.state.broker = None
     app.state.shell = None
     app.state.runtime_builder = None
+    app.state.heartbeat = None
     app.state.resubscribe = hub.resubscribe
 
     @app.middleware("http")

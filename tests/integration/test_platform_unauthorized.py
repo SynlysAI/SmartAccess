@@ -103,7 +103,11 @@ def log_records():
 def test_heartbeat_warns_once_when_platform_rejects_auth(log_records) -> None:
     """心跳遇到 401：记入共享状态，首次打 WARNING，后续只打 DEBUG，不崩溃。"""
     platform = _UnauthorizedPlatform()
-    reporter = HeartbeatReporter(platform=platform, settings=AppSettings(device_id="pc-test"))
+    # 心跳发送前要求有平台凭证（静态 Key 或登录令牌），没有就不发，这里给一个静态 Key
+    reporter = HeartbeatReporter(
+        platform=platform,
+        settings=AppSettings(device_id="pc-test", speclabos_api_key="static-key"),
+    )
 
     assert reporter.beat_once() is False
     assert reporter.beat_once() is False
